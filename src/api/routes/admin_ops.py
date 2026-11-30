@@ -25,6 +25,7 @@ from ..audio_devices import list_audio_devices
 from ..live_audio import LiveAudio
 from ..log_hub import SECRET_FIELDS as LOG_SHIPPING_SECRET_FIELDS
 from ..log_hub import LogHub, LogShipper
+from ..allstar_node import AllStarNode
 from ..models import (
     AlertSettingsRequest,
     AlertSettingsResponse,
@@ -39,6 +40,7 @@ from ..models import (
     LogShippingTestResponse,
     RestartResponse,
     SavedBackupResponse,
+    ServicesResponse,
     TailscaleResponse,
     TailscaleServeRequest,
     TailscaleUpRequest,
@@ -53,10 +55,12 @@ from ..service.core_handle import ApiCoreHandle
 from ..auto_update import AutoUpdater
 from ..log_history import LogHistory
 from ..remote_host_facts import RemoteHostFacts
-from ..service_health import collect_services
+from ..service_health import collect_services, services_attention
 from ..support_bundle import bundle_callsign, runner_with_mixer, support_bundle_name, write_support_bundle
 from ..tailscale import TailscaleControl, read_log as read_tailscale_log
+from ..time_sync import TimeSync, read_container_status
 from ..updates import ContainerInstall, UpdateChecker, Updater, check_container, installed_version, read_log
+from ..winlink import WinlinkStatus
 
 
 def _audio_devices_for_bundle(list_devices: Callable[[], list]) -> list:
@@ -82,6 +86,33 @@ def _core_host_facts(service: ApiCoreHandle) -> Optional[RemoteHostFacts]:
     return RemoteHostFacts(service) if getattr(service, "is_remote", False) else None
 
 
+def _winlink_present(winlink: Optional[WinlinkStatus]) -> bool:
+    """True when the gateway has left activity files (the compose profile has run)."""
+    if winlink is None or not winlink.settings.gateway_host:
+        return False
+    directory = winlink.settings.status_dir
+    if not directory:
+        return False
+    path = Path(directory)
+    try:
+        return path.is_dir() and any(path.iterdir())
+    except OSError:
+        return False
+
+
+def _allstar_snapshot(node: object) -> Optional[dict]:
+    if not isinstance(node, AllStarNode):
+        return None
+    available = node._files is not None and node._manual is None
+    if not available:
+        return None
+    return {
+        "available": True,
+        "error": node._check_writable(),
+        "audio": node.audio.status(),
+    }
+
+
 def register(
     app: FastAPI,
     *,
@@ -102,12 +133,16 @@ def register(
     restore_backup_file: Callable,
     repo_dir: Path,
     admin_dependencies: Sequence,
+    auth_dependencies: Sequence,
     tailscale: TailscaleControl,
     restarter: RestartControl,
     audio_devices: Optional[Callable[[], list]] = None,
     run_mixer: Optional[Callable] = None,
     log_hub: Optional[LogHub] = None,
     container_install: Optional[ContainerInstall] = None,
+    time_sync: Optional[TimeSync] = None,
+    winlink: Optional[WinlinkStatus] = None,
+    allstar_node: Optional[object] = None,
 ) -> None:
     @app.get("/api/backup", dependencies=admin_dependencies)
     def download_backup(request: Request, recordings: bool = False) -> FileResponse:
@@ -305,9 +340,36 @@ def register(
             raise HTTPException(status_code=500, detail=f"Couldn't ask for a restart: {error.strerror or error}") from None
         return restarter.status()
 
-    def alerts_response() -> dict:
-        settings = notifier.settings
+    async def services_list() -> list[dict]:
         logd = log_history
+        now = time.time()
+        time_container = None
+        time_status_file_exists = False
+        if time_sync is not None and time_sync._status_dir is not None:
+            status_path = Path(time_sync._status_dir) / "status.json"
+            time_status_file_exists = status_path.is_file()
+            time_container = read_container_status(time_sync._status_dir, now)
+        winlink_status = None
+        if winlink is not None and winlink.settings.gateway_host:
+            try:
+                winlink_status = await winlink.status()
+            except Exception:  # noqa: BLE001 - services must never fail the alerts page
+                winlink_status = {"enabled": False, "checks": [], "problems": []}
+        return collect_services(
+            core_remote=bool(getattr(service, "is_remote", False)),
+            core_socket=getattr(service, "socket_path", None),
+            logd_configured=bool(logd and logd.configured),
+            logd_socket=getattr(logd, "socket_path", None) if logd else None,
+            time_container=time_container,
+            time_status_file_exists=time_status_file_exists,
+            winlink_status=winlink_status,
+            winlink_present=_winlink_present(winlink),
+            allstar_status=_allstar_snapshot(allstar_node),
+        )
+
+    async def alerts_response() -> dict:
+        settings = notifier.settings
+        services = await services_list()
         return {
             "settings": AlertSettingsResponse(**{k: getattr(settings, k) for k in AlertSettingsResponse.model_fields}),
             "secrets_set": {name: bool(getattr(settings, name)) for name in SECRET_FIELDS},
@@ -315,27 +377,27 @@ def register(
             "recent": [{**entry, "at": datetime.fromtimestamp(entry["at"])} for entry in notifier.recent],
             "system": health.probe.readings(),
             "last_unexpected_stop": health.last_unexpected_stop,
-            "services": collect_services(
-                core_remote=bool(getattr(service, "is_remote", False)),
-                core_socket=getattr(service, "socket_path", None),
-                logd_configured=bool(logd and logd.configured),
-                logd_socket=getattr(logd, "socket_path", None) if logd else None,
-            ),
+            "services": services,
         }
 
-    # Plain `def`s: the system readings read files and may run vcgencmd.
+    # System readings may run vcgencmd; winlink probes are async and cached.
     @app.get("/api/alerts", response_model=AlertsResponse, dependencies=admin_dependencies)
-    def get_alerts() -> dict:
-        return alerts_response()
+    async def get_alerts() -> dict:
+        return await alerts_response()
+
+    @app.get("/api/services", response_model=ServicesResponse, dependencies=auth_dependencies)
+    async def get_services() -> dict:
+        services = await services_list()
+        return {"services": services, "attention": services_attention(services)}
 
     @app.put("/api/alerts", response_model=AlertsResponse, dependencies=admin_dependencies)
-    def put_alerts(body: AlertSettingsRequest, request: Request) -> dict:
+    async def put_alerts(body: AlertSettingsRequest, request: Request) -> dict:
         changes = body.model_dump(exclude_none=True)
         request.state.audit_detail = ", ".join(
             name for name, value in changes.items() if value != getattr(notifier.settings, name)
         )
         notifier.update(**changes)
-        return alerts_response()
+        return await alerts_response()
 
     @app.post("/api/alerts/test", response_model=AlertTestResponse, dependencies=admin_dependencies)
     async def test_alerts() -> dict:

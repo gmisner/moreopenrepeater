@@ -379,6 +379,8 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(error)) from None
 
     log_history = LogHistory.from_env()  # the logd collector's history, if this install has one
+    winlink_settings = settings_from_env(os.environ)
+    winlink_status = WinlinkStatus(winlink_settings)
 
     admin_ops_routes.register(
         app,
@@ -400,11 +402,15 @@ def create_app(
         restore_backup_file=restore_backup_file,
         repo_dir=REPO_DIR,
         admin_dependencies=runtime.admin_dependencies,
+        auth_dependencies=runtime.auth_dependencies,
         tailscale=runtime.tailscale,
         restarter=runtime.restarter,
         audio_devices=runtime.audio_devices,
         run_mixer=runtime.run_mixer,
         log_hub=runtime.log_hub,
+        time_sync=runtime.time_sync,
+        winlink=winlink_status,
+        allstar_node=runtime.allstar_node,
     )
 
     audio_tools_routes.register(
@@ -456,10 +462,9 @@ def create_app(
         auth_dependencies=runtime.auth_dependencies,
     )
 
-    winlink_settings = settings_from_env(os.environ)
     winlink_routes.register(
         app,
-        winlink=WinlinkStatus(winlink_settings),
+        winlink=winlink_status,
         activity=WinlinkActivity(winlink_settings.status_dir),
         auth_dependencies=runtime.auth_dependencies,
     )

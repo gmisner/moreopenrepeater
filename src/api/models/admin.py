@@ -212,6 +212,13 @@ class AlertsResponse(BaseModel):
     services: list[ServiceHealthResponse] = Field(default_factory=list)
 
 
+class ServicesResponse(BaseModel):
+    """Lightweight service health for the dashboard badge and Alerts & health."""
+
+    services: list[ServiceHealthResponse] = Field(default_factory=list)
+    attention: bool = False
+
+
 class AlertTestResponse(BaseModel):
     results: dict[str, Optional[str]]  # channel -> error, or None if it went
 

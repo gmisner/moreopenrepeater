@@ -412,7 +412,7 @@ export function Alerts() {
           <Title order={2} mb="md">
             Services
           </Title>
-          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
+          <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="md">
             {(info?.services ?? []).map((service) => {
               const summary = serviceSummary(service);
               return (

@@ -168,17 +168,156 @@ def api_service() -> dict[str, Any]:
     )
 
 
+def time_service(container: Mapping[str, Any], *, status_file_exists: bool) -> Optional[dict[str, Any]]:
+    """Optional chrony time container. Omitted until it has written status.json."""
+    if not status_file_exists:
+        return None
+    config_error = container.get("config_error")
+    if isinstance(config_error, str) and config_error:
+        return _service(
+            id="time",
+            label="Time",
+            state="failed",
+            checks=[_check("time.config", "failed", config_error)],
+            detail=config_error,
+        )
+    if not container.get("running"):
+        return _service(
+            id="time",
+            label="Time",
+            state="failed",
+            checks=[_check("time.chronyd", "failed", "not running")],
+            detail="the time container is not running",
+        )
+    if container.get("synced") is False:
+        offset = container.get("offset_ms")
+        detail = f"clock offset {offset:.0f} ms" if isinstance(offset, (int, float)) else "clock not synced"
+        return _service(
+            id="time",
+            label="Time",
+            state="degraded",
+            checks=[_check("time.sync", "degraded", detail)],
+            detail=detail,
+        )
+    return _service(
+        id="time",
+        label="Time",
+        state="ok",
+        checks=[_check("time.chronyd", "ok")],
+        detail="Healthy",
+    )
+
+
+def winlink_service(status: Optional[Mapping[str, Any]], *, present: bool) -> Optional[dict[str, Any]]:
+    """Optional Winlink gateway. Omitted when the profile is off and nothing has answered."""
+    if status is None:
+        return None
+    enabled = bool(status.get("enabled"))
+    if not present and not enabled:
+        return None
+    checks_raw = status.get("checks") if isinstance(status.get("checks"), list) else []
+    checks: list[dict[str, Any]] = []
+    for item in checks_raw[:50]:
+        if not isinstance(item, Mapping):
+            continue
+        name = item.get("id")
+        if not isinstance(name, str):
+            continue
+        ok = bool(item.get("ok"))
+        reason = item.get("reason")
+        checks.append(
+            _check(
+                f"winlink.{name}",
+                "ok" if ok else "failed",
+                reason if isinstance(reason, str) else None,
+            )
+        )
+    if enabled and all(c["state"] == "ok" for c in checks):
+        return _service(id="winlink", label="Winlink", state="ok", checks=checks, detail="Healthy")
+    if enabled:
+        problems = status.get("problems")
+        detail = problems[0] if isinstance(problems, list) and problems and isinstance(problems[0], str) else "one or more probes failed"
+        return _service(id="winlink", label="Winlink", state="degraded", checks=checks, detail=detail)
+    return _service(
+        id="winlink",
+        label="Winlink",
+        state="failed",
+        checks=checks or [_check("winlink.gateway", "failed", "not answering")],
+        detail="the gateway is not answering",
+    )
+
+
+def allstar_service(status: Optional[Mapping[str, Any]]) -> Optional[dict[str, Any]]:
+    """Optional AllStar node. Omitted when the Asterisk config volume is not available."""
+    if status is None or not status.get("available"):
+        return None
+    error = status.get("error")
+    audio = status.get("audio") if isinstance(status.get("audio"), Mapping) else {}
+    if isinstance(error, str) and error:
+        return _service(
+            id="allstar",
+            label="AllStar",
+            state="failed",
+            checks=[_check("allstar.config", "failed", error)],
+            detail=error,
+        )
+    audio_error = audio.get("error")
+    if isinstance(audio_error, str) and audio_error:
+        return _service(
+            id="allstar",
+            label="AllStar",
+            state="failed",
+            checks=[_check("allstar.audio", "failed", audio_error)],
+            detail=audio_error,
+        )
+    if audio.get("configured") and not audio.get("running"):
+        return _service(
+            id="allstar",
+            label="AllStar",
+            state="degraded",
+            checks=[_check("allstar.audio", "degraded", "audio link not running")],
+            detail="audio link not running",
+        )
+    return _service(
+        id="allstar",
+        label="AllStar",
+        state="ok",
+        checks=[_check("allstar.node", "ok")],
+        detail="Healthy",
+    )
+
+
+def services_attention(services: Sequence[Mapping[str, Any]]) -> bool:
+    """True when the dashboard should show a Services degraded badge."""
+    return any(row.get("state") in {"degraded", "failed"} for row in services)
+
+
 def collect_services(
     *,
     core_remote: bool = False,
     core_socket: Optional[Path] = None,
     logd_configured: bool = False,
     logd_socket: Optional[Path] = None,
+    time_container: Optional[Mapping[str, Any]] = None,
+    time_status_file_exists: bool = False,
+    winlink_status: Optional[Mapping[str, Any]] = None,
+    winlink_present: bool = False,
+    allstar_status: Optional[Mapping[str, Any]] = None,
     fetch: Callable[..., Any] = fetch_unix_json,
 ) -> list[dict[str, Any]]:
-    """Ordered services for the ops view: controller, dashboard, log collector."""
-    return [
+    """Ordered services for the ops view. Optional modules are omitted when not set up."""
+    rows = [
         core_service(remote=core_remote, socket_path=core_socket, fetch=fetch),
         api_service(),
         logd_service(configured=logd_configured, socket_path=logd_socket, fetch=fetch),
     ]
+    time_row = time_service(time_container or {}, status_file_exists=time_status_file_exists)
+    if time_row is not None:
+        rows.append(time_row)
+    allstar_row = allstar_service(allstar_status)
+    if allstar_row is not None:
+        rows.append(allstar_row)
+    winlink_row = winlink_service(winlink_status, present=winlink_present)
+    if winlink_row is not None:
+        rows.append(winlink_row)
+    return rows

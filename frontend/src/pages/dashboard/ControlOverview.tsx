@@ -20,6 +20,8 @@ type Props = {
   linkRadioOnline: boolean | null;
   /** False when linked radio is enabled but not running. */
   linkRadioOk?: boolean;
+  /** When true, show a badge linking to Alerts & health for contracted service problems. */
+  servicesAttention?: boolean;
 };
 
 function num(value: unknown) {
@@ -63,6 +65,7 @@ export const ControlOverview = memo(function ControlOverview({
   config,
   linkRadioOnline,
   linkRadioOk = true,
+  servicesAttention = false,
 }: Props) {
   const status = useStatusLive();
   const connected = useStatusConnected();
@@ -120,7 +123,14 @@ export const ControlOverview = memo(function ControlOverview({
           <Group gap="sm" wrap="nowrap">
             <span className="mor-pulse" data-ok={online || undefined} aria-hidden="true" />
             <div>
-              <Text fw={800}>{online ? "Repeater Online" : connected ? "Repeater Degraded" : "Repeater Offline"}</Text>
+              <Group gap="sm" wrap="wrap">
+                <Text fw={800}>{online ? "Repeater Online" : connected ? "Repeater Degraded" : "Repeater Offline"}</Text>
+                {servicesAttention ? (
+                  <Badge component={Link} to="/alerts" color="amber" variant="light">
+                    Services degraded
+                  </Badge>
+                ) : null}
+              </Group>
               <Text size="xs" c="dimmed">
                 {stateLabel}
                 {connected ? " · live status" : " · reconnecting"}

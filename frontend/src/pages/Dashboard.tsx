@@ -210,6 +210,7 @@ export function Dashboard() {
   const [recentTx, setRecentTx] = useState<Transmission[]>([]);
   const [history24h, setHistory24h] = useState<History24h | null>(null);
   const [linkEvents, setLinkEvents] = useState<LinkEvent[]>([]);
+  const [servicesAttention, setServicesAttention] = useState(false);
 
   const refreshLinks = useCallback(async () => {
     try {
@@ -264,6 +265,22 @@ export function Dashboard() {
     }, 15000);
     return () => window.clearInterval(timer);
   }, [refreshRecentTx]);
+
+  useEffect(() => {
+    const refresh = async () => {
+      try {
+        const data = await api<{ attention: boolean }>("/api/services");
+        setServicesAttention(Boolean(data.attention));
+      } catch {
+        setServicesAttention(false);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const gpio =
     extras.gpio && typeof extras.gpio === "object" ? (extras.gpio as GpioStatus) : null;
@@ -426,6 +443,7 @@ export function Dashboard() {
           config={config}
           linkRadioOnline={linkRadio ? Boolean(linkRadio.enabled && linkRadio.running) : null}
           linkRadioOk={linkRadio == null ? true : !linkRadio.enabled || Boolean(linkRadio.running)}
+          servicesAttention={servicesAttention}
         />
 
         <OnAir config={config} />

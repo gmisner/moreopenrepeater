@@ -312,6 +312,9 @@ def test_alerts_page_lists_recent_alerts_and_system_readings():
     assert [row["id"] for row in body["services"]] == ["core", "api", "logd"]
     assert body["services"][0]["state"] == "ok" and body["services"][0]["detail"] == "runs in this process"
     assert body["services"][2]["state"] == "unavailable"
+    services = client.get("/api/services").json()
+    assert services["attention"] is False
+    assert [row["id"] for row in services["services"]] == ["core", "api", "logd"]
 
 
 def test_an_alert_and_a_channel_that_failed_are_named_events_without_the_message_as_a_fact(structured_events):

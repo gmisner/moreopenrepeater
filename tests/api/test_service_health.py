@@ -5,7 +5,16 @@ from pathlib import Path
 
 import httpx
 
-from api.service_health import collect_services, core_service, logd_service, parse_health_report
+from api.service_health import (
+    allstar_service,
+    collect_services,
+    core_service,
+    logd_service,
+    parse_health_report,
+    services_attention,
+    time_service,
+    winlink_service,
+)
 
 
 def test_parse_health_report_keeps_checks_and_worst_state():
@@ -81,3 +90,68 @@ def test_collect_services_orders_core_api_logd():
     rows = collect_services(core_remote=False, logd_configured=False)
     assert [row["id"] for row in rows] == ["core", "api", "logd"]
     assert rows[0]["state"] == "ok" and rows[1]["state"] == "ok" and rows[2]["state"] == "unavailable"
+
+
+def test_time_omitted_until_status_file_exists():
+    assert time_service({"running": True, "synced": True}, status_file_exists=False) is None
+    row = time_service({"running": True, "synced": True}, status_file_exists=True)
+    assert row and row["state"] == "ok"
+
+
+def test_time_degraded_when_unsynced():
+    row = time_service({"running": True, "synced": False, "offset_ms": 1200}, status_file_exists=True)
+    assert row and row["state"] == "degraded"
+    assert "1200" in (row["detail"] or "")
+
+
+def test_winlink_omitted_when_profile_off():
+    assert winlink_service({"enabled": False, "checks": [], "problems": []}, present=False) is None
+
+
+def test_winlink_degraded_when_partial():
+    row = winlink_service(
+        {
+            "enabled": True,
+            "problems": ["The packet modem is not accepting connections."],
+            "checks": [
+                {"id": "gateway_admin", "ok": True, "reason": "Answering."},
+                {"id": "modem_kiss", "ok": False, "reason": "Not running."},
+            ],
+        },
+        present=True,
+    )
+    assert row and row["state"] == "degraded"
+    assert row["checks"][1]["state"] == "failed"
+
+
+def test_allstar_omitted_when_unavailable():
+    assert allstar_service({"available": False}) is None
+    assert allstar_service(None) is None
+
+
+def test_allstar_ok_when_available():
+    row = allstar_service({"available": True, "error": None, "audio": {"configured": True, "running": True}})
+    assert row and row["state"] == "ok"
+
+
+def test_services_attention_for_degraded_or_failed():
+    assert not services_attention([{"state": "ok"}, {"state": "unavailable"}])
+    assert services_attention([{"state": "ok"}, {"state": "degraded"}])
+    assert services_attention([{"state": "failed"}])
+
+
+def test_collect_services_appends_optional_modules():
+    rows = collect_services(
+        core_remote=False,
+        logd_configured=False,
+        time_container={"running": True, "synced": True},
+        time_status_file_exists=True,
+        allstar_status={"available": True, "error": None, "audio": {"configured": False, "running": False}},
+        winlink_status={
+            "enabled": True,
+            "problems": [],
+            "checks": [{"id": "gateway_admin", "ok": True, "reason": "Answering."}],
+        },
+        winlink_present=True,
+    )
+    assert [row["id"] for row in rows] == ["core", "api", "logd", "time", "allstar", "winlink"]

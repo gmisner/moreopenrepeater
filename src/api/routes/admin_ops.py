@@ -53,6 +53,7 @@ from ..service.core_handle import ApiCoreHandle
 from ..auto_update import AutoUpdater
 from ..log_history import LogHistory
 from ..remote_host_facts import RemoteHostFacts
+from ..service_health import collect_services
 from ..support_bundle import bundle_callsign, runner_with_mixer, support_bundle_name, write_support_bundle
 from ..tailscale import TailscaleControl, read_log as read_tailscale_log
 from ..updates import ContainerInstall, UpdateChecker, Updater, check_container, installed_version, read_log
@@ -306,6 +307,7 @@ def register(
 
     def alerts_response() -> dict:
         settings = notifier.settings
+        logd = log_history
         return {
             "settings": AlertSettingsResponse(**{k: getattr(settings, k) for k in AlertSettingsResponse.model_fields}),
             "secrets_set": {name: bool(getattr(settings, name)) for name in SECRET_FIELDS},
@@ -313,6 +315,12 @@ def register(
             "recent": [{**entry, "at": datetime.fromtimestamp(entry["at"])} for entry in notifier.recent],
             "system": health.probe.readings(),
             "last_unexpected_stop": health.last_unexpected_stop,
+            "services": collect_services(
+                core_remote=bool(getattr(service, "is_remote", False)),
+                core_socket=getattr(service, "socket_path", None),
+                logd_configured=bool(logd and logd.configured),
+                logd_socket=getattr(logd, "socket_path", None) if logd else None,
+            ),
         }
 
     # Plain `def`s: the system readings read files and may run vcgencmd.

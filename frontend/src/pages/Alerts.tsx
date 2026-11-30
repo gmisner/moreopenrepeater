@@ -63,6 +63,21 @@ type SentAlert = {
   note: string;
 };
 
+type ServiceCheck = {
+  name: string;
+  state: "ok" | "degraded" | "failed";
+  detail?: string | null;
+};
+
+type ServiceHealth = {
+  id: string;
+  label: string;
+  state: "ok" | "degraded" | "failed" | "starting" | "unavailable";
+  uptime_s?: number | null;
+  checks: ServiceCheck[];
+  detail?: string | null;
+};
+
 type AlertsInfo = {
   settings: AlertSettings;
   secrets_set: Record<string, boolean>;
@@ -94,6 +109,7 @@ type AlertsInfo = {
     last_seen: number;
     restarted_at: number;
   } | null;
+  services?: ServiceHealth[];
 };
 
 type FormValues = AlertSettings & {
@@ -167,6 +183,30 @@ function channelStatus(ready: boolean, enabled: boolean) {
       set up
     </Badge>
   );
+}
+
+const SERVICE_STATE_COLOR: Record<ServiceHealth["state"], string> = {
+  ok: "green",
+  degraded: "amber",
+  failed: "red",
+  starting: "blue",
+  unavailable: "gray",
+};
+
+const SERVICE_STATE_LABEL: Record<ServiceHealth["state"], string> = {
+  ok: "OK",
+  degraded: "Degraded",
+  failed: "Failed",
+  starting: "Starting",
+  unavailable: "Not set up",
+};
+
+function serviceSummary(service: ServiceHealth) {
+  const bad = service.checks.find((check) => check.state !== "ok");
+  if (bad) {
+    return bad.detail ? `${bad.name}: ${bad.detail}` : bad.name;
+  }
+  return service.detail || null;
 }
 
 export function Alerts() {
@@ -364,6 +404,38 @@ export function Alerts() {
             When it last started, the repeater had {stopCause}. It was last known to be running at{" "}
             {formatTimestamp(stop.last_seen * 1000)} and came back at {formatTimestamp(stop.restarted_at * 1000)}.
           </Text>
+        </Card>
+      ) : null}
+
+      {(info?.services?.length ?? 0) > 0 ? (
+        <Card withBorder padding="lg" radius="md" component="section" aria-label="Services">
+          <Title order={2} mb="md">
+            Services
+          </Title>
+          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
+            {(info?.services ?? []).map((service) => {
+              const summary = serviceSummary(service);
+              return (
+                <Stack key={service.id} gap={6}>
+                  <Group justify="space-between" gap="sm" wrap="nowrap">
+                    <Text fw={600}>{service.label}</Text>
+                    <Badge color={SERVICE_STATE_COLOR[service.state]} variant="light">
+                      {SERVICE_STATE_LABEL[service.state]}
+                    </Badge>
+                  </Group>
+                  {summary ? (
+                    <Text size="sm" c="dimmed">
+                      {summary}
+                    </Text>
+                  ) : (
+                    <Text size="sm" c="dimmed">
+                      {service.state === "ok" ? "Healthy" : "—"}
+                    </Text>
+                  )}
+                </Stack>
+              );
+            })}
+          </SimpleGrid>
         </Card>
       ) : null}
 

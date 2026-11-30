@@ -309,6 +309,9 @@ def test_alerts_page_lists_recent_alerts_and_system_readings():
 
     assert body["recent"][0]["title"] == "Something" and body["recent"][0]["note"] == "alerts are off"
     assert set(body["system"]) >= {"temperature_c", "throttled", "disk", "sd_protection"}
+    assert [row["id"] for row in body["services"]] == ["core", "api", "logd"]
+    assert body["services"][0]["state"] == "ok" and body["services"][0]["detail"] == "runs in this process"
+    assert body["services"][2]["state"] == "unavailable"
 
 
 def test_an_alert_and_a_channel_that_failed_are_named_events_without_the_message_as_a_fact(structured_events):

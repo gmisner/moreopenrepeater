@@ -362,6 +362,7 @@ def register(
             logd_socket=getattr(logd, "socket_path", None) if logd else None,
             time_container=time_container,
             time_status_file_exists=time_status_file_exists,
+            time_now=now,
             winlink_status=winlink_status,
             winlink_present=_winlink_present(winlink),
             allstar_status=_allstar_snapshot(allstar_node),

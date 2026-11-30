@@ -183,6 +183,25 @@ class SentAlert(BaseModel):
     note: str
 
 
+class ServiceCheckResponse(BaseModel):
+    """One check behind a service health row (shaped after contracts.HealthCheck)."""
+
+    name: str
+    state: Literal["ok", "degraded", "failed"]
+    detail: Optional[str] = None
+
+
+class ServiceHealthResponse(BaseModel):
+    """One module's health for the Alerts & health ops view (shaped after contracts.HealthReport)."""
+
+    id: str
+    label: str
+    state: Literal["ok", "degraded", "failed", "starting", "unavailable"]
+    uptime_s: Optional[float] = None
+    checks: list[ServiceCheckResponse] = Field(default_factory=list)
+    detail: Optional[str] = None
+
+
 class AlertsResponse(BaseModel):
     settings: AlertSettingsResponse
     secrets_set: dict[str, bool]  # which write-only fields have a value
@@ -190,6 +209,7 @@ class AlertsResponse(BaseModel):
     recent: list[SentAlert]
     system: dict[str, Any]  # api.health.SystemProbe.readings()
     last_unexpected_stop: Optional[dict[str, Any]]
+    services: list[ServiceHealthResponse] = Field(default_factory=list)
 
 
 class AlertTestResponse(BaseModel):

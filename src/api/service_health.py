@@ -7,10 +7,13 @@ importing the draft contracts package into the API process.
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any, Callable, Literal, Mapping, Optional, Sequence
 
 import httpx
+
+from .time_sync import STATUS_FRESH_SECONDS
 
 HealthState = Literal["ok", "degraded", "failed", "starting", "unavailable"]
 CHECK_STATES = frozenset({"ok", "degraded", "failed"})
@@ -168,9 +171,24 @@ def api_service() -> dict[str, Any]:
     )
 
 
-def time_service(container: Mapping[str, Any], *, status_file_exists: bool) -> Optional[dict[str, Any]]:
-    """Optional chrony time container. Omitted until it has written status.json."""
+def time_service(
+    container: Mapping[str, Any],
+    *,
+    status_file_exists: bool,
+    now: Optional[float] = None,
+) -> Optional[dict[str, Any]]:
+    """Optional chrony time container.
+
+    Omitted when there is no live status (a leftover `status.json` after the time
+    profile was turned off must not look like a failure). Shown as failed only
+    when the supervisor has written recently and chronyd is down.
+    """
     if not status_file_exists:
+        return None
+    updated_at = container.get("updated_at")
+    wall = time.time() if now is None else now
+    fresh = isinstance(updated_at, (int, float)) and not isinstance(updated_at, bool) and abs(wall - float(updated_at)) <= STATUS_FRESH_SECONDS
+    if not fresh:
         return None
     config_error = container.get("config_error")
     if isinstance(config_error, str) and config_error:
@@ -300,6 +318,7 @@ def collect_services(
     logd_socket: Optional[Path] = None,
     time_container: Optional[Mapping[str, Any]] = None,
     time_status_file_exists: bool = False,
+    time_now: Optional[float] = None,
     winlink_status: Optional[Mapping[str, Any]] = None,
     winlink_present: bool = False,
     allstar_status: Optional[Mapping[str, Any]] = None,
@@ -311,7 +330,7 @@ def collect_services(
         api_service(),
         logd_service(configured=logd_configured, socket_path=logd_socket, fetch=fetch),
     ]
-    time_row = time_service(time_container or {}, status_file_exists=time_status_file_exists)
+    time_row = time_service(time_container or {}, status_file_exists=time_status_file_exists, now=time_now)
     if time_row is not None:
         rows.append(time_row)
     allstar_row = allstar_service(allstar_status)

@@ -93,13 +93,39 @@ def test_collect_services_orders_core_api_logd():
 
 
 def test_time_omitted_until_status_file_exists():
-    assert time_service({"running": True, "synced": True}, status_file_exists=False) is None
-    row = time_service({"running": True, "synced": True}, status_file_exists=True)
+    assert time_service({"running": True, "synced": True, "updated_at": 1000.0}, status_file_exists=False, now=1000.0) is None
+    row = time_service({"running": True, "synced": True, "updated_at": 1000.0}, status_file_exists=True, now=1000.0)
     assert row and row["state"] == "ok"
 
 
+def test_time_omitted_when_status_is_stale():
+    # Leftover status.json after the time profile was turned off must not look like a failure.
+    assert (
+        time_service(
+            {"running": False, "synced": None, "updated_at": 1000.0, "chronyd": False},
+            status_file_exists=True,
+            now=1000.0 + 10_000,
+        )
+        is None
+    )
+
+
+def test_time_failed_when_fresh_but_chronyd_down():
+    row = time_service(
+        {"running": False, "synced": None, "updated_at": 1000.0},
+        status_file_exists=True,
+        now=1000.0,
+    )
+    assert row and row["state"] == "failed"
+    assert "not running" in (row["detail"] or "")
+
+
 def test_time_degraded_when_unsynced():
-    row = time_service({"running": True, "synced": False, "offset_ms": 1200}, status_file_exists=True)
+    row = time_service(
+        {"running": True, "synced": False, "offset_ms": 1200, "updated_at": 1000.0},
+        status_file_exists=True,
+        now=1000.0,
+    )
     assert row and row["state"] == "degraded"
     assert "1200" in (row["detail"] or "")
 
@@ -144,8 +170,9 @@ def test_collect_services_appends_optional_modules():
     rows = collect_services(
         core_remote=False,
         logd_configured=False,
-        time_container={"running": True, "synced": True},
+        time_container={"running": True, "synced": True, "updated_at": 1000.0},
         time_status_file_exists=True,
+        time_now=1000.0,
         allstar_status={"available": True, "error": None, "audio": {"configured": False, "running": False}},
         winlink_status={
             "enabled": True,

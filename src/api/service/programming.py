@@ -210,6 +210,8 @@ class Programming:
         """Queue `clip` like an announcement, rendering it off the event loop
         first so the controller knows how long to hold PTT."""
         host = self._host
+        if clip in ("id", "id_long") and host.controller.config.id_on_linked_radio:
+            on_linked_radio = True
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:

@@ -191,6 +191,7 @@ class ConfigUpdateRequest(BaseModel):
     tot_duration: Optional[float] = Field(default=None, gt=0)
     id_interval: Optional[float] = Field(default=None, gt=0)
     idle_id: Optional[bool] = None
+    id_on_linked_radio: Optional[bool] = None
     id_audio_duration: Optional[float] = Field(default=None, gt=0)
     node_mode: Optional[Literal["repeater", "simplex"]] = None
     simplex_courtesy_tone: Optional[bool] = None

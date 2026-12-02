@@ -580,7 +580,10 @@ class RepeaterController:
         self._state_deadline = now + (self._clip_duration(clip) or self.config.id_audio_duration)
         self._id_due_at = now + self.config.id_interval
         self._id_owed = False
-        return [AssertPTT(active=True), PlayAudio(clip=clip)]
+        return [
+            AssertPTT(active=True),
+            PlayAudio(clip=clip, on_linked_radio=self.config.id_on_linked_radio),
+        ]
 
     def _exit_id(self, now: float) -> list[ControllerCommand]:
         target = self._resume_state_after_id

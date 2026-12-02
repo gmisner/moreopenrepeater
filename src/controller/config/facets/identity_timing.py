@@ -15,6 +15,10 @@ class IdentityTimingConfig:
     # Off: ID only while there's been activity since the last one. On: ID every
     # interval around the clock, like a beacon.
     idle_id: bool = False
+    # Also play the station ID (and long ID when that fires) on Linked Radio TX,
+    # same path as Announcement.on_linked_radio. Off by default: the link still
+    # has its own ID timer for its own transmissions.
+    id_on_linked_radio: bool = False
     # "simplex": one radio on one frequency, a node for the links. Local users
     # aren't repeated; the transmitter keys for linked stations, IDs, clips and
     # courtesy tones, and never over a signal on the channel.

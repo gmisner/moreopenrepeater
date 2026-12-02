@@ -292,6 +292,16 @@ def test_id_timer_preempts_from_idle_and_resumes_idle():
     assert AssertPTT(active=False) in commands
 
 
+def test_id_on_linked_radio_mirrors_station_id_to_link():
+    controller = RepeaterController(
+        make_config(id_interval=1.0, id_audio_duration=0.5, idle_id=True, id_on_linked_radio=True),
+        now=0.0,
+    )
+
+    commands = controller.tick(now=1.0)
+    assert PlayAudio(clip="id", on_linked_radio=True) in commands
+
+
 def test_no_id_while_the_repeater_is_idle():
     controller = RepeaterController(make_config(), now=0.0)
     for now in (100.0, 500.0, 5_000.0):

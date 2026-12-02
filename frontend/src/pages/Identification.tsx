@@ -22,6 +22,7 @@ type IdValues = {
   id_mode: string;
   id_interval: number;
   idle_id: boolean;
+  id_on_linked_radio: boolean;
   id_audio_duration: number;
   id_skip_short_seconds: number;
   cw_wpm: number;
@@ -59,6 +60,7 @@ const KEYS = [
   "id_mode",
   "id_interval",
   "idle_id",
+  "id_on_linked_radio",
   "id_audio_duration",
   "id_skip_short_seconds",
   "cw_wpm",
@@ -80,6 +82,7 @@ const DEFAULTS: IdValues = {
   id_mode: "voice",
   id_interval: 600,
   idle_id: false,
+  id_on_linked_radio: false,
   id_audio_duration: 3,
   id_skip_short_seconds: 0,
   cw_wpm: 20,
@@ -211,6 +214,14 @@ export function Identification() {
             checked={values.idle_id}
             onChange={(event) => setField("idle_id", event.currentTarget.checked)}
           />
+          <Switch
+            label={labeled(
+              "Also on linked radio",
+              "Play the same station ID on the Linked Radio TX (skipped while the far end is keyed)",
+            )}
+            checked={values.id_on_linked_radio}
+            onChange={(event) => setField("id_on_linked_radio", event.currentTarget.checked)}
+          />
           <InfoNote label="What this schedule means">
             {values.callsign ? (
               <>
@@ -221,7 +232,8 @@ export function Identification() {
             )}{" "}
             {isCw ? "in Morse" : "by voice"} at least every{" "}
             <span className="mor-num">{intervalText(values.id_interval)}</span> while the repeater is in use
-            {values.idle_id ? ", and on the same schedule when it is idle" : ""}.
+            {values.idle_id ? ", and on the same schedule when it is idle" : ""}
+            {values.id_on_linked_radio ? ", and on the linked radio as well" : ""}.
             {longOn ? (
               <>
                 {" "}A long ID goes out every <span className="mor-num">{intervalText(values.long_id_interval)}</span>.

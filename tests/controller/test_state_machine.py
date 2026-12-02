@@ -292,6 +292,16 @@ def test_id_timer_preempts_from_idle_and_resumes_idle():
     assert AssertPTT(active=False) in commands
 
 
+def test_id_on_linked_radio_mirrors_station_id_to_link():
+    controller = RepeaterController(
+        make_config(id_interval=1.0, id_audio_duration=0.5, idle_id=True, id_on_linked_radio=True),
+        now=0.0,
+    )
+
+    commands = controller.tick(now=1.0)
+    assert PlayAudio(clip="id", on_linked_radio=True) in commands
+
+
 def test_an_id_that_was_not_heard_is_owed_again_right_away_and_the_interval_then_runs_as_usual():
     # No idle IDs: with none owed, the repeater never IDs by itself (the next test), so this is the hook's doing.
     controller = RepeaterController(make_config(id_interval=100.0, id_audio_duration=0.5), now=0.0)

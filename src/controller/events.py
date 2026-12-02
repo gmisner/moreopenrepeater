@@ -67,7 +67,8 @@ class PlayAudio:
     """Play a named audio clip (e.g. courtesy tone, timeout tone, station ID).
 
     `on_linked_radio`: also play the same clip on the Linked Radio TX (announcements
-    that opted in). Other clips leave this false.
+    that opted in, weather when wx_schedule_on_linked_radio is on, and station IDs
+    when id_on_linked_radio is on). Other clips leave this false.
     """
 
     clip: str

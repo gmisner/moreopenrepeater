@@ -352,13 +352,17 @@ Resolved in ADR 0010 (accepted): Arc/OpenArc/MOR Arc; Noise XX(+IK); Opus NB
 + LPCM LAN; outbound-first NAT; IP encrypt / RF clear for amateur&GMRS; GMRS
 voice refused; stay in MOR until spike; CBOR on wire.
 
-Still open (follow-ups on #393):
+Proposed in [ADR 0011](../adr/0011-arc-operations-and-placement.md): module
+placement, u32 issued ids, TOFU/club CA, versioning, degraded state, local
+mix + relay fanout, DTMF default block, private directory, rate limits.
 
-1. **Identity CA** — operator self-signed only vs project-run public directory CA?
+Still open after 0011:
+
+1. **Public OpenArc CA ownership** — under MOR, separate org, or consortium?
 2. **OEM commercial bands / encryption profile** — beyond Part 97/95; related #220.
 3. **License of the reference library** vs the rest of MOR.
-4. **Talkgroup id space**, revoke/rotate, multi-path, conformance cases, gateway order.
-5. **OpenArc ownership** — under MOR project, separate org, or OEM consortium?
+4. **Multi-path ICE**, conformance suite cases, gateway module order.
+5. **Meshtastic telemetry bridge** (optional; not voice).
 
 ## 8. Recommendation
 

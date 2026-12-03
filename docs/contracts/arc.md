@@ -28,10 +28,12 @@ Research wire sketch: [custom-repeater-protocol.md](../research/custom-repeater-
 | Spike | What it proves |
 | --- | --- |
 | `spikes/arc_lan_loopback_spike.py` | Clear media + signaling round-trip on localhost |
-| `spikes/arc_secure_lan_spike.py` | Noise XX handshake + AEAD media (`ENCRYPTED`); LPCM LAN stand-in for the Opus payload slot |
+| `spikes/arc_secure_lan_spike.py` | Noise XX handshake + AEAD media (`ENCRYPTED`); LPCM LAN stand-in |
 | `spikes/arc_noise_xx.py` | Spike-only Noise_XX_25519_ChaChaPoly_SHA256 helper (`cryptography`) |
+| `spikes/arc_opus_cbor_relay_spike.py` | Opus NB when libopus is present (else LPCM), CBOR signaling, outbound `ARCR` relay (ciphertext-only payload) |
+| `contracts.arc_cbor` | Minimal CBOR for signaling maps |
 
 ## Not done yet
 
-CBOR encode helper, relay protocol, vetted/OpenArc Noise library, real Opus
-encode, production Arc module, or any GPIO/PTT path.
+Vetted/OpenArc Noise library (replace spike helper), production Arc module,
+GPIO/PTT path, hosted relay service, or Meshtastic telemetry bridge.

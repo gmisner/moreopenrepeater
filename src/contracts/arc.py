@@ -374,3 +374,20 @@ def parse_arc_signal(data: dict[str, Any]) -> Any:
 def arc_signal_to_debug_json(message: ArcSignalBase) -> str:
     """Pretty JSON for debug builds and fixtures — not the production wire form."""
     return message.model_dump_json(indent=2)
+
+
+def encode_arc_signal_cbor(message: ArcSignalBase) -> bytes:
+    """CBOR body for control/presence/telemetry (ADR 0010 wire form)."""
+    from .arc_cbor import dumps
+
+    return dumps(message.model_dump(mode="json"))
+
+
+def decode_arc_signal_cbor(data: bytes) -> Any:
+    """Decode a CBOR signaling body into a typed Arc message."""
+    from .arc_cbor import loads
+
+    value = loads(data)
+    if not isinstance(value, dict):
+        raise ValueError("Arc signaling CBOR must be a map")
+    return parse_arc_signal(value)

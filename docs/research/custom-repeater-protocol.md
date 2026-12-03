@@ -341,8 +341,8 @@ transport choices need maintainer sign-off** before irreversible picks.
 | 1 | Threat model + regulatory matrix (Part 97 / Part 95 / export) | Written limits on encryption, GMRS, cross-service bridges |
 | 2 | Draft message contracts (presence, control, media headers, telemetry) under `docs/contracts` | `contracts.arc` + [arc.md](../contracts/arc.md); no production import yet |
 | 3 | ADR 0010: Arc as optional module; codec profile; NAT profiles; non-goals | **Accepted** 2026-03-03 |
-| 4 | LAN spike: two cores, Opus/LPCM, mutual auth, TOT still local | Simulated + bench; no production default |
-| 5 | Outbound relay spike + conformance harness v0 | Documented failure modes (relay down ≠ stuck PTT) |
+| 4 | LAN spike: two cores, Opus/LPCM, mutual auth, TOT still local | Loopback + Noise/AEAD spikes on `main`; no production default |
+| 5 | Outbound relay spike + conformance harness v0 | `arc_opus_cbor_relay_spike` (ciphertext `ARCR`); harness still open |
 | 6 | Gateway adapters (Arc↔AllStar / Arc↔DMR) as separate modules | World reach without native mesh scale |
 | 7 | OEM kit: spec PDF/site, conformance suite, reference lib license, cert process | Commercial/legal review |
 

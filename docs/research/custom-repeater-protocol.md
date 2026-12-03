@@ -342,7 +342,8 @@ transport choices need maintainer sign-off** before irreversible picks.
 | 2 | Draft message contracts (presence, control, media headers, telemetry) under `docs/contracts` | `contracts.arc` + [arc.md](../contracts/arc.md); no production import yet |
 | 3 | ADR 0010: Arc as optional module; codec profile; NAT profiles; non-goals | **Accepted** 2026-03-03 |
 | 4 | LAN spike: two cores, Opus/LPCM, mutual auth, TOT still local | Loopback + Noise/AEAD spikes on `main`; no production default |
-| 5 | Outbound relay spike + conformance harness v0 | `arc_opus_cbor_relay_spike` (ciphertext `ARCR`); harness still open |
+| 5 | Outbound relay spike + conformance harness v0 | Relay spike on `main`; harness tracked as next code slice after ADR 0011 |
+| 5a | Operator UI research mockups (mesh list + geo node map) | `docs/research/arc-*-mockup.html` (not production dashboard) |
 | 6 | Gateway adapters (Arc↔AllStar / Arc↔DMR) as separate modules | World reach without native mesh scale |
 | 7 | OEM kit: spec PDF/site, conformance suite, reference lib license, cert process | Commercial/legal review |
 
@@ -352,13 +353,17 @@ Resolved in ADR 0010 (accepted): Arc/OpenArc/MOR Arc; Noise XX(+IK); Opus NB
 + LPCM LAN; outbound-first NAT; IP encrypt / RF clear for amateur&GMRS; GMRS
 voice refused; stay in MOR until spike; CBOR on wire.
 
-Still open (follow-ups on #393):
+Proposed in [ADR 0011](../adr/0011-arc-operations-and-placement.md): module
+placement, u32 issued ids, TOFU/club CA, versioning, degraded state, local
+mix + relay fanout, DTMF default block, private directory, rate limits.
 
-1. **Identity CA** — operator self-signed only vs project-run public directory CA?
+Still open after 0011:
+
+1. **Public OpenArc CA ownership** — under MOR, separate org, or consortium?
 2. **OEM commercial bands / encryption profile** — beyond Part 97/95; related #220.
 3. **License of the reference library** vs the rest of MOR.
-4. **Talkgroup id space**, revoke/rotate, multi-path, conformance cases, gateway order.
-5. **OpenArc ownership** — under MOR project, separate org, or OEM consortium?
+4. **Multi-path ICE**, conformance suite cases, gateway module order.
+5. **Meshtastic telemetry bridge** (optional; not voice).
 
 ## 8. Recommendation
 

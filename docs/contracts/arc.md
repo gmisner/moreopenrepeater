@@ -1,6 +1,8 @@
 # Arc contracts (site-to-site)
 
-Status: draft. ADR [0010](../adr/0010-arc-inter-repeater-protocol.md), issue #393.
+Status: draft. ADR [0010](../adr/0010-arc-inter-repeater-protocol.md) (accepted),
+operations proposed in [ADR 0011](../adr/0011-arc-operations-and-placement.md),
+issue #393.
 Implemented as plain data in `contracts.arc`. **Nothing in production imports
 it yet**, so core / audio / PTT are unchanged.
 

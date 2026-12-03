@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MOR Arc mesh — dashboard mockup</title>
+  <style>
+    :root {
+      --bg: var(--background, #0B1220);
+      --fg: var(--foreground, #E5E7EB);
+      --muted: var(--muted, #94A3B8);
+      --card: var(--card, #111827);
+      --border: var(--border, #1F2937);
+      --primary: var(--primary, #0D6EFD);
+      --accent: var(--accent, #3DA5FF);
+      --success: var(--success, #22C55E);
+      --warning: var(--warning, #F59E0B);
+      --destructive: var(--destructive, #EF4444);
+      --rx: #22C55E;
+      --tx: #EF4444;
+      --font: var(--font-sans, system-ui, -apple-system, sans-serif);
+      --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+      --radius: var(--radius, 10px);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font);
+      color: var(--fg);
+      background: transparent;
+      line-height: 1.35;
+    }
+    .shell {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 8px 0 24px;
+    }
+    .eyebrow {
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 0 0 6px;
+    }
+    h1 {
+      font-size: 22px;
+      font-weight: 700;
+      margin: 0 0 4px;
+    }
+    .sub {
+      color: var(--muted);
+      font-size: 13px;
+      margin: 0 0 16px;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .grow { flex: 1 1 auto; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--fg);
+    }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.up { background: var(--success); }
+    .dot.degraded { background: var(--warning); }
+    .dot.down { background: var(--destructive); }
+    .dot.keyed { background: var(--tx); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tx) 25%, transparent); }
+    .dot.rx { background: var(--rx); }
+    .stat {
+      min-width: 88px;
+    }
+    .stat .k { font-size: 11px; color: var(--muted); }
+    .stat .v { font-family: var(--mono); font-size: 15px; font-variant-numeric: tabular-nums; }
+    .mesh {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .node {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      text-align: center;
+      position: relative;
+      background: color-mix(in srgb, var(--card) 90%, var(--primary) 10%);
+    }
+    .node.local {
+      border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent);
+    }
+    .node .call {
+      font-weight: 650;
+      font-size: 13px;
+    }
+    .node .sid {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .node .path {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .links {
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      margin: 6px 0 2px;
+      color: var(--accent);
+      font-size: 11px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    th {
+      text-align: left;
+      color: var(--muted);
+      font-weight: 560;
+      font-size: 11px;
+      padding: 0 8px 8px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    td {
+      padding: 9px 8px 9px 0;
+      border-bottom: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+      vertical-align: middle;
+    }
+    td.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--fg);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font: inherit;
+      font-size: 13px;
+      cursor: default;
+    }
+    button.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .tg {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .tg .chip {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      min-width: 120px;
+    }
+    .tg .chip strong { display: block; font-size: 13px; }
+    .tg .chip span { font-size: 11px; color: var(--muted); }
+    .events li {
+      list-style: none;
+      display: grid;
+      grid-template-columns: 64px 1fr;
+      gap: 8px;
+      padding: 7px 0;
+      border-bottom: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+      font-size: 12.5px;
+    }
+    .events { margin: 0; padding: 0; }
+    .events time {
+      font-family: var(--mono);
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .note {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+    h2 {
+      font-size: 14px;
+      margin: 0 0 10px;
+      font-weight: 650;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <p class="eyebrow">Integrations · Arc</p>
+    <h1>Arc mesh</h1>
+    <p class="sub">This site’s view of linked peers — state first, then talkgroups and telemetry. Mock data.</p>
+
+    <section class="panel">
+      <div class="row">
+        <div class="grow">
+          <div class="row" style="gap:8px;margin-bottom:8px">
+            <span class="pill"><span class="dot up"></span> Arc up</span>
+            <span class="pill"><span class="dot rx"></span> Local RX</span>
+            <span class="pill">Service amateur</span>
+            <span class="pill">Path outbound relay</span>
+          </div>
+          <div style="font-weight:650">W7ARC · site 1001 · “North ridge”</div>
+          <div class="note">Local hang time, ID, and TOT still own the transmitter.</div>
+        </div>
+        <div class="stat"><div class="k">Peers</div><div class="v">3</div></div>
+        <div class="stat"><div class="k">TG active</div><div class="v">9100</div></div>
+        <div class="stat"><div class="k">Loss</div><div class="v">1.2%</div></div>
+      </div>
+      <div class="mesh" aria-label="Mesh topology">
+        <div class="node">
+          <div class="call">K7SOUTH</div>
+          <div class="sid">site 1002</div>
+          <div class="path"><span class="dot up"></span> up · relay</div>
+        </div>
+        <div class="node local">
+          <div class="call">W7ARC</div>
+          <div class="sid">you · 1001</div>
+          <div class="links">⟷ mesh ⟷</div>
+          <div class="path"><span class="dot keyed"></span> link keyed in</div>
+        </div>
+        <div class="node">
+          <div class="call">N7EAST</div>
+          <div class="sid">site 1003</div>
+          <div class="path"><span class="dot degraded"></span> degraded · direct</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Linked sites</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Site</th>
+            <th>State</th>
+            <th>Keyed</th>
+            <th>Path</th>
+            <th>Loss</th>
+            <th>RTT</th>
+            <th>TG</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>K7SOUTH</strong><div class="note" style="margin:0">1002 · South valley</div></td>
+            <td><span class="pill"><span class="dot up"></span> up</span></td>
+            <td class="mono">—</td>
+            <td>relay</td>
+            <td class="mono">0.4%</td>
+            <td class="mono">38 ms</td>
+            <td class="mono">9100</td>
+          </tr>
+          <tr>
+            <td><strong>N7EAST</strong><div class="note" style="margin:0">1003 · East butte</div></td>
+            <td><span class="pill"><span class="dot degraded"></span> degraded</span></td>
+            <td class="mono">TX</td>
+            <td>direct</td>
+            <td class="mono">6.8%</td>
+            <td class="mono">92 ms</td>
+            <td class="mono">9100</td>
+          </tr>
+          <tr>
+            <td><strong>W7PORT</strong><div class="note" style="margin:0">1008 · Portable</div></td>
+            <td><span class="pill"><span class="dot down"></span> down</span></td>
+            <td class="mono">—</td>
+            <td>—</td>
+            <td class="mono">—</td>
+            <td class="mono">—</td>
+            <td class="mono">9100</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="actions">
+        <button class="primary">Connect site…</button>
+        <button>Join talkgroup…</button>
+        <button>Disconnect all</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Talkgroups</h2>
+      <div class="tg">
+        <div class="chip">
+          <strong>9100 · Region net</strong>
+          <span>3 affiliated · you TX priority local</span>
+        </div>
+        <div class="chip">
+          <strong>9205 · Club tech</strong>
+          <span>monitor only · scheduled 19:00</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Peer telemetry</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Site</th>
+            <th>Freq</th>
+            <th>Tone</th>
+            <th>Status</th>
+            <th>PA temp</th>
+            <th>Supply</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>K7SOUTH</td>
+            <td class="mono">146.940</td>
+            <td class="mono">100.0</td>
+            <td>mains</td>
+            <td class="mono">41.2 °C</td>
+            <td class="mono">13.7 V</td>
+          </tr>
+          <tr>
+            <td>N7EAST</td>
+            <td class="mono">147.160</td>
+            <td class="mono">103.5</td>
+            <td>generator</td>
+            <td class="mono">52.8 °C</td>
+            <td class="mono">12.9 V</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="note">Telemetry plane only — no audio content. GPS optional; not shown here.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Recent Arc events</h2>
+      <ul class="events">
+        <li><time>19:41:02</time><div><code>arc.link.keyed</code> · N7EAST · tg 9100</div></li>
+        <li><time>19:40:55</time><div><code>arc.degraded</code> · N7EAST · loss 6.8%</div></li>
+        <li><time>19:38:11</time><div><code>arc.session.up</code> · K7SOUTH via relay</div></li>
+        <li><time>19:37:40</time><div><code>arc.session.down</code> · W7PORT · path timeout</div></li>
+      </ul>
+      <p class="note">Structured events with correlation ids; secrets and audio omitted.</p>
+    </section>
+  </div>
+</body>
+</html>

@@ -100,9 +100,12 @@ Accepted 2026-03-03 (maintainer):
 - [x] Stay-in-MOR until spike, then OpenArc extract
 - [x] CBOR on wire for signaling (JSON debug)
 
-Deferred on #393: CA ownership, revoke/rotate detail, talkgroup id space,
-multi-path ICE, reference-lib license text, conformance suite cases, gateway
-module order, Meshtastic telemetry bridge (non-goal for voice).
+Operational follow-ups (placement, ids, mixing, DTMF, directory, etc.) are
+proposed in [ADR 0011](0011-arc-operations-and-placement.md).
+
+Still deferred after 0011: public OpenArc CA ownership, multi-path ICE,
+reference-lib license text, conformance suite cases, gateway module order,
+Meshtastic telemetry bridge (non-goal for voice).
 
 ## Considered options
 

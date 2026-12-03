@@ -1,0 +1,1375 @@
+{
+  "$defs": {
+    "LinkConnect": {
+      "additionalProperties": false,
+      "properties": {
+        "boot_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Boot Id",
+          "type": "string"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "emitted_at": {
+          "format": "date-time",
+          "title": "Emitted At",
+          "type": "string"
+        },
+        "from_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "From Site",
+          "type": "string"
+        },
+        "media_offer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaOffer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "message_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "method": {
+          "const": "link.connect",
+          "default": "link.connect",
+          "title": "Method",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/LinkMode",
+          "default": "transceive"
+        },
+        "plane": {
+          "const": "control",
+          "default": "control",
+          "title": "Plane",
+          "type": "string"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "schema_version": {
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "service_class": {
+          "$ref": "#/$defs/ServiceClass"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "talkgroup_id": {
+          "default": 0,
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Talkgroup Id",
+          "type": "integer"
+        },
+        "to_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "To Site",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "message_id",
+        "emitted_at",
+        "boot_id",
+        "seq",
+        "from_site",
+        "to_site",
+        "service_class"
+      ],
+      "title": "LinkConnect",
+      "type": "object"
+    },
+    "LinkDisconnect": {
+      "additionalProperties": false,
+      "properties": {
+        "boot_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Boot Id",
+          "type": "string"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "emitted_at": {
+          "format": "date-time",
+          "title": "Emitted At",
+          "type": "string"
+        },
+        "from_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "From Site",
+          "type": "string"
+        },
+        "message_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "method": {
+          "const": "link.disconnect",
+          "default": "link.disconnect",
+          "title": "Method",
+          "type": "string"
+        },
+        "plane": {
+          "const": "control",
+          "default": "control",
+          "title": "Plane",
+          "type": "string"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "schema_version": {
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "service_class": {
+          "$ref": "#/$defs/ServiceClass"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "talkgroup_id": {
+          "default": 0,
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Talkgroup Id",
+          "type": "integer"
+        },
+        "to_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "To Site",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "message_id",
+        "emitted_at",
+        "boot_id",
+        "seq",
+        "from_site",
+        "to_site",
+        "service_class"
+      ],
+      "title": "LinkDisconnect",
+      "type": "object"
+    },
+    "LinkDisconnectAll": {
+      "additionalProperties": false,
+      "properties": {
+        "boot_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Boot Id",
+          "type": "string"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "emitted_at": {
+          "format": "date-time",
+          "title": "Emitted At",
+          "type": "string"
+        },
+        "from_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "From Site",
+          "type": "string"
+        },
+        "message_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "method": {
+          "const": "link.disconnect_all",
+          "default": "link.disconnect_all",
+          "title": "Method",
+          "type": "string"
+        },
+        "plane": {
+          "const": "control",
+          "default": "control",
+          "title": "Plane",
+          "type": "string"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "schema_version": {
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "service_class": {
+          "$ref": "#/$defs/ServiceClass"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "to_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "To Site",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "message_id",
+        "emitted_at",
+        "boot_id",
+        "seq",
+        "from_site",
+        "to_site",
+        "service_class"
+      ],
+      "title": "LinkDisconnectAll",
+      "type": "object"
+    },
+    "LinkMode": {
+      "enum": [
+        "transceive",
+        "monitor"
+      ],
+      "title": "LinkMode",
+      "type": "string"
+    },
+    "MediaOffer": {
+      "additionalProperties": false,
+      "properties": {
+        "codecs": {
+          "items": {
+            "enum": [
+              "opus_nb",
+              "opus_wb",
+              "lpcm16_8k"
+            ],
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Codecs",
+          "type": "array"
+        },
+        "frame_ms": {
+          "default": 20,
+          "maximum": 60,
+          "minimum": 5,
+          "title": "Frame Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "codecs"
+      ],
+      "title": "MediaOffer",
+      "type": "object"
+    },
+    "PresenceAnnounce": {
+      "additionalProperties": false,
+      "properties": {
+        "boot_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Boot Id",
+          "type": "string"
+        },
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Capabilities",
+          "type": "array"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "emitted_at": {
+          "format": "date-time",
+          "title": "Emitted At",
+          "type": "string"
+        },
+        "endpoints": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Endpoints",
+          "type": "array"
+        },
+        "from_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "From Site",
+          "type": "string"
+        },
+        "message_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "method": {
+          "const": "presence.announce",
+          "default": "presence.announce",
+          "title": "Method",
+          "type": "string"
+        },
+        "online": {
+          "default": true,
+          "title": "Online",
+          "type": "boolean"
+        },
+        "plane": {
+          "const": "presence",
+          "default": "presence",
+          "title": "Plane",
+          "type": "string"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "schema_version": {
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "service_class": {
+          "$ref": "#/$defs/ServiceClass"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "site_id": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Site Id",
+          "type": "integer"
+        },
+        "to_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "To Site",
+          "type": "string"
+        },
+        "voice_link_allowed": {
+          "default": true,
+          "title": "Voice Link Allowed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_version",
+        "message_id",
+        "emitted_at",
+        "boot_id",
+        "seq",
+        "from_site",
+        "to_site",
+        "service_class",
+        "site_id"
+      ],
+      "title": "PresenceAnnounce",
+      "type": "object"
+    },
+    "ServiceClass": {
+      "enum": [
+        "amateur",
+        "gmrs",
+        "commercial",
+        "other"
+      ],
+      "title": "ServiceClass",
+      "type": "string"
+    },
+    "SessionAccept": {
+      "additionalProperties": false,
+      "properties": {
+        "boot_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Boot Id",
+          "type": "string"
+        },
+        "codec": {
+          "enum": [
+            "opus_nb",
+            "opus_wb",
+            "lpcm16_8k"
+          ],
+          "title": "Codec",
+          "type": "string"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "emitted_at": {
+          "format": "date-time",
+          "title": "Emitted At",
+          "type": "string"
+        },
+        "frame_ms": {
+          "default": 20,
+          "maximum": 60,
+          "minimum": 5,
+          "title": "Frame Ms",
+          "type": "integer"
+        },
+        "from_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "From Site",
+          "type": "string"
+        },
+        "message_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "method": {
+          "const": "session.accept",
+          "default": "session.accept",
+          "title": "Method",
+          "type": "string"
+        },
+        "plane": {
+          "const": "control",
+          "default": "control",
+          "title": "Plane",
+          "type": "string"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "schema_version": {
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "service_class": {
+          "$ref": "#/$defs/ServiceClass"
+        },
+        "session_id": {
+          "minimum": 0,
+          "title": "Session Id",
+          "type": "integer"
+        },
+        "to_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "To Site",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "message_id",
+        "emitted_at",
+        "boot_id",
+        "seq",
+        "from_site",
+        "to_site",
+        "service_class",
+        "session_id",
+        "codec"
+      ],
+      "title": "SessionAccept",
+      "type": "object"
+    },
+    "SessionHello": {
+      "additionalProperties": false,
+      "properties": {
+        "boot_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Boot Id",
+          "type": "string"
+        },
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Capabilities",
+          "type": "array"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "emitted_at": {
+          "format": "date-time",
+          "title": "Emitted At",
+          "type": "string"
+        },
+        "from_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "From Site",
+          "type": "string"
+        },
+        "media_offer": {
+          "$ref": "#/$defs/MediaOffer"
+        },
+        "message_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "method": {
+          "const": "session.hello",
+          "default": "session.hello",
+          "title": "Method",
+          "type": "string"
+        },
+        "plane": {
+          "const": "control",
+          "default": "control",
+          "title": "Plane",
+          "type": "string"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "schema_version": {
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "service_class": {
+          "$ref": "#/$defs/ServiceClass"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "site_id": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Site Id",
+          "type": "integer"
+        },
+        "to_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "To Site",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "message_id",
+        "emitted_at",
+        "boot_id",
+        "seq",
+        "from_site",
+        "to_site",
+        "service_class",
+        "site_id",
+        "media_offer"
+      ],
+      "title": "SessionHello",
+      "type": "object"
+    },
+    "SessionReject": {
+      "additionalProperties": false,
+      "properties": {
+        "boot_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Boot Id",
+          "type": "string"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "emitted_at": {
+          "format": "date-time",
+          "title": "Emitted At",
+          "type": "string"
+        },
+        "from_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "From Site",
+          "type": "string"
+        },
+        "message_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "method": {
+          "const": "session.reject",
+          "default": "session.reject",
+          "title": "Method",
+          "type": "string"
+        },
+        "plane": {
+          "const": "control",
+          "default": "control",
+          "title": "Plane",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 80,
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+          "title": "Reason",
+          "type": "string"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "schema_version": {
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "service_class": {
+          "$ref": "#/$defs/ServiceClass"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "to_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "To Site",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "message_id",
+        "emitted_at",
+        "boot_id",
+        "seq",
+        "from_site",
+        "to_site",
+        "service_class",
+        "reason"
+      ],
+      "title": "SessionReject",
+      "type": "object"
+    },
+    "TalkgroupJoin": {
+      "additionalProperties": false,
+      "properties": {
+        "boot_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Boot Id",
+          "type": "string"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "emitted_at": {
+          "format": "date-time",
+          "title": "Emitted At",
+          "type": "string"
+        },
+        "from_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "From Site",
+          "type": "string"
+        },
+        "message_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "method": {
+          "const": "tg.join",
+          "default": "tg.join",
+          "title": "Method",
+          "type": "string"
+        },
+        "plane": {
+          "const": "control",
+          "default": "control",
+          "title": "Plane",
+          "type": "string"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "schema_version": {
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "service_class": {
+          "$ref": "#/$defs/ServiceClass"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "static": {
+          "default": false,
+          "title": "Static",
+          "type": "boolean"
+        },
+        "talkgroup_id": {
+          "maximum": 4294967295,
+          "minimum": 1,
+          "title": "Talkgroup Id",
+          "type": "integer"
+        },
+        "to_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "To Site",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "message_id",
+        "emitted_at",
+        "boot_id",
+        "seq",
+        "from_site",
+        "to_site",
+        "service_class",
+        "talkgroup_id"
+      ],
+      "title": "TalkgroupJoin",
+      "type": "object"
+    },
+    "TalkgroupLeave": {
+      "additionalProperties": false,
+      "properties": {
+        "boot_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Boot Id",
+          "type": "string"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "emitted_at": {
+          "format": "date-time",
+          "title": "Emitted At",
+          "type": "string"
+        },
+        "from_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "From Site",
+          "type": "string"
+        },
+        "message_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "method": {
+          "const": "tg.leave",
+          "default": "tg.leave",
+          "title": "Method",
+          "type": "string"
+        },
+        "plane": {
+          "const": "control",
+          "default": "control",
+          "title": "Plane",
+          "type": "string"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "schema_version": {
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "service_class": {
+          "$ref": "#/$defs/ServiceClass"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "talkgroup_id": {
+          "maximum": 4294967295,
+          "minimum": 1,
+          "title": "Talkgroup Id",
+          "type": "integer"
+        },
+        "to_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "To Site",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "message_id",
+        "emitted_at",
+        "boot_id",
+        "seq",
+        "from_site",
+        "to_site",
+        "service_class",
+        "talkgroup_id"
+      ],
+      "title": "TalkgroupLeave",
+      "type": "object"
+    },
+    "TelemetryReading": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "unit": {
+          "default": "",
+          "maxLength": 16,
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "title": "TelemetryReading",
+      "type": "object"
+    },
+    "TelemetryReport": {
+      "additionalProperties": false,
+      "description": "Site facts \u2014 not voice. GPS/position optional.",
+      "properties": {
+        "boot_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Boot Id",
+          "type": "string"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "emitted_at": {
+          "format": "date-time",
+          "title": "Emitted At",
+          "type": "string"
+        },
+        "frequency_mhz": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 10000,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frequency Mhz"
+        },
+        "from_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "From Site",
+          "type": "string"
+        },
+        "latitude": {
+          "anyOf": [
+            {
+              "maximum": 90,
+              "minimum": -90,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latitude"
+        },
+        "longitude": {
+          "anyOf": [
+            {
+              "maximum": 180,
+              "minimum": -180,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Longitude"
+        },
+        "message_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "method": {
+          "const": "telemetry.report",
+          "default": "telemetry.report",
+          "title": "Method",
+          "type": "string"
+        },
+        "plane": {
+          "const": "telemetry",
+          "default": "telemetry",
+          "title": "Plane",
+          "type": "string"
+        },
+        "readings": {
+          "items": {
+            "$ref": "#/$defs/TelemetryReading"
+          },
+          "maxItems": 32,
+          "title": "Readings",
+          "type": "array"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "schema_version": {
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "service_class": {
+          "$ref": "#/$defs/ServiceClass"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "status_text": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Status Text",
+          "type": "string"
+        },
+        "to_site": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "To Site",
+          "type": "string"
+        },
+        "tone_hz": {
+          "anyOf": [
+            {
+              "maximum": 300,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tone Hz"
+        }
+      },
+      "required": [
+        "schema_version",
+        "message_id",
+        "emitted_at",
+        "boot_id",
+        "seq",
+        "from_site",
+        "to_site",
+        "service_class"
+      ],
+      "title": "TelemetryReport",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "link.connect": "#/$defs/LinkConnect",
+      "link.disconnect": "#/$defs/LinkDisconnect",
+      "link.disconnect_all": "#/$defs/LinkDisconnectAll",
+      "presence.announce": "#/$defs/PresenceAnnounce",
+      "session.accept": "#/$defs/SessionAccept",
+      "session.hello": "#/$defs/SessionHello",
+      "session.reject": "#/$defs/SessionReject",
+      "telemetry.report": "#/$defs/TelemetryReport",
+      "tg.join": "#/$defs/TalkgroupJoin",
+      "tg.leave": "#/$defs/TalkgroupLeave"
+    },
+    "propertyName": "method"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/SessionHello"
+    },
+    {
+      "$ref": "#/$defs/SessionAccept"
+    },
+    {
+      "$ref": "#/$defs/SessionReject"
+    },
+    {
+      "$ref": "#/$defs/LinkConnect"
+    },
+    {
+      "$ref": "#/$defs/LinkDisconnect"
+    },
+    {
+      "$ref": "#/$defs/LinkDisconnectAll"
+    },
+    {
+      "$ref": "#/$defs/TalkgroupJoin"
+    },
+    {
+      "$ref": "#/$defs/TalkgroupLeave"
+    },
+    {
+      "$ref": "#/$defs/PresenceAnnounce"
+    },
+    {
+      "$ref": "#/$defs/TelemetryReport"
+    }
+  ]
+}

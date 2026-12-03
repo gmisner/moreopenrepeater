@@ -1,10 +1,11 @@
 # Arc contracts (site-to-site)
 
 Status: draft. ADR [0010](../adr/0010-arc-inter-repeater-protocol.md) (accepted),
-operations proposed in [ADR 0011](../adr/0011-arc-operations-and-placement.md),
+operations [ADR 0011](../adr/0011-arc-operations-and-placement.md) (accepted),
 issue #393.
-Implemented as plain data in `contracts.arc`. **Nothing in production imports
-it yet**, so core / audio / PTT are unchanged.
+Implemented as plain data in `contracts.arc`. The API has a **disabled-by-default**
+scaffold (`api.arc_module`, config facet `arc`); it does not import the wire
+contracts for peer sessions yet, and core / audio / PTT are unchanged.
 
 Research wire sketch: [custom-repeater-protocol.md](../research/custom-repeater-protocol.md) §2b.
 
@@ -40,10 +41,19 @@ Research wire sketch: [custom-repeater-protocol.md](../research/custom-repeater-
 Named case IDs live in
 [arc-conformance-v0.md](../research/arc-conformance-v0.md) and
 `tests/contracts/test_arc_conformance_v0.py` (media, GMRS refuse, CBOR, Noise
-AEAD, opaque `ARCR` relay, no production import yet). Still not an OEM cert
-suite.
+AEAD, opaque `ARCR` relay, no production import of `contracts.arc` yet). Still
+not an OEM cert suite.
+
+## Scaffold (disabled)
+
+| Piece | Notes |
+| --- | --- |
+| Config facet `arc` | `arc_enabled` (default false), `arc_site_id`, `arc_spike_loopback` |
+| `api.arc_module.ArcModule` | Status + optional localhost spike; no `link_event` yet |
+| `GET /api/arc` | Auth status; peers always empty in this slice |
 
 ## Not done yet
 
-Vetted/OpenArc Noise library (replace spike helper), production Arc module,
-GPIO/PTT path, hosted relay service, or Meshtastic telemetry bridge.
+Peer sessions / Noise on the module path, `link_event` / `RemoteKeyed` into the
+core, vetted Noise library (replace spike helper), hosted relay service,
+Meshtastic telemetry bridge, or Mantine Arc pages.

@@ -35,12 +35,13 @@ def test_facet_counts_match_inventory():
         "gpio_fan": 8,
         "homeassistant": 2,
         "linking": 4,
+        "arc": 3,
         "backup": 4,
         "transcription": 3,
         "public_page": 4,
         "sensors": 3,
     }
-    assert sum(counts.values()) == 206
+    assert sum(counts.values()) == 209
 
 
 def test_flat_dict_round_trip_preserves_values():

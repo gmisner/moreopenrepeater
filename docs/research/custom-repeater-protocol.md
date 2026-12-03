@@ -353,9 +353,10 @@ Resolved in ADR 0010 (accepted): Arc/OpenArc/MOR Arc; Noise XX(+IK); Opus NB
 + LPCM LAN; outbound-first NAT; IP encrypt / RF clear for amateur&GMRS; GMRS
 voice refused; stay in MOR until spike; CBOR on wire.
 
-Proposed in [ADR 0011](../adr/0011-arc-operations-and-placement.md): module
+Accepted in [ADR 0011](../adr/0011-arc-operations-and-placement.md): module
 placement, u32 issued ids, TOFU/club CA, versioning, degraded state, local
 mix + relay fanout, DTMF default block, private directory, rate limits.
+Scaffold: config facet + `api.arc_module` (disabled by default).
 
 Still open after 0011:
 

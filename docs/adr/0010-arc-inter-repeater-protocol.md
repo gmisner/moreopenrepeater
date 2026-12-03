@@ -101,7 +101,7 @@ Accepted 2026-03-03 (maintainer):
 - [x] CBOR on wire for signaling (JSON debug)
 
 Operational follow-ups (placement, ids, mixing, DTMF, directory, etc.) are
-proposed in [ADR 0011](0011-arc-operations-and-placement.md).
+accepted in [ADR 0011](0011-arc-operations-and-placement.md).
 
 Still deferred after 0011: public OpenArc CA ownership, multi-path ICE,
 reference-lib license text, conformance suite cases, gateway module order,

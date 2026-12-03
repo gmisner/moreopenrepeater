@@ -1,7 +1,8 @@
 # ADR 0011: Arc operations, placement, and addressing
 
-Status: **proposed** (issue #393, extends accepted ADR 0010). Design only.
-No production Arc module, RF, or PTT behavior changes in this ADR.
+Status: **accepted** (2026-12-03, issue #393, extends accepted ADR 0010).
+Operational defaults locked. Production Arc module remains optional and
+**disabled by default**; no RF/PTT ownership moves off the core.
 
 Spikes already on `main` prove framing, Noise XX (spike helper), AEAD media,
 CBOR signaling, optional Opus, and an outbound `ARCR` relay. This ADR locks
@@ -14,7 +15,7 @@ NAT profiles, and radio-safety invariants. Open questions remained around
 where Arc sits in MOR, how many sites mix audio, IDs, versioning, audio
 policy, DTMF, schedules, directory privacy, and abuse controls.
 
-## Decisions (proposed — maintainer to confirm)
+## Decisions
 
 ### Placement and core boundary
 
@@ -132,10 +133,11 @@ policy, DTMF, schedules, directory privacy, and abuse controls.
 
 ### Module staging
 
-26. **Next implementation slice after this ADR is accepted:** scaffold the
-    API-side Arc module (config facet, disabled by default, loopback/secure
-    spike wired behind a feature flag), still no default-on production RF
-    path. Gateways (Arc↔AllStar/DMR) stay later modules.
+26. **First implementation slice after acceptance:** scaffold the API-side
+    Arc module (config facet, disabled by default, loopback spike behind
+    `arc_spike_loopback`), still no default-on production RF path and no
+    `link_event` peer sessions yet. Gateways (Arc↔AllStar/DMR) stay later
+    modules.
 
 ## Non-goals (still)
 
@@ -147,13 +149,13 @@ policy, DTMF, schedules, directory privacy, and abuse controls.
 
 ## Decision checklist
 
-- [ ] API-side module + core via `link_event` / `RemoteKeyed` only
-- [ ] u32 issued ids; TG flat u32; no callsign proof in v1
-- [ ] Pinned/TOFU (+ optional club CA later); LE for HTTPS only
-- [ ] Version reject on major mismatch; seq-based safety; degraded state
-- [ ] Local mix; relay fanout for N>2; no decrypting SFU in v1
-- [ ] Local hang/ID rules; limiter; DTMF-from-link off by default
-- [ ] Private directory default; rate limits; structured Arc events
+- [x] API-side module + core via `link_event` / `RemoteKeyed` only
+- [x] u32 issued ids; TG flat u32; no callsign proof in v1
+- [x] Pinned/TOFU (+ optional club CA later); LE for HTTPS only
+- [x] Version reject on major mismatch; seq-based safety; degraded state
+- [x] Local mix; relay fanout for N>2; no decrypting SFU in v1
+- [x] Local hang/ID rules; limiter; DTMF-from-link off by default
+- [x] Private directory default; rate limits; structured Arc events
 
 ## Considered options
 

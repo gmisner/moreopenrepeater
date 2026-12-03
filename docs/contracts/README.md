@@ -25,6 +25,7 @@ behavior. Design context: [ADR 0005](../adr/0005-container-module-runtime.md).
 | Site location (fixed or GPS) | `contracts.SiteLocation` | [site_location.v1.json](schema/site_location.v1.json) |
 | PTT, transmission start and end events | `contracts.core_event_adapter` | [core_event.v1.json](schema/core_event.v1.json) |
 | Arc site-to-site signaling (draft, #393) | `contracts.arc` / `parse_arc_signal` | [arc_signal.v1.json](schema/arc_signal.v1.json), [arc.md](arc.md) |
+| Arc signaling CBOR (draft, #393) | `encode_arc_signal_cbor` / `decode_arc_signal_cbor` | [arc_cbor.py](../../src/contracts/arc_cbor.py); JSON stays debug-only |
 | Arc media UDP framing (draft, #393) | `contracts.ArcMediaPacket` | binary `ARC1` (see [arc.md](arc.md)); not a JSON schema |
 
 The non-blocking emit path and the per-module metrics registry are designed in

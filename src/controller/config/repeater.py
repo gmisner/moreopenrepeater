@@ -23,6 +23,7 @@ from controller.config.facets import (
     GpioFanConfig,
     HomeassistantConfig,
     LinkingConfig,
+    ArcConfig,
     BackupConfig,
     TranscriptionConfig,
     PublicPageConfig,
@@ -49,6 +50,7 @@ FACET_FIELD_NAMES: dict[str, tuple[str, ...]] = {
     'gpio_fan': ('gpio_pins', 'gpio_schedules', 'fan_output', 'fan_cm108_pin', 'fan_gpio_pin', 'fan_polarity', 'fan_run_on_minutes', 'fan_temp_c'),
     'homeassistant': ('homeassistant_url', 'homeassistant_say_result'),
     'linking': ('link_favorites', 'link_schedules', 'dmr_talkgroup_favorites', 'gmrs_mode'),
+    'arc': ('arc_enabled', 'arc_site_id', 'arc_spike_loopback'),
     'backup': ('backup_enabled', 'backup_interval_hours', 'backup_keep', 'backup_include_recordings'),
     'transcription': ('transcription_engine', 'transcription_url', 'transcription_model'),
     'public_page': ('public_page_mode', 'public_page_text', 'public_page_audio', 'public_page_max_listeners'),
@@ -268,6 +270,10 @@ class RepeaterConfig:
     link_schedules: list = field(default_factory=list)
     dmr_talkgroup_favorites: list = field(default_factory=list)
     gmrs_mode: bool = False
+    # --- arc ---
+    arc_enabled: bool = False
+    arc_site_id: int = 0
+    arc_spike_loopback: bool = False
     # --- backup ---
     backup_enabled: bool = False
     backup_interval_hours: float = 24.0
@@ -359,6 +365,14 @@ class RepeaterConfig:
             link_schedules=self.link_schedules,
             dmr_talkgroup_favorites=self.dmr_talkgroup_favorites,
             gmrs_mode=self.gmrs_mode,
+        )
+
+    @property
+    def arc(self) -> ArcConfig:
+        return ArcConfig(
+            arc_enabled=self.arc_enabled,
+            arc_site_id=self.arc_site_id,
+            arc_spike_loopback=self.arc_spike_loopback,
         )
 
     @property

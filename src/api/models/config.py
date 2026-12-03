@@ -406,6 +406,10 @@ class ConfigUpdateRequest(BaseModel):
     link_schedules: Optional[list[LinkSchedule]] = Field(default=None, max_length=50)
     dmr_talkgroup_favorites: Optional[list[DmrTalkgroupFavorite]] = Field(default=None, max_length=50)
     gmrs_mode: Optional[bool] = None
+    # --- facet: arc ---
+    arc_enabled: Optional[bool] = None
+    arc_site_id: Optional[int] = Field(default=None, ge=0, le=0xFFFFFFFF)
+    arc_spike_loopback: Optional[bool] = None
     # --- facet: net ---
     net_name: Optional[str] = Field(default=None, min_length=1, max_length=60)
     net_tot_duration: Optional[float] = Field(default=None, ge=30, le=3600)

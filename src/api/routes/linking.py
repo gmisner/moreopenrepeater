@@ -13,6 +13,7 @@ from fastapi import Path as UrlPath
 from ..split import settled
 from ..allstar_import import AllStarImporter, ImportRefused, NeedsConfirm, NotFound
 from ..allstar_node import AllStarNode, AllStarSetupError
+from ..arc_module import ArcModule, ArcModuleError
 from ..autopatch import Autopatch
 from ..dmr import DmrBridge, DmrSettings, DmrSetupError
 from ..echolink import EchoLink, EchoLinkSettings
@@ -52,6 +53,7 @@ def register(
     service: ApiCoreHandle,
     autopatch: Autopatch,
     allstar_node: AllStarNode,
+    arc: ArcModule,
     dmr: DmrBridge,
     links: LinkControl,
     link_scheduler: LinkScheduler,
@@ -74,6 +76,20 @@ def register(
         except AllStarSetupError as error:
             _logger.warning("AllStar setup error: %s", str(error))
             raise HTTPException(status_code=502, detail=str(error))
+
+    @app.get("/api/arc", dependencies=auth_dependencies)
+    async def get_arc() -> dict:
+        """Arc scaffold status (ADR 0011). Disabled by default; no peer mesh yet."""
+        return arc.status()
+
+    @app.post("/api/arc/spike-loopback", dependencies=admin_dependencies)
+    async def post_arc_spike_loopback() -> dict:
+        """Run the localhost LAN spike once when arc_enabled + arc_spike_loopback."""
+        try:
+            result = await asyncio.to_thread(arc.run_spike_loopback)
+        except ArcModuleError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"result": result}
 
     @app.get("/api/allstar", response_model=AllStarStatusResponse, dependencies=auth_dependencies)
     async def get_allstar() -> dict:

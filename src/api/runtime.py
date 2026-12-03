@@ -37,6 +37,7 @@ from .agents import MCP_PATH, AgentAccess, AgentEndpoint, build_server
 from .airport_weather import AirportWeather
 from .allstar_audio import AllStarAudio, usrp_listen_from_env, usrp_settings_from_env
 from .allstar_node import AllStarNode
+from .arc_module import ArcModule
 from .dmr import DmrBridge, dmr_dir_from_env
 from .dmr_audio import DmrAudio, dmr_usrp_settings_from_env
 from .remote_usrp import RemoteUsrpAudio
@@ -285,6 +286,7 @@ class LinkingBundle:
     autopatch: Optional[Autopatch] = None
     sip_trunk: Optional[SipTrunk] = None
     allstar_node: Optional[AllStarNode] = None
+    arc: Optional[ArcModule] = None
     gpio: Optional[GpioControl] = None
     tx_fan: Optional[TxFan] = None
     node_directory: Optional[NodeDirectory] = None
@@ -381,6 +383,7 @@ class RuntimeBuilder:
     sip_trunk: Optional[SipTrunk] = None
     backups: Optional[BackupFolder] = None
     allstar_node: Optional[AllStarNode] = None
+    arc: Optional[ArcModule] = None
     gpio: Optional[GpioControl] = None
     tx_fan: Optional[TxFan] = None
     node_directory: Optional[NodeDirectory] = None
@@ -446,6 +449,7 @@ class RuntimeBuilder:
                 autopatch=self.autopatch,
                 sip_trunk=self.sip_trunk,
                 allstar_node=self.allstar_node,
+                arc=self.arc,
                 gpio=self.gpio,
                 tx_fan=self.tx_fan,
                 node_directory=self.node_directory,
@@ -554,6 +558,7 @@ class AppRuntime:
         autopatch = linking.autopatch
         sip_trunk = linking.sip_trunk
         allstar_node = linking.allstar_node
+        arc = linking.arc
         gpio = linking.gpio
         tx_fan = linking.tx_fan
         node_directory = linking.node_directory
@@ -727,6 +732,20 @@ class AppRuntime:
             DmrRestartControl(dmr_restart_settings_from_env(os.environ)),
             usrp=dmr_usrp_settings_from_env(os.environ),
         )
+        # Arc scaffold: present always, inactive unless arc_enabled (ADR 0011).
+        def _arc_config():
+            try:
+                return service.config
+            except CoreUnavailable:
+                return {
+                    "arc_enabled": False,
+                    "arc_site_id": 0,
+                    "arc_spike_loopback": False,
+                    "gmrs_mode": False,
+                }
+
+        arc = arc or ArcModule(_arc_config)
+        arc.start()
         link_settings = link_settings if link_settings is not None else link_settings_from_env()
         node_directory = node_directory if node_directory is not None else NodeDirectory(None)
         links = links or LinkControl(
@@ -1318,6 +1337,7 @@ class AppRuntime:
         self.autopatch = autopatch
         self.sip_trunk = sip_trunk
         self.allstar_node = allstar_node
+        self.arc = arc
         self.dmr = dmr
         self.dmr_audio = dmr_audio
         self.link_settings = link_settings

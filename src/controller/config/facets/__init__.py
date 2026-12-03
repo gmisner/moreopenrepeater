@@ -14,6 +14,7 @@ from .net import NetConfig
 from .gpio_fan import GpioFanConfig
 from .homeassistant import HomeassistantConfig
 from .linking import LinkingConfig
+from .arc import ArcConfig
 from .backup import BackupConfig
 from .transcription import TranscriptionConfig
 from .public_page import PublicPageConfig
@@ -33,6 +34,7 @@ FACET_CLASSES = (
     ('gpio_fan', GpioFanConfig),
     ('homeassistant', HomeassistantConfig),
     ('linking', LinkingConfig),
+    ('arc', ArcConfig),
     ('backup', BackupConfig),
     ('transcription', TranscriptionConfig),
     ('public_page', PublicPageConfig),
@@ -53,6 +55,7 @@ __all__ = [
     'GpioFanConfig',
     'HomeassistantConfig',
     'LinkingConfig',
+    'ArcConfig',
     'BackupConfig',
     'TranscriptionConfig',
     'PublicPageConfig',

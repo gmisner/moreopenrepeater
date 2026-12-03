@@ -342,7 +342,7 @@ transport choices need maintainer sign-off** before irreversible picks.
 | 2 | Draft message contracts (presence, control, media headers, telemetry) under `docs/contracts` | `contracts.arc` + [arc.md](../contracts/arc.md); no production import yet |
 | 3 | ADR 0010: Arc as optional module; codec profile; NAT profiles; non-goals | **Accepted** 2026-03-03 |
 | 4 | LAN spike: two cores, Opus/LPCM, mutual auth, TOT still local | Loopback + Noise/AEAD spikes on `main`; no production default |
-| 5 | Outbound relay spike + conformance harness v0 | Relay spike on `main`; harness tracked as next code slice after ADR 0011 |
+| 5 | Outbound relay spike + conformance harness v0 | Relay spike on `main`; harness v0 in [arc-conformance-v0.md](arc-conformance-v0.md) |
 | 5a | Operator UI research mockups (mesh list + geo node map) | `docs/research/arc-*-mockup.html` (not production dashboard) |
 | 6 | Gateway adapters (Arc↔AllStar / Arc↔DMR) as separate modules | World reach without native mesh scale |
 | 7 | OEM kit: spec PDF/site, conformance suite, reference lib license, cert process | Commercial/legal review |
@@ -362,7 +362,7 @@ Still open after 0011:
 1. **Public OpenArc CA ownership** — under MOR, separate org, or consortium?
 2. **OEM commercial bands / encryption profile** — beyond Part 97/95; related #220.
 3. **License of the reference library** vs the rest of MOR.
-4. **Multi-path ICE**, conformance suite cases, gateway module order.
+4. **Multi-path ICE**, OEM conformance beyond v0, gateway module order.
 5. **Meshtastic telemetry bridge** (optional; not voice).
 
 ## 8. Recommendation

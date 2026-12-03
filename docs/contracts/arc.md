@@ -35,6 +35,14 @@ Research wire sketch: [custom-repeater-protocol.md](../research/custom-repeater-
 | `spikes/arc_opus_cbor_relay_spike.py` | Opus NB when libopus is present (else LPCM), CBOR signaling, outbound `ARCR` relay (ciphertext-only payload) |
 | `contracts.arc_cbor` | Minimal CBOR for signaling maps |
 
+## Conformance harness v0
+
+Named case IDs live in
+[arc-conformance-v0.md](../research/arc-conformance-v0.md) and
+`tests/contracts/test_arc_conformance_v0.py` (media, GMRS refuse, CBOR, Noise
+AEAD, opaque `ARCR` relay, no production import yet). Still not an OEM cert
+suite.
+
 ## Not done yet
 
 Vetted/OpenArc Noise library (replace spike helper), production Arc module,

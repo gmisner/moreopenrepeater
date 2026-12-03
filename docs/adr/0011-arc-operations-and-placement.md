@@ -121,6 +121,15 @@ policy, DTMF, schedules, directory privacy, and abuse controls.
     operator remains responsible for what the transmitter puts on RF,
     including Arc-originated audio.
 
+### Operator UI (research mockups only)
+
+25a. **Dashboard direction (non-normative HTML):** mesh peer list and geo
+    node map live under `docs/research/` —
+    [arc-mesh-dashboard-mockup.html](../research/arc-mesh-dashboard-mockup.html)
+    and [arc-node-map-mockup.html](../research/arc-node-map-mockup.html).
+    Positions come from telemetry (or fixed coords); sites without a fix are
+    listed, not plotted. Not wired to production Mantine pages yet.
+
 ### Module staging
 
 26. **Next implementation slice after this ADR is accepted:** scaffold the

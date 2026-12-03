@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MOR Arc — node map mockup</title>
+  <style>
+    :root {
+      --fg: var(--foreground, #E5E7EB);
+      --muted: var(--muted, #94A3B8);
+      --card: var(--card, #111827);
+      --border: var(--border, #1F2937);
+      --primary: var(--primary, #0D6EFD);
+      --accent: var(--accent, #3DA5FF);
+      --success: var(--success, #22C55E);
+      --warning: var(--warning, #F59E0B);
+      --destructive: var(--destructive, #EF4444);
+      --tx: #EF4444;
+      --font: var(--font-sans, system-ui, -apple-system, sans-serif);
+      --mono: var(--font-mono, ui-monospace, Menlo, monospace);
+      --radius: var(--radius, 10px);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--font); color: var(--fg); background: transparent; }
+    .shell { max-width: 720px; margin: 0 auto; padding: 8px 0 20px; }
+    .eyebrow { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+    h1 { font-size: 22px; font-weight: 700; margin: 0 0 4px; }
+    .sub { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px 14px;
+      margin-bottom: 12px;
+    }
+    h2 { font-size: 14px; margin: 0 0 10px; font-weight: 650; }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .sw { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .sw.up { background: var(--success); }
+    .sw.degraded { background: var(--warning); }
+    .sw.down { background: var(--destructive); }
+    .sw.you { background: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 30%, transparent); }
+    .sw.keyed { background: var(--tx); }
+    .map-wrap {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 30% 40%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 55%),
+        linear-gradient(180deg, color-mix(in srgb, var(--card) 70%, #0B1220), var(--card));
+    }
+    svg { display: block; width: 100%; height: auto; }
+    .label {
+      font-size: 11px;
+      fill: var(--fg);
+      font-family: var(--font);
+      font-weight: 650;
+    }
+    .sublabel {
+      font-size: 9.5px;
+      fill: var(--muted);
+      font-family: var(--mono);
+    }
+    .note { font-size: 11px; color: var(--muted); margin-top: 8px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12px; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; }
+    .dot.up { background: var(--success); }
+    .dot.degraded { background: var(--warning); }
+    .dot.down { background: var(--destructive); }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th { text-align: left; color: var(--muted); font-size: 11px; font-weight: 560; padding: 0 8px 8px 0; border-bottom: 1px solid var(--border); }
+    td { padding: 8px 8px 8px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 80%, transparent); }
+    td.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <p class="eyebrow">Integrations · Arc</p>
+    <h1>Arc node map</h1>
+    <p class="sub">Geographic view from peer telemetry positions. Sites without a fix stay on the list, not the map.</p>
+
+    <section class="panel">
+      <div class="row" style="margin-bottom:10px">
+        <span class="pill"><span class="dot up"></span> 2 up</span>
+        <span class="pill"><span class="dot degraded"></span> 1 degraded</span>
+        <span class="pill"><span class="dot down"></span> 1 down</span>
+        <span class="pill">TG 9100</span>
+        <span class="pill">Relay hub online</span>
+      </div>
+
+      <div class="legend">
+        <span><i class="sw you"></i> This site</span>
+        <span><i class="sw up"></i> Up</span>
+        <span><i class="sw degraded"></i> Degraded</span>
+        <span><i class="sw down"></i> Down</span>
+        <span><i class="sw keyed"></i> Keyed</span>
+        <span>—— direct · - - - relay</span>
+      </div>
+
+      <div class="map-wrap" aria-label="Arc geographic node map">
+        <svg viewBox="0 0 680 360" role="img">
+          <!-- soft terrain hints -->
+          <path d="M0 220 C 80 180, 140 250, 220 210 S 360 160, 420 200 S 560 260, 680 230 L 680 360 L 0 360 Z"
+                fill="color-mix(in srgb, var(--border) 55%, transparent)" opacity="0.35"/>
+          <path d="M0 160 C 100 120, 180 170, 260 130 S 400 90, 480 140 S 600 180, 680 150"
+                fill="none" stroke="color-mix(in srgb, var(--border) 80%, transparent)" stroke-width="1" stroke-dasharray="3 6"/>
+
+          <!-- relay (not a RF site) -->
+          <rect x="318" y="168" width="44" height="28" rx="6"
+                fill="color-mix(in srgb, var(--primary) 18%, var(--card))"
+                stroke="var(--primary)" stroke-width="1.2"/>
+          <text x="340" y="186" text-anchor="middle" class="sublabel" style="fill:var(--accent)">relay</text>
+
+          <!-- links: solid = direct, dashed = via relay -->
+          <!-- you (340,210) to south (220,268) via relay -->
+          <path d="M340 210 L340 196" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.9"/>
+          <path d="M340 196 L220 268" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.9"/>
+          <!-- you to east (500,150) direct -->
+          <path d="M352 200 L490 155" stroke="var(--warning)" stroke-width="1.8" opacity="0.85"/>
+          <!-- keyed pulse on east link -->
+          <circle cx="430" cy="172" r="3.5" fill="var(--tx)">
+            <animate attributeName="opacity" values="1;0.25;1" dur="1.2s" repeatCount="indefinite"/>
+          </circle>
+
+          <!-- K7SOUTH up via relay -->
+          <circle cx="220" cy="268" r="11" fill="color-mix(in srgb, var(--success) 25%, var(--card))" stroke="var(--success)" stroke-width="2"/>
+          <circle cx="220" cy="268" r="4" fill="var(--success)"/>
+          <text class="label" x="220" y="296" text-anchor="middle">K7SOUTH</text>
+          <text class="sublabel" x="220" y="310" text-anchor="middle">1002 · relay · 0.4%</text>
+
+          <!-- W7ARC you -->
+          <circle cx="340" cy="210" r="14" fill="color-mix(in srgb, var(--primary) 28%, var(--card))" stroke="var(--primary)" stroke-width="2.4"/>
+          <circle cx="340" cy="210" r="5" fill="var(--primary)"/>
+          <text class="label" x="340" y="238" text-anchor="middle">W7ARC</text>
+          <text class="sublabel" x="340" y="252" text-anchor="middle">1001 · you</text>
+
+          <!-- N7EAST degraded + keyed -->
+          <circle cx="500" cy="150" r="11" fill="color-mix(in srgb, var(--warning) 22%, var(--card))" stroke="var(--warning)" stroke-width="2"/>
+          <circle cx="500" cy="150" r="4.5" fill="var(--tx)"/>
+          <text class="label" x="500" y="128" text-anchor="middle">N7EAST</text>
+          <text class="sublabel" x="500" y="178" text-anchor="middle">1003 · direct · keyed</text>
+
+          <!-- ghost for down site without position? show as list-only callout -->
+          <g opacity="0.55">
+            <rect x="24" y="24" width="168" height="46" rx="8" fill="color-mix(in srgb, var(--card) 80%, black)" stroke="var(--border)"/>
+            <circle cx="42" cy="47" r="5" fill="var(--destructive)"/>
+            <text class="label" x="56" y="44">W7PORT</text>
+            <text class="sublabel" x="56" y="58">1008 · no position · down</text>
+          </g>
+        </svg>
+      </div>
+      <p class="note">Positions from Arc telemetry (fixed or GPS). Unplaced or stale fixes are listed, not plotted. Path type is session metadata, not RF path.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Map data (same peers)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Site</th>
+            <th>Lat / Lon</th>
+            <th>State</th>
+            <th>Path</th>
+            <th>Fix</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>W7ARC (you)</td>
+            <td class="mono">32.53, −111.20</td>
+            <td>up</td>
+            <td>—</td>
+            <td>fixed</td>
+          </tr>
+          <tr>
+            <td>K7SOUTH</td>
+            <td class="mono">32.41, −111.35</td>
+            <td>up</td>
+            <td>relay</td>
+            <td>fixed</td>
+          </tr>
+          <tr>
+            <td>N7EAST</td>
+            <td class="mono">32.62, −110.95</td>
+            <td>degraded · keyed</td>
+            <td>direct</td>
+            <td>gps · 40s</td>
+          </tr>
+          <tr>
+            <td>W7PORT</td>
+            <td class="mono">—</td>
+            <td>down</td>
+            <td>—</td>
+            <td>none</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</body>
+</html>

@@ -23,7 +23,15 @@ Research wire sketch: [custom-repeater-protocol.md](../research/custom-repeater-
 - Relays see ciphertext after handshake; they never own PTT.
 - Local core still decides whether remote `keyup` keys RF.
 
-## Not in this draft
+## Spikes (still not production)
 
-Noise handshake bytes, CBOR encode helper, relay protocol, production Arc
-module, or any GPIO/PTT path. Those are the LAN spike and later PRs.
+| Spike | What it proves |
+| --- | --- |
+| `spikes/arc_lan_loopback_spike.py` | Clear media + signaling round-trip on localhost |
+| `spikes/arc_secure_lan_spike.py` | Noise XX handshake + AEAD media (`ENCRYPTED`); LPCM LAN stand-in for the Opus payload slot |
+| `spikes/arc_noise_xx.py` | Spike-only Noise_XX_25519_ChaChaPoly_SHA256 helper (`cryptography`) |
+
+## Not done yet
+
+CBOR encode helper, relay protocol, vetted/OpenArc Noise library, real Opus
+encode, production Arc module, or any GPIO/PTT path.

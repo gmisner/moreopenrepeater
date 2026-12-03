@@ -1,5 +1,7 @@
 """Arc draft contracts (ADR 0010) — no production imports."""
-from datetime import datetime, timezone
+from datetime import datetime
+from pathlib import Path
+import sys
 
 import pytest
 from pydantic import ValidationError
@@ -189,6 +191,9 @@ def test_naive_emitted_at_rejected():
 
 
 def test_lan_loopback_spike_runs():
+    root = Path(__file__).resolve().parents[2]
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
     from spikes.arc_lan_loopback_spike import run
 
     assert run().startswith("arc lan loopback ok")

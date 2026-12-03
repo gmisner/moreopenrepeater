@@ -1,7 +1,7 @@
 # Arc (custom inter-repeater protocol): product research
 
-Research date: 2026-03-02 (updated 2026-03-03: working name **Arc**; Proposed
-[ADR 0010](../adr/0010-arc-inter-repeater-protocol.md), issue #393).
+Research date: 2026-03-02 (updated 2026-03-03: working name **Arc**;
+[ADR 0010](../adr/0010-arc-inter-repeater-protocol.md) **accepted**, issue #393).
 Question: looking at DMR, AllStar, APRS, and EchoLink, can moreopenrepeater
 define its own inter-repeater protocol that is robust, feature-rich, and
 licensable to radio manufacturers?
@@ -340,25 +340,25 @@ transport choices need maintainer sign-off** before irreversible picks.
 | 0 | This research memo + tracking issue | Done → #393 |
 | 1 | Threat model + regulatory matrix (Part 97 / Part 95 / export) | Written limits on encryption, GMRS, cross-service bridges |
 | 2 | Draft message contracts (presence, control, media headers, telemetry) under `docs/contracts` | Schema review; no production import yet |
-| 3 | Proposed ADR 0010: Arc as optional module; codec profile; NAT profiles; non-goals | **Maintainer approval** |
+| 3 | ADR 0010: Arc as optional module; codec profile; NAT profiles; non-goals | **Accepted** 2026-03-03 |
 | 4 | LAN spike: two cores, Opus/LPCM, mutual auth, TOT still local | Simulated + bench; no production default |
 | 5 | Outbound relay spike + conformance harness v0 | Documented failure modes (relay down ≠ stuck PTT) |
 | 6 | Gateway adapters (Arc↔AllStar / Arc↔DMR) as separate modules | World reach without native mesh scale |
 | 7 | OEM kit: spec PDF/site, conformance suite, reference lib license, cert process | Commercial/legal review |
 
-## 7. Open decisions (need humans)
+## 7. Open decisions
 
-1. **Brand and ownership** — **Arc** locked as working protocol name;
-   OpenArc vs MOR Arc for OEM face; under MOR project, separate org, or OEM
-   consortium?
-2. **Baseline codec** — Opus-only vs Opus+LPCM; any wideband profile?
-3. **Identity CA** — operator self-signed only vs project-run public directory CA?
-4. **Encryption** — related to issue #220; amateur norms vs OEM commercial
-   bands; keep link confidentiality optional and service-class gated.
-5. **Whether GMRS voice interconnect is ever in-scope** — default no per
-   current `docs/gmrs.md`.
-6. **License of the reference library** vs the rest of MOR.
-7. **Signaling body encoding** — CBOR on the wire vs JSON; debug mirrors.
+Resolved in ADR 0010 (accepted): Arc/OpenArc/MOR Arc; Noise XX(+IK); Opus NB
++ LPCM LAN; outbound-first NAT; IP encrypt / RF clear for amateur&GMRS; GMRS
+voice refused; stay in MOR until spike; CBOR on wire.
+
+Still open (follow-ups on #393):
+
+1. **Identity CA** — operator self-signed only vs project-run public directory CA?
+2. **OEM commercial bands / encryption profile** — beyond Part 97/95; related #220.
+3. **License of the reference library** vs the rest of MOR.
+4. **Talkgroup id space**, revoke/rotate, multi-path, conformance cases, gateway order.
+5. **OpenArc ownership** — under MOR project, separate org, or OEM consortium?
 
 ## 8. Recommendation
 

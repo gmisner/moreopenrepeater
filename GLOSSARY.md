@@ -90,10 +90,10 @@ _Avoid_: MMDVM as the product name; digital repeater; MOTOTRBO as a synonym
 for this feature
 
 **Arc**:
-Proposed first-party inter-repeater protocol (presence, control, media,
-telemetry) for MOR-to-MOR and OEM interconnect (ADR 0010, issue #393). Not
-SIP; not a replacement for AllStar/EchoLink/DMR reach (those stay bridges).
-Optional public/OEM face: **OpenArc**.
+First-party inter-repeater protocol (presence, control, media, telemetry)
+for MOR-to-MOR and OEM interconnect (ADR 0010 accepted, issue #393). Not
+implemented yet. Not SIP; not a replacement for AllStar/EchoLink/DMR reach
+(those stay bridges). Optional public/OEM face: **OpenArc**.
 _Avoid_: OIRP; Hawk as the protocol name; calling AllStar “Arc”
 
 ### Operator features

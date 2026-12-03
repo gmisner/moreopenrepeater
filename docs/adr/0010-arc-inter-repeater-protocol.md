@@ -1,9 +1,9 @@
 # ADR 0010: Arc inter-repeater protocol (native peer mesh, OEM path)
 
-Status: **proposed** (issue #393, parent #221). Design and discovery only.
-Nothing here is built. No transmitter, audio path, or production default
-changes until this ADR is accepted and a later implementation PR passes the
-usual radio-safety gates.
+Status: **accepted** (2026-03-03, issue #393, parent #221). Design
+accepted; nothing is built yet. No transmitter, audio path, or production
+default changes until a later implementation PR passes the usual radio-safety
+gates.
 
 Research context: [custom-repeater-protocol.md](../research/custom-repeater-protocol.md).
 
@@ -21,7 +21,7 @@ presence, control, media, and telemetry; open codecs; mutual authentication;
 outbound-friendly NAT; local PTT/TOT/ID ownership preserved. AllStar, EchoLink,
 DMR, and APRS-IS remain **bridge modules**.
 
-## Decisions (proposed — maintainer to confirm)
+## Decisions
 
 1. **Name.** Protocol: **Arc**. Optional public/OEM face: **OpenArc**.
    Product line in MOR: **MOR Arc**. Packet magic eye: `ARC1`.
@@ -38,6 +38,7 @@ DMR, and APRS-IS remain **bridge modules**.
    **Noise IK** when the peer key is already known). Identity is a long-term
    site key/cert — **not** directory IP matching. Authorization (ACL,
    talkgroup, mode, service class) is separate from authentication.
+   mTLS/X.509 remains an optional enterprise profile later, not the baseline.
 7. **Confidentiality.** Encrypt the **IP backhaul** by default after
    handshake. Do **not** offer RF message-obscuring encryption for amateur or
    GMRS (47 CFR 97.113(a)(4), 95.1733(a)(3); see #220). `service_class` on
@@ -51,28 +52,30 @@ DMR, and APRS-IS remain **bridge modules**.
    Path death or auth failure → drop link audio / unkey grant; never stick
    RF. Core remains the only PTT authority (link module produces
    `RemoteKeyed` / `link_event` like AllStar today).
-10. **GMRS.** Default: refuse Arc **voice** interconnect when GMRS mode is
-    on (same cautious reading as `docs/gmrs.md`). Telemetry/presence policy
-    TBD in threat-model stage; voice link stays off.
-11. **Repository.** Develop in **moreopenrepeater** through ADR acceptance
-    and a LAN spike. Extract **OpenArc** (spec + conformance + reference
-    library) to a separate repo when outsiders need Arc without MOR.
-12. **Staging under #221.** Draft contracts → this ADR accepted → LAN spike
-    (simulated, then bench) → outbound relay spike → conformance harness v0
-    → optional gateways. No live deployment or core extraction of Arc without
-    maintainer approval.
+10. **GMRS.** Refuse Arc **voice** interconnect when GMRS mode is on (same
+    cautious reading as `docs/gmrs.md`). Telemetry/presence policy stays in
+    the threat-model follow-up; voice link stays off.
+11. **Repository.** Develop in **moreopenrepeater** through a LAN spike.
+    Extract **OpenArc** (spec + conformance + reference library) to a
+    separate repo when outsiders need Arc without MOR.
+12. **Signaling body.** **CBOR** on the wire for control/presence/telemetry;
+    JSON allowed in debug builds and fixtures. Align field names with Stage 2
+    contract header ideas (`schema_version`, `message_id`, `correlation_id`,
+    `boot_id`, `seq`).
+13. **Staging under #221.** Next: draft contracts → LAN spike (simulated,
+    then bench) → outbound relay spike → conformance harness v0 → optional
+    gateways. No live deployment or core extraction of Arc without a further
+    maintainer-approved implementation PR.
 
 ## Draft wire shape
 
-Informative only; field widths may change before an accepted revision.
-Details live in the research memo §2b:
+Informative; field widths may tighten in contracts without reopening this
+ADR’s product decisions. Details: research memo §2b.
 
 - 16-byte common UDP header: `ARC1`, version, plane, flags (`keyup`/`end`/
   `encrypted`), `seq`, `session_id`
-- Media subheader + Opus/PCM payload (no JSON on the audio path)
-- Control/presence/telemetry: length-prefixed CBOR body (JSON allowed in
-  debug builds), aligned with Stage 2 contract header ideas (`schema_version`,
-  `message_id`, `correlation_id`, `boot_id`, `seq`)
+- Media subheader + Opus/PCM payload (no JSON/CBOR on the audio path)
+- Control/presence/telemetry: length-prefixed CBOR body
 
 ## Non-goals (v1)
 
@@ -82,23 +85,24 @@ Details live in the research memo §2b:
 - General OTA encrypted voice on Part 97/95
 - Splitting the OpenArc repo before a proven spike
 - Shipping Arc enabled by default on production repeaters
+- Meshtastic as the voice path (optional telemetry gateway only, later)
 
-## Decision checklist (for maintainer)
+## Decision checklist
 
-Minimum to accept this ADR (or amend it):
+Accepted 2026-03-03 (maintainer):
 
-- [ ] Confirm name trio (Arc / OpenArc / MOR Arc)
-- [ ] Confirm Noise XX (+ optional IK) vs mTLS-first
-- [ ] Confirm Opus NB baseline + LPCM LAN optional
-- [ ] Confirm outbound-first NAT + ciphertext-only relay
-- [ ] Confirm IP encrypt on / RF obscure off for amateur & GMRS
-- [ ] Confirm GMRS voice interconnect remains refused
-- [ ] Confirm stay-in-MOR until spike, then OpenArc extract
-- [ ] Confirm CBOR-on-wire for signaling (vs JSON-only v0)
+- [x] Name trio (Arc / OpenArc / MOR Arc)
+- [x] Noise XX (+ optional IK); not mTLS-first
+- [x] Opus NB baseline + LPCM LAN optional
+- [x] Outbound-first NAT + ciphertext-only relay
+- [x] IP encrypt on / RF obscure off for amateur & GMRS
+- [x] GMRS voice interconnect refused
+- [x] Stay-in-MOR until spike, then OpenArc extract
+- [x] CBOR on wire for signaling (JSON debug)
 
-Deferred after acceptance (tracked on #393): CA ownership, revoke/rotate
-detail, talkgroup id space, multi-path ICE, reference-lib license text,
-conformance suite cases, gateway module order.
+Deferred on #393: CA ownership, revoke/rotate detail, talkgroup id space,
+multi-path ICE, reference-lib license text, conformance suite cases, gateway
+module order, Meshtastic telemetry bridge (non-goal for voice).
 
 ## Considered options
 
@@ -112,13 +116,15 @@ conformance suite cases, gateway module order.
   safety behavior are proven against MOR’s core; premature dual-repo cost.
 - **Directory-IP trust (EchoLink-style).** Rejected: spoofable; Arc
   authenticates keys, directory only hints endpoints.
+- **Hawk / OpenHawk as protocol name.** Rejected in favor of Arc (flow);
+  Hawk reserved as a possible later network/relay brand, not the wire id.
 
 ## Consequences
 
-- Docs and #393 carry Arc as the working interconnect design; implementation
-  waits on acceptance + spikes.
+- Contracts and a LAN spike may proceed under #393 without re-litigating the
+  decisions above.
 - AllStar/DMR/EchoLink/APRS work continues in parallel; Arc does not block
   #221 modularization.
-- Accepting this ADR is **not** permission to change live RF behavior; that
+- This acceptance is **not** permission to change live RF behavior; that
   needs a later implementation PR with tests and explicit hardware vs
   simulated validation.

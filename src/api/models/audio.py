@@ -16,6 +16,19 @@ class AudioPreviewRequest(BaseModel):
     net: bool = False  # as it would sound during a net
 
 
+class TestPttRequest(BaseModel):
+    """Key hardware PTT briefly so an operator can watch the radio's TX light."""
+
+    side: Literal["local", "link"] = "local"
+    seconds: float = Field(2.0, ge=0.5, le=5.0)
+
+
+class TestPttResponse(BaseModel):
+    ok: bool = True
+    side: Literal["local", "link"]
+    seconds: float
+
+
 class TTSVoiceOption(BaseModel):
     id: str
     label: str

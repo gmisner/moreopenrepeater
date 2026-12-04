@@ -86,6 +86,7 @@ class AudioEngine:
         self.ptt_error: Optional[str] = None
         self.transmitting = False
         self.last_block_at: Optional[float] = None  # time.monotonic(); the watchdog checks it
+        self._ptt_pulse = threading.Lock()  # one wiring test at a time
         self._configure_device(processor.settings.sample_rate, block_size)
 
     def _configure_device(self, device_rate: int, device_block_size: int) -> None:
@@ -280,6 +281,38 @@ class AudioEngine:
         """Confirm an idle output before starting a replacement audio stream."""
         with self._ptt_lock:
             return self._write_ptt(False)
+
+    def pulse_ptt(self, seconds: float) -> None:
+        """Key hardware PTT for `seconds` so an operator can watch the TX light.
+
+        Blocks the caller. While the pulse runs, the processor cannot change
+        PTT; when it ends (or the engine stops), PTT is released.
+        """
+        if seconds <= 0:
+            raise ValueError("PTT test duration must be positive")
+        if self._ptt_output is None:
+            raise RuntimeError("PTT isn't configured on this radio")
+        if not self._ptt_pulse.acquire(blocking=False):
+            raise RuntimeError("A PTT test is already running")
+        try:
+            with self._ptt_lock:
+                if self._ptt_inhibited:
+                    raise RuntimeError("Audio is stopping; try again")
+                self._ptt_inhibited = True
+                if not self._write_ptt(True):
+                    self._ptt_inhibited = False
+                    raise RuntimeError(self.ptt_error or "Couldn't key hardware PTT")
+            _logger.info("PTT test: keyed for %.1f s", seconds)
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline and not self._stop.is_set():
+                time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+        finally:
+            with self._ptt_lock:
+                self._write_ptt(False)
+                if not self._stop.is_set():
+                    self._ptt_inhibited = False
+            self._ptt_pulse.release()
+            _logger.info("PTT test: released")
 
     def release_ptt(self, *, force: bool = True) -> None:
         """Inhibit further keying and try to release PTT before hardware closes."""

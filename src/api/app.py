@@ -213,6 +213,8 @@ def create_app(
         )
     app = FastAPI(title="moreopenrepeater API", lifespan=runtime.lifespan)
     app.state.service = runtime.service
+    app.state.live_audio = runtime.live_audio
+    app.state.link_radio = runtime.link_radio
     agent_endpoint = runtime.attach_agent(app)
 
     @app.middleware("http")
@@ -369,10 +371,12 @@ def create_app(
         service=runtime.service,
         renderer=runtime.renderer,
         live_audio=runtime.live_audio,
+        link_radio=runtime.link_radio,
         audio_devices=runtime.audio_devices,
         serial_ports=runtime.serial_ports,
         apply_overrides=_apply_overrides,
         auth_dependencies=runtime.auth_dependencies,
+        transmit_dependencies=runtime.transmit_dependencies,
     )
 
     linking_routes.register(

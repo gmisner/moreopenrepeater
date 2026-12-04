@@ -238,6 +238,20 @@ class LinkRadio:
             self._service.speak(TTS_PREFIX + "Remote base off.")
         self._maybe_notify()
 
+    def test_ptt(self, seconds: float = 2.0) -> None:
+        """Key the linked radio's hardware PTT for a short wiring check."""
+        config = self._service.config
+        if not config.link_radio_enabled:
+            raise RuntimeError("Turn on the linked radio first")
+        if config.link_radio_ptt == "none":
+            raise RuntimeError("Linked radio PTT is set to nothing (the radio's own VOX)")
+        if not config.audio_enabled:
+            raise RuntimeError("Turn on live audio first")
+        engine = self.engine
+        if engine is None or not engine.running:
+            raise RuntimeError(self.error or "Linked radio audio isn't running")
+        engine.pulse_ptt(seconds)
+
     def play_clip(self, clip: str) -> None:
         """Play `clip` on the Linked Radio TX (announcements marked on_linked_radio).
 

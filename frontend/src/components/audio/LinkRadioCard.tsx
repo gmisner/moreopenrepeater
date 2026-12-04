@@ -43,6 +43,8 @@ export function LinkRadioCard({
   linkTxCtcss,
   remoteOffset,
   remoteTone,
+  onTestPtt,
+  testPttBusy,
 }: {
   link: ConfigSlice<LinkValues>;
   devices: AudioDevice[];
@@ -57,6 +59,8 @@ export function LinkRadioCard({
   linkTxCtcss: string | null;
   remoteOffset: number | "";
   remoteTone: string | null;
+  onTestPtt?: () => void;
+  testPttBusy?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const modeLabel = linkRemoteBase ? "Remote base" : "Far link";
@@ -338,6 +342,25 @@ export function LinkRadioCard({
               <Accordion.Item value="ptt">
                 <Accordion.Control>PTT</Accordion.Control>
                 <Accordion.Panel>
+                  <Stack gap="md">
+                  {onTestPtt ? (
+                    <Group>
+                      <Button
+                        variant="light"
+                        loading={testPttBusy}
+                        onClick={onTestPtt}
+                        disabled={
+                          !link.values.link_radio_enabled || link.values.link_radio_ptt === "none"
+                        }
+                      >
+                        Key TX (2 s)
+                      </Button>
+                      <Text size="sm" c="dimmed">
+                        Asserts this linked radio&apos;s PTT with the saved wiring so you can watch the TX
+                        light.
+                      </Text>
+                    </Group>
+                  ) : null}
                   <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
                     <Select
                       label={labeled(
@@ -419,6 +442,7 @@ export function LinkRadioCard({
                       />
                     ) : null}
                   </SimpleGrid>
+                  </Stack>
                 </Accordion.Panel>
               </Accordion.Item>
 

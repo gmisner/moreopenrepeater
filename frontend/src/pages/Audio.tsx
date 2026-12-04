@@ -72,6 +72,7 @@ export function Audio() {
   const [previewBusy, setPreviewBusy] = useState<string | null>(null);
   const [levelsSaving, setLevelsSaving] = useState(false);
   const [testIdBusy, setTestIdBusy] = useState(false);
+  const [testPttBusy, setTestPttBusy] = useState<"local" | "link" | null>(null);
   const [scoreBusy, setScoreBusy] = useState(false);
   const [score, setScore] = useState<AudioScore | null>(null);
   const [openings, setOpenings] = useState<
@@ -311,6 +312,21 @@ export function Audio() {
     }
   };
 
+  const sendTestPtt = async (side: "local" | "link") => {
+    setTestPttBusy(side);
+    try {
+      await api("/api/audio/test-ptt", {
+        method: "POST",
+        json: { side, seconds: 2 },
+      });
+      notifySuccess(side === "local" ? "Keyed local TX for 2 s" : "Keyed linked radio TX for 2 s");
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      setTestPttBusy(null);
+    }
+  };
+
   const recordAndScore = async () => {
     setScoreBusy(true);
     try {
@@ -402,6 +418,8 @@ export function Audio() {
                 openWizard={openWizard}
                 onTestId={isViewer ? undefined : () => void sendTestId()}
                 testIdBusy={testIdBusy}
+                onTestPtt={isViewer ? undefined : () => void sendTestPtt("local")}
+                testPttBusy={testPttBusy === "local"}
                 score={score}
                 scoreBusy={scoreBusy}
                 onRecordScore={isViewer ? undefined : () => void recordAndScore()}
@@ -477,6 +495,8 @@ export function Audio() {
                 linkTxCtcss={linkTxCtcss}
                 remoteOffset={remoteOffset}
                 remoteTone={remoteTone}
+                onTestPtt={isViewer ? undefined : () => void sendTestPtt("link")}
+                testPttBusy={testPttBusy === "link"}
               />
               <MonitorReceiverCard devices={devices} />
                 </Stack>

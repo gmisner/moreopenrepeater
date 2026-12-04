@@ -52,6 +52,8 @@ export function RadioInterfaceCard({
   openWizard,
   onTestId,
   testIdBusy,
+  onTestPtt,
+  testPttBusy,
   score,
   scoreBusy,
   onRecordScore,
@@ -75,6 +77,8 @@ export function RadioInterfaceCard({
   openWizard: () => void;
   onTestId?: () => void;
   testIdBusy?: boolean;
+  onTestPtt?: () => void;
+  testPttBusy?: boolean;
   score?: AudioScore | null;
   scoreBusy?: boolean;
   onRecordScore?: () => void;
@@ -490,6 +494,22 @@ export function RadioInterfaceCard({
               <Accordion.Item value="ptt">
                 <Accordion.Control>PTT</Accordion.Control>
                 <Accordion.Panel>
+                  <Stack gap="md">
+                  {!isViewer && onTestPtt ? (
+                    <Group>
+                      <Button
+                        variant="light"
+                        loading={testPttBusy}
+                        onClick={onTestPtt}
+                        disabled={!engine.values.audio_enabled}
+                      >
+                        Key TX (2 s)
+                      </Button>
+                      <Text size="sm" c="dimmed">
+                        Asserts this radio&apos;s PTT with the saved wiring so you can watch the TX light.
+                      </Text>
+                    </Group>
+                  ) : null}
                   <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
                     <Select
                       label={labeled(
@@ -568,6 +588,7 @@ export function RadioInterfaceCard({
                       required
                     />
                   </SimpleGrid>
+                  </Stack>
                 </Accordion.Panel>
               </Accordion.Item>
 

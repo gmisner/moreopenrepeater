@@ -167,6 +167,16 @@ def build_server(app_getter: Callable[[], ASGIApp]) -> Optional["MCPServer"]:
         return await api("POST", "/api/audio/test-id")
 
     @server.tool()
+    async def test_ptt(side: str = "local", seconds: float = 2.0) -> dict:
+        """Key hardware PTT briefly (`side` is local or link) so an operator can watch the TX light.
+        Needs agents to be allowed to transmit."""
+        if side not in ("local", "link"):
+            raise ToolError("side must be local or link")
+        if not 0.5 <= seconds <= 5.0:
+            raise ToolError("seconds must be between 0.5 and 5")
+        return await api("POST", "/api/audio/test-ptt", json={"side": side, "seconds": seconds})
+
+    @server.tool()
     async def dial_dtmf(digits: str) -> dict:
         """Act as if `digits` (0-9, *, #, A-D) were keyed over the air, which runs any
         matching macro. Most macros transmit, so this needs agents to be allowed to transmit."""

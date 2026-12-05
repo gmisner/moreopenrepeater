@@ -420,6 +420,9 @@ class ConfigUpdateRequest(BaseModel):
     arc_rx_ceiling: Optional[float] = Field(default=None, gt=0, le=1)
     arc_relay_enabled: Optional[bool] = None
     arc_relay_listen_port: Optional[int] = Field(default=None, ge=0, le=65535)
+    arc_outbound_relay_host: Optional[str] = Field(default=None, max_length=255)
+    arc_outbound_relay_port: Optional[int] = Field(default=None, ge=0, le=65535)
+    arc_peer_site_id: Optional[int] = Field(default=None, ge=0, le=0xFFFFFFFF)
     # --- facet: net ---
     net_name: Optional[str] = Field(default=None, min_length=1, max_length=60)
     net_tot_duration: Optional[float] = Field(default=None, ge=30, le=3600)

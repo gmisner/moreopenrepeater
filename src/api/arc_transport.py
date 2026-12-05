@@ -1,11 +1,13 @@
 """Arc UDP transport: spike-grade Noise XX + ARC1 media ingest (#393).
 
-Binds `arc_listen_port`, dials the pinned peer, completes Noise_XX (spike
-helper under `spikes/arc_noise_xx.py` — not production crypto), then feeds
-ARC1 datagrams into `ArcPeerSession` so KEYUP reaches the core via link_event.
+Binds `arc_listen_port`, dials the pinned peer (or an outbound ARCR relay),
+completes Noise_XX (spike helper under `spikes/arc_noise_xx.py` — not
+production crypto), then feeds ARC1 datagrams into `ArcPeerSession`.
 
 Never owns GPIO/PTT. After handshake, passes send/recv ciphers to the peer
 session so ENCRYPTED media can mix into LinkAudio and TX can encrypt outbound.
+When `outbound_relay_*` is set, Noise/media bytes are wrapped in opaque ARCR
+(ciphertext-only relay; ADR 0011).
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ from typing import Any, Optional
 from contracts.arc import ARC_MAGIC
 
 from .arc_peer import ArcPeerSession
+from .arc_relay import RELAY_MAGIC, RelayPacket, parse_relay_packet
 from .supervise import LoopGuard
 
 _logger = logging.getLogger("moreopenrepeater.arc")
@@ -28,6 +31,7 @@ PROLOGUE = b"arc/v1"
 HANDSHAKE_RETRY_SECONDS = 2.0
 WATCHDOG_SECONDS = 0.25
 FRAME_SECONDS = 0.02
+REGISTER_RETRY_SECONDS = 2.0
 
 
 def _load_noise():
@@ -56,6 +60,10 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         peer_host: str,
         peer_port: int,
         initiator: bool = True,
+        local_site_id: int = 0,
+        peer_site_id: int = 0,
+        outbound_relay_host: str = "",
+        outbound_relay_port: int = 0,
     ) -> None:
         self._peer = peer
         self.listen_host = listen_host
@@ -63,6 +71,10 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         self.peer_host = peer_host
         self.peer_port = int(peer_port) & 0xFFFF
         self.initiator = initiator
+        self.local_site_id = int(local_site_id) & 0xFFFFFFFF
+        self.peer_site_id = int(peer_site_id) & 0xFFFFFFFF
+        self.outbound_relay_host = (outbound_relay_host or "").strip()
+        self.outbound_relay_port = int(outbound_relay_port or 0) & 0xFFFF
         self.error: Optional[str] = None
         self._transport: Optional[asyncio.DatagramTransport] = None
         self._hs: Any = None
@@ -72,7 +84,13 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         self._tasks: list[asyncio.Task] = []
 
     @property
+    def via_relay(self) -> bool:
+        return bool(self.outbound_relay_host) and self.outbound_relay_port > 0 and self.peer_site_id > 0
+
+    @property
     def peer_addr(self) -> tuple[str, int]:
+        if self.via_relay:
+            return (self.outbound_relay_host, self.outbound_relay_port)
         return (self.peer_host, self.peer_port)
 
     def _new_handshake(self) -> Any:
@@ -84,24 +102,31 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
 
     async def start(self) -> None:
         self._hs = self._new_handshake()
-        self._peer.configure_peer(self.peer_host, self.peer_port)
+        # Peer session accepts datagrams from the UDP source we talk to
+        # (direct peer, or the outbound relay when via_relay).
+        dest_host, dest_port = self.peer_addr
+        self._peer.configure_peer(dest_host, dest_port)
         loop = asyncio.get_running_loop()
         self._transport, _ = await loop.create_datagram_endpoint(
             lambda: self,
             local_addr=(self.listen_host, self.listen_port),
         )
+        if self.via_relay:
+            self._send_register()
+            self._tasks.append(asyncio.create_task(self._retry_register()))
         if self.initiator:
             self._send_handshake_payload(b"arc.session")
             self._tasks.append(asyncio.create_task(self._retry_msg1()))
         self._tasks.append(asyncio.create_task(self._watchdog()))
         self._tasks.append(asyncio.create_task(self._send_media()))
         _logger.info(
-            "arc udp listening on %s:%s peer %s:%s (%s)",
+            "arc udp listening on %s:%s dest %s:%s (%s%s)",
             self.listen_host,
             self.listen_port,
-            self.peer_host,
-            self.peer_port,
+            dest_host,
+            dest_port,
             "initiator" if self.initiator else "responder",
+            ", via relay" if self.via_relay else "",
         )
 
     async def stop(self) -> None:
@@ -122,11 +147,21 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
 
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
         host, port = addr[0], int(addr[1])
+        if data.startswith(RELAY_MAGIC):
+            packet = parse_relay_packet(data)
+            if packet is None:
+                return
+            if self.via_relay and packet.from_site_id not in (0, self.peer_site_id):
+                return
+            data = packet.payload
+            if not data:
+                return
         if data.startswith(ARC_MAGIC):
             if self._handshake_complete:
                 self._peer.handle_datagram(data, (host, port))
             return
-        if host != self.peer_host:
+        expected_host, _expected_port = self.peer_addr
+        if host != expected_host:
             return
         try:
             self._on_handshake_datagram(data)
@@ -140,9 +175,23 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
     def error_received(self, exc: Exception) -> None:
         _logger.debug("arc udp: %r", exc)
 
+    def _send_register(self) -> None:
+        if not self.via_relay or self.local_site_id == 0:
+            return
+        self._send_raw(RelayPacket(self.local_site_id, 0, b"register").pack())
+
+    def _send_raw(self, data: bytes) -> None:
+        if self._transport is None:
+            return
+        self._transport.sendto(data, self.peer_addr)
+
     def _sendto(self, data: bytes) -> None:
         if self._transport is None:
             return
+        if self.via_relay:
+            if self.local_site_id == 0:
+                return
+            data = RelayPacket(self.local_site_id, self.peer_site_id, data).pack()
         self._transport.sendto(data, self.peer_addr)
 
     def _send_handshake_payload(self, payload: bytes) -> None:
@@ -184,6 +233,13 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
             self._hs = self._new_handshake()
             self._send_handshake_payload(b"arc.session")
 
+    async def _retry_register(self) -> None:
+        while not self._handshake_complete:
+            await asyncio.sleep(REGISTER_RETRY_SECONDS)
+            if self._handshake_complete or self._transport is None:
+                return
+            self._send_register()
+
     async def _watchdog(self) -> None:
         while True:
             await asyncio.sleep(WATCHDOG_SECONDS)
@@ -207,9 +263,14 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
             await asyncio.sleep(max(0.0, next_at - loop.time()))
 
     def status(self) -> dict[str, Any]:
+        dest_host, dest_port = self.peer_addr
         return {
             "listen": f"{self.listen_host}:{self.listen_port}",
             "peer": f"{self.peer_host}:{self.peer_port}",
+            "dest": f"{dest_host}:{dest_port}",
+            "via_relay": self.via_relay,
+            "local_site_id": self.local_site_id,
+            "peer_site_id": self.peer_site_id,
             "initiator": self.initiator,
             "handshake_complete": self._handshake_complete,
             "error": self.error,

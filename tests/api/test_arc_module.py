@@ -17,6 +17,9 @@ def test_default_config_is_disabled():
     assert cfg.arc.arc_listen_port == 0
     assert cfg.arc.arc_relay_enabled is False
     assert cfg.arc.arc_relay_listen_port == 0
+    assert cfg.arc.arc_outbound_relay_host == ""
+    assert cfg.arc.arc_outbound_relay_port == 0
+    assert cfg.arc.arc_peer_site_id == 0
 
 
 def test_status_disabled_by_default():

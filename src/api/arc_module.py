@@ -1,11 +1,11 @@
 """API-side Arc link module (ADR 0011, issue #393).
 
 Disabled by default. Never owns GPIO/PTT. When enabled with a pinned peer and
-a ready session, inbound ARC1 media KEYUP/END flags feed the core only via
-`link_event` / `RemoteKeyed` (`LINK_ARC_NODE`). Audio mix into LinkAudio is a
-later slice.
+listen port, starts UDP + spike-grade Noise XX; after handshake, inbound ARC1
+KEYUP/END flags feed the core only via `link_event` / `RemoteKeyed`.
 
-Spike loopback remains an admin self-check behind `arc_spike_loopback`.
+Audio mix into LinkAudio is a later slice. Spike loopback remains an admin
+self-check behind `arc_spike_loopback`.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
 from .arc_peer import ArcPeerSession
+from .arc_transport import ArcUdpTransport
 from .service import LINK_ARC_NODE
 
 _logger = logging.getLogger("moreopenrepeater.arc")
@@ -35,17 +36,15 @@ class ArcModule:
         config: Callable[[], Mapping[str, Any] | Any],
         service: Any = None,
     ) -> None:
-        """`config` returns the current repeater config. `service` is the
-        CoreHandle used for `handle_link_event` when a peer session runs."""
         self._config = config
         self._service = service
         self._started = False
         self._peer: Optional[ArcPeerSession] = None
+        self._transport: Optional[ArcUdpTransport] = None
         if service is not None:
             self._peer = ArcPeerSession(service)
 
     def attach_service(self, service: Any) -> None:
-        """Wire the core handle after construction (runtime build)."""
         self._service = service
         prev = self._peer
         self._peer = ArcPeerSession(service)
@@ -95,6 +94,10 @@ class ArcModule:
             return 0
 
     @property
+    def noise_initiator(self) -> bool:
+        return bool(self._field("arc_noise_initiator", True))
+
+    @property
     def gmrs_mode(self) -> bool:
         return bool(self._field("gmrs_mode", False))
 
@@ -109,6 +112,15 @@ class ArcModule:
     def active(self) -> bool:
         return self.blocked_reason() is None
 
+    def transport_wanted(self) -> bool:
+        return (
+            self.active
+            and bool(self.peer_host)
+            and self.peer_port > 0
+            and self.listen_port > 0
+            and self._peer is not None
+        )
+
     def status(self) -> dict[str, Any]:
         reason = self.blocked_reason()
         peer = self._peer.status() if self._peer else None
@@ -120,7 +132,7 @@ class ArcModule:
         peers = []
         if peer and (peer.get("peer_host") or peer.get("linked") or peer.get("session_ready")):
             peers = [peer]
-        return {
+        out = {
             "enabled": self.enabled,
             "active": reason is None,
             "site_id": self.site_id,
@@ -128,15 +140,17 @@ class ArcModule:
             "peer_host": self.peer_host,
             "peer_port": self.peer_port,
             "listen_port": self.listen_port,
+            "noise_initiator": self.noise_initiator,
             "link_state": link_state,
             "node_id": LINK_ARC_NODE,
             "started": self._started and reason is None,
             "blocked_reason": reason,
             "peers": peers,
+            "transport": self._transport.status() if self._transport else None,
         }
+        return out
 
     def start(self) -> None:
-        """Activate when enabled and not GMRS-blocked; configure pinned peer."""
         reason = self.blocked_reason()
         if reason == "disabled":
             self._started = False
@@ -158,8 +172,28 @@ class ArcModule:
         if self._peer:
             self._peer.reset()
 
+    async def start_transport(self) -> None:
+        """Bind UDP and begin Noise when enabled with peer + listen port."""
+        await self.stop_transport()
+        if not self.transport_wanted() or self._peer is None:
+            return
+        self._peer.configure_peer(self.peer_host, self.peer_port)
+        transport = ArcUdpTransport(
+            self._peer,
+            listen_port=self.listen_port,
+            peer_host=self.peer_host,
+            peer_port=self.peer_port,
+            initiator=self.noise_initiator,
+        )
+        await transport.start()
+        self._transport = transport
+
+    async def stop_transport(self) -> None:
+        if self._transport is not None:
+            await self._transport.stop()
+            self._transport = None
+
     def mark_session_ready(self, ready: bool = True) -> None:
-        """Call after Noise completes (or from tests). No-op when inactive."""
         if not self.active or self._peer is None:
             raise ArcModuleError("Arc is not active")
         if ready and not self._peer.peer_configured():
@@ -168,18 +202,15 @@ class ArcModule:
         self._peer.mark_session_ready(ready)
 
     def ingest_media_datagram(self, data: bytes, source: tuple[str, int]) -> bool:
-        """Feed one UDP payload into the peer session. Returns True if parsed."""
         if not self.active or self._peer is None:
             return False
         return self._peer.handle_datagram(data, source) is not None
 
     def tick(self) -> None:
-        """Watchdog: unkey if media stops."""
         if self._peer:
             self._peer.tick_unkey_watchdog()
 
     def run_spike_loopback(self) -> str:
-        """Run the LAN loopback spike once. Requires enabled + spike flag; refuses GMRS."""
         reason = self.blocked_reason()
         if reason == "disabled":
             raise ArcModuleError("Arc is disabled")

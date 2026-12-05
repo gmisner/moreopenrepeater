@@ -415,6 +415,7 @@ class ConfigUpdateRequest(BaseModel):
     arc_peer_host: Optional[str] = Field(default=None, max_length=255)
     arc_peer_port: Optional[int] = Field(default=None, ge=0, le=65535)
     arc_listen_port: Optional[int] = Field(default=None, ge=0, le=65535)
+    arc_noise_initiator: Optional[bool] = None
     # --- facet: net ---
     net_name: Optional[str] = Field(default=None, min_length=1, max_length=60)
     net_tot_duration: Optional[float] = Field(default=None, ge=30, le=3600)

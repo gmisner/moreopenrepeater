@@ -89,3 +89,67 @@ def test_two_peers_handshake_then_keyup():
             await b.stop()
 
     asyncio.run(scenario())
+
+
+def test_two_peers_handshake_via_outbound_relay():
+    async def scenario():
+        from api.arc_relay import ArcRelayServer
+
+        relay = ArcRelayServer(listen_host="127.0.0.1", listen_port=0)
+        await relay.start()
+        relay_port = relay.listen_port
+
+        sink_a, sink_b = _Sink(), _Sink()
+        peer_a, peer_b = ArcPeerSession(sink_a), ArcPeerSession(sink_b)
+        port_a, port_b = 46121, 46122
+        a = ArcUdpTransport(
+            peer_a,
+            listen_port=port_a,
+            peer_host="",
+            peer_port=0,
+            initiator=True,
+            local_site_id=1,
+            peer_site_id=2,
+            outbound_relay_host="127.0.0.1",
+            outbound_relay_port=relay_port,
+        )
+        b = ArcUdpTransport(
+            peer_b,
+            listen_port=port_b,
+            peer_host="",
+            peer_port=0,
+            initiator=False,
+            local_site_id=2,
+            peer_site_id=1,
+            outbound_relay_host="127.0.0.1",
+            outbound_relay_port=relay_port,
+        )
+        await b.start()
+        await a.start()
+        try:
+            for _ in range(80):
+                if a._handshake_complete and b._handshake_complete:
+                    break
+                await asyncio.sleep(0.05)
+            assert a._handshake_complete and b._handshake_complete
+            assert peer_a.session_ready and peer_b.session_ready
+            assert a.status()["via_relay"] is True
+            assert relay.status()["forwarded"] >= 1
+
+            # KEYUP through the relay as opaque ARCR → ARC1.
+            assert a._transport is not None
+            a._sendto(_media(keyup=True))
+            for _ in range(40):
+                if peer_b.keyed:
+                    break
+                await asyncio.sleep(0.05)
+            assert peer_b.keyed is True
+            assert any(
+                isinstance(e, RemoteKeyed) and e.node_id == LINK_ARC_NODE and e.keyed for e in sink_b.events
+            )
+        finally:
+            await a.stop()
+            await b.stop()
+            await relay.stop()
+
+    asyncio.run(scenario())

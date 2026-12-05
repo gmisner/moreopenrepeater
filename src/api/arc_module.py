@@ -130,6 +130,24 @@ class ArcModule:
             return 0
 
     @property
+    def outbound_relay_host(self) -> str:
+        return str(self._field("arc_outbound_relay_host", "") or "").strip()
+
+    @property
+    def outbound_relay_port(self) -> int:
+        try:
+            return int(self._field("arc_outbound_relay_port", 0) or 0) & 0xFFFF
+        except (TypeError, ValueError):
+            return 0
+
+    @property
+    def peer_site_id(self) -> int:
+        try:
+            return int(self._field("arc_peer_site_id", 0) or 0) & 0xFFFFFFFF
+        except (TypeError, ValueError):
+            return 0
+
+    @property
     def gmrs_mode(self) -> bool:
         return bool(self._field("gmrs_mode", False))
 
@@ -148,14 +166,20 @@ class ArcModule:
     def active(self) -> bool:
         return self.blocked_reason() is None
 
-    def transport_wanted(self) -> bool:
+    def via_outbound_relay(self) -> bool:
         return (
-            self.active
-            and bool(self.peer_host)
-            and self.peer_port > 0
-            and self.listen_port > 0
-            and self._peer is not None
+            bool(self.outbound_relay_host)
+            and self.outbound_relay_port > 0
+            and self.peer_site_id > 0
+            and self.site_id > 0
         )
+
+    def transport_wanted(self) -> bool:
+        if not self.active or self.listen_port <= 0 or self._peer is None:
+            return False
+        if self.via_outbound_relay():
+            return True
+        return bool(self.peer_host) and self.peer_port > 0
 
     def relay_wanted(self) -> bool:
         return self.active and self.relay_enabled and self.relay_listen_port > 0
@@ -182,6 +206,10 @@ class ArcModule:
             "noise_initiator": self.noise_initiator,
             "relay_enabled": self.relay_enabled,
             "relay_listen_port": self.relay_listen_port,
+            "outbound_relay_host": self.outbound_relay_host,
+            "outbound_relay_port": self.outbound_relay_port,
+            "peer_site_id": self.peer_site_id,
+            "via_outbound_relay": self.via_outbound_relay(),
             "link_state": link_state,
             "node_id": LINK_ARC_NODE,
             "started": self._started and reason is None,
@@ -240,7 +268,10 @@ class ArcModule:
         await self.stop_transport()
         if not self.transport_wanted() or self._peer is None:
             return
-        self._peer.configure_peer(self.peer_host, self.peer_port)
+        if self.via_outbound_relay():
+            self._peer.configure_peer(self.outbound_relay_host, self.outbound_relay_port)
+        else:
+            self._peer.configure_peer(self.peer_host, self.peer_port)
         self._attach_mixer()
         transport = ArcUdpTransport(
             self._peer,
@@ -248,6 +279,10 @@ class ArcModule:
             peer_host=self.peer_host,
             peer_port=self.peer_port,
             initiator=self.noise_initiator,
+            local_site_id=self.site_id,
+            peer_site_id=self.peer_site_id,
+            outbound_relay_host=self.outbound_relay_host,
+            outbound_relay_port=self.outbound_relay_port,
         )
         await transport.start()
         self._transport = transport

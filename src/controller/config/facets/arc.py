@@ -25,3 +25,8 @@ class ArcConfig:
     # Self-hosted ciphertext-only ARCR relay (talkgroup fanout). Off by default.
     arc_relay_enabled: bool = False
     arc_relay_listen_port: int = 0
+    # Outbound dial-through-relay (peer Noise/media wrapped in ARCR).
+    arc_outbound_relay_host: str = ""
+    arc_outbound_relay_port: int = 0
+    # Remote site id for ARCR to_site_id when dialing via relay.
+    arc_peer_site_id: int = 0

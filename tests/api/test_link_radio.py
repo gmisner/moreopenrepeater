@@ -162,6 +162,18 @@ def test_announcement_marked_for_linked_radio_plays_on_the_link_tx():
     assert np.abs(out).max() > 0.05
 
 
+def test_id_on_linked_radio_disables_link_auto_id():
+    """Main station ID already covers the Digirig TX; a second schedule doubles the rate."""
+    rig = Rig()
+    assert rig.link.controller.settings.auto_id
+
+    rig.service.update_config(id_on_linked_radio=True)
+
+    assert not rig.link.controller.settings.auto_id
+    rig.link.play_clip("id")
+    assert not rig.link.controller.id_owed
+
+
 def test_announcement_on_linked_radio_skips_while_far_end_is_keyed():
     rig = Rig()
     rig.service.link_radio_play = rig.link.play_clip

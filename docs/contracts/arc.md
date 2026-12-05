@@ -55,6 +55,7 @@ not an OEM cert suite.
 | `api.arc_transport.ArcUdpTransport` | UDP bind + spike Noise; optional outbound ARCR wrap; 20 ms TX loop |
 | `api.arc_relay.ArcRelayServer` | Optional self-hosted `ARCR` relay: unicast + talkgroup fanout (ciphertext-opaque) |
 | `GET /api/arc` | Auth status; peer + transport + relay rows when configured |
+| Dashboard `/arc` | Mantine status + config (Integrations → Arc); polls `GET /api/arc` |
 
 Session becomes ready after Noise completes (or test hook). Direct path pins
 peer host/port; outbound-relay path uses `arc_outbound_relay_*` + site ids and
@@ -64,5 +65,4 @@ libopus is present. TX preference is `arc_tx_codec` (`opus_nb` default).
 
 ## Not done yet
 
-Vetted Noise library (replace spike helper), Meshtastic telemetry bridge, or
-Mantine Arc pages.
+Vetted Noise library (replace spike helper), Meshtastic telemetry bridge.

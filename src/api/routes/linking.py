@@ -79,7 +79,7 @@ def register(
 
     @app.get("/api/arc", dependencies=auth_dependencies)
     async def get_arc() -> dict:
-        """Arc scaffold status (ADR 0011). Disabled by default; no peer mesh yet."""
+        """Arc module status (ADR 0011). Disabled by default; GMRS refuses voice link."""
         return arc.status()
 
     @app.post("/api/arc/spike-loopback", dependencies=admin_dependencies)

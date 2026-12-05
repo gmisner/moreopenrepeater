@@ -43,6 +43,8 @@ export function LinkRadioCard({
   linkTxCtcss,
   remoteOffset,
   remoteTone,
+  onTestId,
+  testIdBusy,
   onTestPtt,
   testPttBusy,
 }: {
@@ -59,6 +61,8 @@ export function LinkRadioCard({
   linkTxCtcss: string | null;
   remoteOffset: number | "";
   remoteTone: string | null;
+  onTestId?: () => void;
+  testIdBusy?: boolean;
   onTestPtt?: () => void;
   testPttBusy?: boolean;
 }) {
@@ -80,6 +84,13 @@ export function LinkRadioCard({
         dirty={link.dirty}
         blurb="Second radio for a cross-band or far link. Uses its own USB sound interface."
         onEdit={() => setEditing(true)}
+        secondaryAction={
+          onTestId ? (
+            <Button variant="light" loading={testIdBusy} onClick={onTestId}>
+              Test ID
+            </Button>
+          ) : undefined
+        }
         rows={[
           { label: "Name", value: displayName },
           { label: "Mode", value: modeLabel },
@@ -462,14 +473,26 @@ export function LinkRadioCard({
                       required
                     />
                     <CtcssToneSelect
-                      label={labeled("Transmit CTCSS tone", "For a far repeater that needs a tone to open.")}
+                      label={labeled(
+                        "Transmit CTCSS tone",
+                        "Audio tone mixed under link TX. Digirig into a mic jack often can't pass it — set encode/TSQL on the radio instead.",
+                      )}
                       value={linkTxCtcss}
                       onChange={(value) =>
                         link.setField("link_radio_tx_ctcss_hz", value == null || value === "" ? "" : Number(value))
                       }
                     />
                     <NumberInput
-                      label={labeled("Link timeout", "Longest one transmission out the linked radio.")}
+                      label={labeled("CTCSS level", "Adjust for about 500–750 Hz of deviation on the transmitter.")}
+                      suffix=" dBFS"
+                      min={-40}
+                      max={-6}
+                      value={link.values.link_radio_tx_ctcss_level_db}
+                      onChange={(value) => link.setField("link_radio_tx_ctcss_level_db", Number(value) || 0)}
+                      required
+                    />
+                    <NumberInput
+                      label={labeled("Link timeout", "Longest one transmission out the linked radio. Local TOT is under Timing.")}
                       suffix=" s"
                       min={30}
                       max={1800}

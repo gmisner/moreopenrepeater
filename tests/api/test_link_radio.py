@@ -248,11 +248,17 @@ def test_level_settings_apply_without_a_restart():
     rig = Rig()
     engine = rig.link.engine
 
-    rig.service.update_config(link_radio_vox_threshold_db=-45.0, link_radio_tx_gain_db=-3.0, link_radio_tx_ctcss_hz=100.0)
+    rig.service.update_config(
+        link_radio_vox_threshold_db=-45.0,
+        link_radio_tx_gain_db=-3.0,
+        link_radio_tx_ctcss_hz=100.0,
+        link_radio_tx_ctcss_level_db=-12.0,
+    )
 
     assert rig.link.engine is engine
     assert engine.processor.settings.vox_threshold_db == -45.0
     assert engine.processor.settings.tx_ctcss_hz == 100.0
+    assert engine.processor.settings.tx_ctcss_level_db == -12.0
 
 
 def test_repeater_restart_keeps_the_link_attached():

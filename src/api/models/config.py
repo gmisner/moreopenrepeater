@@ -327,6 +327,7 @@ class ConfigUpdateRequest(BaseModel):
     link_radio_tx_gain_db: Optional[float] = Field(default=None, ge=-40, le=20)
     link_radio_tx_ctcss_hz: Optional[float] = Field(default=None, ge=60, le=260)
     clear_link_radio_tx_ctcss_hz: bool = False
+    link_radio_tx_ctcss_level_db: Optional[float] = Field(default=None, ge=-40, le=-6)
     link_radio_timeout: Optional[float] = Field(default=None, ge=30, le=1800)
     link_radio_courtesy_tone: Optional[bool] = None
     link_radio_mode: Optional[Literal["link", "remote_base"]] = None

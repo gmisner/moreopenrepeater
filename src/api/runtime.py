@@ -744,7 +744,9 @@ class AppRuntime:
                     "gmrs_mode": False,
                 }
 
-        arc = arc or ArcModule(_arc_config)
+        arc = arc or ArcModule(_arc_config, service=service)
+        if getattr(arc, "_service", None) is None:
+            arc.attach_service(service)
         arc.start()
         link_settings = link_settings if link_settings is not None else link_settings_from_env()
         node_directory = node_directory if node_directory is not None else NodeDirectory(None)
@@ -1303,12 +1305,18 @@ class AppRuntime:
                     tasks.append(asyncio.create_task(supervised(lambda: node_directory.run())))
                     tasks.append(asyncio.create_task(supervised(lambda: link_schedule_loop())))
                 await core_runtime.start_audio_and_links(loop, tasks)
+                if arc.transport_wanted():
+                    try:
+                        await arc.start_transport()
+                    except Exception as error:
+                        _link_logger.warning("arc transport failed to start: %s", error)
                 core_runtime.notify_ready()
             core_runtime.start_io()
             async with agent_box[0].running():
                 yield
             if start_background_tick:
                 core_runtime.announce_stopping()
+            await arc.stop_transport()
             for task in tasks:
                 task.cancel()
             await core_runtime.stop_devices()

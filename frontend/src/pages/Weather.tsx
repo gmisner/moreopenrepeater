@@ -52,6 +52,7 @@ type WxValues = {
   wx_poll_interval: number;
   wx_repeat_minutes: number;
   wx_schedule_enabled: boolean;
+  wx_schedule_mode: string;
   wx_schedule_minutes: number;
   wx_schedule_content: string;
   wx_schedule_on_linked_radio: boolean;
@@ -65,6 +66,7 @@ const WX_KEYS = [
   "wx_poll_interval",
   "wx_repeat_minutes",
   "wx_schedule_enabled",
+  "wx_schedule_mode",
   "wx_schedule_minutes",
   "wx_schedule_content",
   "wx_schedule_on_linked_radio",
@@ -78,6 +80,7 @@ const WX_DEFAULTS: WxValues = {
   wx_poll_interval: 300,
   wx_repeat_minutes: 0,
   wx_schedule_enabled: false,
+  wx_schedule_mode: "interval",
   wx_schedule_minutes: 60,
   wx_schedule_content: "metar",
   wx_schedule_on_linked_radio: false,
@@ -385,16 +388,35 @@ export function Weather() {
             onChange={(event) => wx.setField("wx_schedule_enabled", event.currentTarget.checked)}
           />
           <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
-            <NumberInput
-              label="Every"
-              suffix=" min"
-              min={5}
-              step={5}
-              value={wx.values.wx_schedule_minutes}
-              onChange={(value) => wx.setField("wx_schedule_minutes", Number(value) || 60)}
+            <Select
+              label="When"
+              data={[
+                { value: "interval", label: "Every few minutes" },
+                { value: "top", label: "Top of each hour (:00)" },
+                { value: "bottom", label: "Bottom of each hour (:30)" },
+                { value: "both", label: "Top and bottom of each hour" },
+              ]}
+              value={wx.values.wx_schedule_mode}
+              onChange={(value) => wx.setField("wx_schedule_mode", value || "interval")}
+              allowDeselect={false}
               disabled={!wx.values.wx_schedule_enabled}
-              required
             />
+            {wx.values.wx_schedule_mode === "interval" ? (
+              <NumberInput
+                label="Every"
+                suffix=" min"
+                min={5}
+                step={5}
+                value={wx.values.wx_schedule_minutes}
+                onChange={(value) => wx.setField("wx_schedule_minutes", Number(value) || 60)}
+                disabled={!wx.values.wx_schedule_enabled}
+                required
+              />
+            ) : (
+              <Text size="sm" c="dimmed" mt={28}>
+                Station local time — same clock marks as announcements.
+              </Text>
+            )}
             <Select
               label="What to say"
               data={[

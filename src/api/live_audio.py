@@ -225,6 +225,7 @@ class LiveAudio:
         self._link: Optional[LinkAudio] = None
         self._port: Optional[LinkAudio] = None
         self._dmr: Optional[LinkAudio] = None
+        self._arc: Optional[LinkAudio] = None
         self._stopped_ptt_error: Optional[str] = None
         self._watchdog_unkeyed = threading.Event()
         self.monitor = AudioMonitor()
@@ -283,6 +284,15 @@ class LiveAudio:
         engine = self.engine
         if engine is not None:
             engine.release_ptt()
+
+    def test_ptt(self, seconds: float = 2.0) -> None:
+        """Key the local radio's hardware PTT for a short wiring check."""
+        if not self._service.config.audio_enabled:
+            raise RuntimeError("Turn on live audio first")
+        engine = self.engine
+        if engine is None or not engine.running:
+            raise RuntimeError(self.error or "Live audio isn't running")
+        engine.pulse_ptt(seconds)
 
     def apply_config(self, config: RepeaterConfig) -> None:
         if self._closed:
@@ -401,6 +411,11 @@ class LiveAudio:
         self._dmr = dmr
         if self.engine is not None:
             self.engine.processor.set_dmr(dmr)
+
+    def set_arc(self, arc: Optional[LinkAudio]) -> None:
+        self._arc = arc
+        if self.engine is not None:
+            self.engine.processor.set_arc(arc)
 
     @property
     def repeating_voice(self) -> bool:

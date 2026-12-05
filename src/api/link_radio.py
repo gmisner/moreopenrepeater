@@ -183,6 +183,8 @@ class LinkRadio:
             courtesy_tone=config.link_radio_courtesy_tone,
             id_interval=config.id_interval,
             idle_off=config.remote_base_idle_minutes * 60 if config.link_radio_mode == "remote_base" else 0.0,
+            # Main controller already mirrors station ID onto this TX.
+            auto_id=not config.id_on_linked_radio,
         )
         if previous is None or any(getattr(previous, f) != getattr(config, f) for f in _RESTART_FIELDS):
             self._stop()
@@ -194,6 +196,7 @@ class LinkRadio:
             settings.vox_threshold_db = config.link_radio_vox_threshold_db
             settings.tx_gain_db = config.link_radio_tx_gain_db
             settings.tx_ctcss_hz = config.link_radio_tx_ctcss_hz
+            settings.tx_ctcss_level_db = config.link_radio_tx_ctcss_level_db
             settings.squelch_tail_ms = config.link_radio_squelch_tail_ms
             settings.tx_delay_ms = config.link_radio_tx_delay_ms
             settings.dtmf_mute = config.dtmf_mute
@@ -261,6 +264,20 @@ class LinkRadio:
             self._service.update_config(link_radio_enabled=False)
             self._service.speak(TTS_PREFIX + "Remote base off.")
         self._maybe_notify()
+
+    def test_ptt(self, seconds: float = 2.0) -> None:
+        """Key the linked radio's hardware PTT for a short wiring check."""
+        config = self._service.config
+        if not config.link_radio_enabled:
+            raise RuntimeError("Turn on the linked radio first")
+        if config.link_radio_ptt == "none":
+            raise RuntimeError("Linked radio PTT is set to nothing (the radio's own VOX)")
+        if not config.audio_enabled:
+            raise RuntimeError("Turn on live audio first")
+        engine = self.engine
+        if engine is None or not engine.running:
+            raise RuntimeError(self.error or "Linked radio audio isn't running")
+        engine.pulse_ptt(seconds)
 
     def play_clip(self, clip: str) -> None:
         """Play `clip` on the Linked Radio TX (announcements marked on_linked_radio).
@@ -402,6 +419,7 @@ class LinkRadio:
                 vox_threshold_db=config.link_radio_vox_threshold_db,
                 tx_gain_db=config.link_radio_tx_gain_db,
                 tx_ctcss_hz=config.link_radio_tx_ctcss_hz,
+                tx_ctcss_level_db=config.link_radio_tx_ctcss_level_db,
                 squelch_tail_ms=config.link_radio_squelch_tail_ms,
                 tx_delay_ms=config.link_radio_tx_delay_ms,
                 dtmf_mute=config.dtmf_mute,

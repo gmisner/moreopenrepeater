@@ -129,6 +129,7 @@ export type LinkValues = {
   link_radio_ptt_polarity: string;
   link_radio_tx_gain_db: number;
   link_radio_tx_ctcss_hz: number | "";
+  link_radio_tx_ctcss_level_db: number;
   link_radio_timeout: number;
   link_radio_tx_delay_ms: number;
   link_radio_squelch_tail_ms: number;

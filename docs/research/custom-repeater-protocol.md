@@ -356,7 +356,9 @@ voice refused; stay in MOR until spike; CBOR on wire.
 Accepted in [ADR 0011](../adr/0011-arc-operations-and-placement.md): module
 placement, u32 issued ids, TOFU/club CA, versioning, degraded state, local
 mix + relay fanout, DTMF default block, private directory, rate limits.
-Scaffold: config facet + `api.arc_module` (disabled by default).
+Scaffold: config facet + `api.arc_module` (disabled by default). Peer path:
+UDP + spike Noise (`api.arc_transport`) → `api.arc_peer` → `link_event` /
+`RemoteKeyed` (`arc` node); no LinkAudio yet.
 
 Still open after 0011:
 

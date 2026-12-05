@@ -24,10 +24,10 @@ def test_facet_counts_match_inventory():
     assert counts == {
         "identity_timing": 41,
         "radio_audio": 33,
-        "link_radio": 27,
+        "link_radio": 28,
         "remote_base": 8,
         "aprs": 17,
-        "weather": 11,
+        "weather": 12,
         "monitor": 9,
         "autopatch": 12,
         "mailbox": 7,
@@ -35,13 +35,13 @@ def test_facet_counts_match_inventory():
         "gpio_fan": 8,
         "homeassistant": 2,
         "linking": 4,
-        "arc": 3,
+        "arc": 9,
         "backup": 4,
         "transcription": 3,
         "public_page": 4,
         "sensors": 3,
     }
-    assert sum(counts.values()) == 209
+    assert sum(counts.values()) == 217
 
 
 def test_flat_dict_round_trip_preserves_values():

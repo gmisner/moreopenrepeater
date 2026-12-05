@@ -34,6 +34,7 @@ from ..models import (
 )
 from ..service.core_handle import ApiCoreHandle
 from ..updates import installed_version
+from playout.renderer import ClipRenderer
 from playout.tts import TTSError
 
 
@@ -41,6 +42,7 @@ def register(
     app: FastAPI,
     *,
     service: ApiCoreHandle,
+    renderer: ClipRenderer,
     run_mixer: Callable,
     render_and_queue: Callable[..., Awaitable[None]],
     status_response: Callable[..., StatusResponse],
@@ -208,11 +210,27 @@ def register(
         return await loop.run_in_executor(None, sound_levels)
 
     @app.post("/api/audio/test-id", response_model=StatusResponse, dependencies=transmit_dependencies)
-    async def test_id() -> StatusResponse:
+    async def test_id(request: Request, side: str = "local") -> StatusResponse:
+        """Play the station ID. `side=link` keys only the linked radio (for Digirig CTCSS checks)."""
+        if side not in ("local", "link"):
+            raise HTTPException(status_code=422, detail="side must be local or link")
         if not service.saved_config.audio_enabled:
             raise HTTPException(status_code=409, detail="Turn on live audio first")
         try:
-            await render_and_queue("id")
+            if side == "link":
+                if not service.saved_config.link_radio_enabled:
+                    raise HTTPException(status_code=409, detail="Turn on the linked radio first")
+                link = getattr(request.app.state, "link_radio", None)
+                if link is None or link.engine is None or not link.engine.running:
+                    detail = (link.error if link and link.error else None) or "Linked radio audio isn't running"
+                    raise HTTPException(status_code=409, detail=detail)
+                await asyncio.get_running_loop().run_in_executor(
+                    None, renderer.render, "id", service.config
+                )
+                link.play_clip("id")
+            else:
+                # Same as speak(): mirror to the link when Identification asks for it.
+                await render_and_queue("id", on_linked_radio=service.config.id_on_linked_radio)
         except TTSError as error:
             raise HTTPException(status_code=503, detail=str(error))
         return status_response(service.snapshot())

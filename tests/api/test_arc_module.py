@@ -12,6 +12,9 @@ def test_default_config_is_disabled():
     assert cfg.arc.arc_enabled is False
     assert cfg.arc.arc_site_id == 0
     assert cfg.arc.arc_spike_loopback is False
+    assert cfg.arc.arc_peer_host == ""
+    assert cfg.arc.arc_peer_port == 0
+    assert cfg.arc.arc_listen_port == 0
 
 
 def test_status_disabled_by_default():

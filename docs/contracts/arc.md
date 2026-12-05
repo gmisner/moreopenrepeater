@@ -44,16 +44,23 @@ Named case IDs live in
 AEAD, opaque `ARCR` relay, no production import of `contracts.arc` yet). Still
 not an OEM cert suite.
 
-## Scaffold (disabled)
+## Scaffold + peer key path (disabled by default)
 
 | Piece | Notes |
 | --- | --- |
-| Config facet `arc` | `arc_enabled` (default false), `arc_site_id`, `arc_spike_loopback` |
-| `api.arc_module.ArcModule` | Status + optional localhost spike; no `link_event` yet |
-| `GET /api/arc` | Auth status; peers always empty in this slice |
+| Config facet `arc` | `arc_enabled` (default false), site id, spike flag, pinned `arc_peer_*`, `arc_listen_port` |
+| `api.arc_module.ArcModule` | Status + optional localhost spike |
+| `api.arc_peer.ArcPeerSession` | KEYUP → `RemoteKeyed`; LPCM/Opus NB RX → `set_arc`; TX via `drain_outbound` |
+| `api.arc_opus` | Optional ctypes libopus binder (None when absent; LPCM still works) |
+| `api.arc_transport.ArcUdpTransport` | UDP bind + spike Noise; send/recv ciphers; 20 ms TX sender loop |
+| `GET /api/arc` | Auth status; peer + transport row when configured |
+
+Session becomes ready after Noise completes (or test hook). Source host/port
+must match the pinned peer. Crypto is still the spike helper — not OEM-grade.
+Bidirectional media for LPCM 8 kHz and Opus NB when libopus is present;
+Opus WB is later.
 
 ## Not done yet
 
-Peer sessions / Noise on the module path, `link_event` / `RemoteKeyed` into the
-core, vetted Noise library (replace spike helper), hosted relay service,
+Opus WB, vetted Noise library (replace spike helper), hosted relay service,
 Meshtastic telemetry bridge, or Mantine Arc pages.

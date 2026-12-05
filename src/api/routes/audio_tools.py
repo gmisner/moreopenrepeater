@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Callable, Sequence
 
-from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from playout.renderer import ClipRenderer, UnknownClipError
 from playout.tts import DEFAULT_TTS_SPEED, MAX_TTS_SPEED, MIN_TTS_SPEED, TTSError, list_tts_voices
 from playout.wav import WavError, decode_wav, encode_wav
@@ -12,6 +12,7 @@ from controller.state_machine import RepeaterConfig
 
 from audio_io.score import score_clip
 
+from ..link_radio import LinkRadio
 from ..live_audio import LiveAudio
 from ..models import (
     AudioDeviceResponse,
@@ -21,6 +22,8 @@ from ..models import (
     AudioScoreResponse,
     ReceiverOpeningResponse,
     SerialPortResponse,
+    TestPttRequest,
+    TestPttResponse,
     TTSInfoResponse,
     TTSVoiceOption,
 )
@@ -38,10 +41,12 @@ def register(
     service: ApiCoreHandle,
     renderer: ClipRenderer,
     live_audio: LiveAudio,
+    link_radio: LinkRadio,
     audio_devices: Callable[[], list[dict]],
     serial_ports: Callable[[], list[dict]],
     apply_overrides: Callable[[RepeaterConfig, dict], RepeaterConfig],
     auth_dependencies: Sequence,
+    transmit_dependencies: Sequence,
 ) -> None:
     @app.get("/api/audio/tts", response_model=TTSInfoResponse, dependencies=auth_dependencies)
     def get_tts_info() -> TTSInfoResponse:
@@ -126,3 +131,16 @@ def register(
         except RuntimeError as error:
             raise HTTPException(status_code=409, detail=str(error)) from None
         return score_clip(samples, rate)
+
+    # Plain `def`: FastAPI runs it in a worker thread so the PTT pulse sleep
+    # does not stall the controller tick.
+    @app.post("/api/audio/test-ptt", response_model=TestPttResponse, dependencies=transmit_dependencies)
+    def test_ptt(body: TestPttRequest, request: Request) -> TestPttResponse:
+        """Key hardware PTT for a few seconds so the TX light can be checked."""
+        target = live_audio if body.side == "local" else link_radio
+        try:
+            target.test_ptt(body.seconds)
+        except RuntimeError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from None
+        request.state.audit_detail = f"{body.side} {body.seconds:g}s"
+        return TestPttResponse(ok=True, side=body.side, seconds=body.seconds)

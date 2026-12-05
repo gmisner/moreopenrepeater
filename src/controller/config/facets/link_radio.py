@@ -40,6 +40,8 @@ class LinkRadioConfig:
     link_radio_tx_gain_db: float = 0.0
     # for a far repeater that needs a tone
     link_radio_tx_ctcss_hz: Optional[float] = None  # for a far repeater that needs a tone
+    # Same scale as tx_ctcss_level_db; Digirig mic paths often need radio-encoded tone instead.
+    link_radio_tx_ctcss_level_db: float = -20.0
     link_radio_timeout: float = 180.0
     link_radio_squelch_tail_ms: float = 0.0
     link_radio_tx_delay_ms: float = 0.0

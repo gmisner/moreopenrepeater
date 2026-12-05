@@ -12,3 +12,13 @@ class ArcConfig:
     arc_site_id: int = 0
     # Feature flag: allow running localhost spikes for self-check. Still no peer mesh.
     arc_spike_loopback: bool = False
+    # Pinned peer (empty / port 0 = no session even when enabled).
+    arc_peer_host: str = ""
+    arc_peer_port: int = 0
+    # Local UDP listen for Arc media/control (0 = unset / do not bind).
+    arc_listen_port: int = 0
+    # Noise XX role for the pinned peer (one side must be initiator).
+    arc_noise_initiator: bool = True
+    # Soft limiter on Arc RX before the core mixer (ADR 0011).
+    arc_rx_gain_db: float = 0.0
+    arc_rx_ceiling: float = 0.95

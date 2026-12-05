@@ -2,10 +2,9 @@
 
 Disabled by default. Never owns GPIO/PTT. When enabled with a pinned peer and
 listen port, starts UDP + spike-grade Noise XX; after handshake, inbound ARC1
-KEYUP/END flags feed the core only via `link_event` / `RemoteKeyed`.
+KEYUP/END feed the core via `link_event`, and LPCM mixes through `set_arc`.
 
-Audio mix into LinkAudio is a later slice. Spike loopback remains an admin
-self-check behind `arc_spike_loopback`.
+Spike loopback remains an admin self-check behind `arc_spike_loopback`.
 """
 from __future__ import annotations
 
@@ -14,6 +13,8 @@ import logging
 import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
+
+from audio_io.patch import LinkAudio
 
 from .arc_peer import ArcPeerSession
 from .arc_transport import ArcUdpTransport
@@ -41,6 +42,7 @@ class ArcModule:
         self._started = False
         self._peer: Optional[ArcPeerSession] = None
         self._transport: Optional[ArcUdpTransport] = None
+        self._link: Optional[LinkAudio] = None
         if service is not None:
             self._peer = ArcPeerSession(service)
 
@@ -98,8 +100,27 @@ class ArcModule:
         return bool(self._field("arc_noise_initiator", True))
 
     @property
+    def rx_gain_db(self) -> float:
+        try:
+            return float(self._field("arc_rx_gain_db", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    @property
+    def rx_ceiling(self) -> float:
+        try:
+            value = float(self._field("arc_rx_ceiling", 0.95) or 0.95)
+        except (TypeError, ValueError):
+            return 0.95
+        return value if value > 0 else 0.95
+
+    @property
     def gmrs_mode(self) -> bool:
         return bool(self._field("gmrs_mode", False))
+
+    def _sample_rate(self) -> int:
+        renderer = getattr(self._service, "renderer", None) if self._service is not None else None
+        return getattr(renderer, "sample_rate", None) or 16000
 
     def blocked_reason(self) -> Optional[str]:
         if not self.enabled:
@@ -172,12 +193,33 @@ class ArcModule:
         if self._peer:
             self._peer.reset()
 
+    def _attach_mixer(self) -> None:
+        if self._peer is None:
+            return
+        self._peer.rx_gain_db = self.rx_gain_db
+        self._peer.rx_ceiling = self.rx_ceiling
+        rate = self._sample_rate()
+        self._link = LinkAudio(rate)
+        self._peer.attach_audio(self._link, rate)
+        output = getattr(self._service, "audio_output", None) if self._service is not None else None
+        if output is not None and hasattr(output, "set_arc"):
+            output.set_arc(self._link)
+
+    def _detach_mixer(self) -> None:
+        if self._peer is not None:
+            self._peer.attach_audio(None, self._sample_rate())
+        output = getattr(self._service, "audio_output", None) if self._service is not None else None
+        if output is not None and hasattr(output, "set_arc"):
+            output.set_arc(None)
+        self._link = None
+
     async def start_transport(self) -> None:
         """Bind UDP and begin Noise when enabled with peer + listen port."""
         await self.stop_transport()
         if not self.transport_wanted() or self._peer is None:
             return
         self._peer.configure_peer(self.peer_host, self.peer_port)
+        self._attach_mixer()
         transport = ArcUdpTransport(
             self._peer,
             listen_port=self.listen_port,
@@ -192,6 +234,7 @@ class ArcModule:
         if self._transport is not None:
             await self._transport.stop()
             self._transport = None
+        self._detach_mixer()
 
     def mark_session_ready(self, ready: bool = True) -> None:
         if not self.active or self._peer is None:

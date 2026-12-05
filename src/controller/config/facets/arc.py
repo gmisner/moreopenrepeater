@@ -19,3 +19,6 @@ class ArcConfig:
     arc_listen_port: int = 0
     # Noise XX role for the pinned peer (one side must be initiator).
     arc_noise_initiator: bool = True
+    # Soft limiter on Arc RX before the core mixer (ADR 0011).
+    arc_rx_gain_db: float = 0.0
+    arc_rx_ceiling: float = 0.95

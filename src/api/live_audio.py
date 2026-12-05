@@ -225,6 +225,7 @@ class LiveAudio:
         self._link: Optional[LinkAudio] = None
         self._port: Optional[LinkAudio] = None
         self._dmr: Optional[LinkAudio] = None
+        self._arc: Optional[LinkAudio] = None
         self._stopped_ptt_error: Optional[str] = None
         self._watchdog_unkeyed = threading.Event()
         self.monitor = AudioMonitor()
@@ -410,6 +411,11 @@ class LiveAudio:
         self._dmr = dmr
         if self.engine is not None:
             self.engine.processor.set_dmr(dmr)
+
+    def set_arc(self, arc: Optional[LinkAudio]) -> None:
+        self._arc = arc
+        if self.engine is not None:
+            self.engine.processor.set_arc(arc)
 
     @property
     def repeating_voice(self) -> bool:

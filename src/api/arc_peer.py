@@ -1,36 +1,49 @@
-"""Arc pinned-peer session → core via link_event only (ADR 0011 / #393).
+"""Arc pinned-peer session → link_event + LinkAudio mix (ADR 0011 / #393).
 
-Never owns GPIO/PTT. On media KEYUP/END (ARC1 flags) emits `RemoteKeyed` for
-`LINK_ARC_NODE`; session up/down emits `LinkStateChanged`. Audio is not mixed
-into LinkAudio yet — control path only.
-
-Crypto: session readiness is explicit (Noise handshake completed, or a test
-hook). Media datagrams are ignored until ready. Spike-grade Noise lives under
-`spikes/`; production will swap a vetted library later.
+Never owns GPIO/PTT. On media KEYUP/END emits `RemoteKeyed` for
+`LINK_ARC_NODE`. Decrypted LPCM (8 kHz) is resampled, soft-limited, and
+pushed into `LinkAudio` for the core mixer via `set_arc`.
 """
 from __future__ import annotations
 
 import logging
 import time
-from typing import Optional, Protocol
+from typing import Any, Optional, Protocol
 
+import numpy as np
+
+from audio_io.patch import LinkAudio
+from audio_io.resample import StreamResampler
 from controller.events import LinkStateChanged, RemoteKeyed
-from contracts.arc import ArcMediaPacket, parse_media_packet
+from contracts.arc import ArcCodec, ArcMediaPacket, parse_media_packet
 
 from .service import LINK_ARC_NODE
 
 _logger = logging.getLogger("moreopenrepeater.arc")
 
-# Drop a stuck key if media stops (same order of magnitude as DMR USRP).
 UNKEY_TIMEOUT_SECONDS = 0.5
+ARC_WIRE_RATE = 8000
+MEDIA_AD = b"arc.media"
 
 
 class _LinkEventSink(Protocol):
     def handle_link_event(self, event: object) -> None: ...
 
 
+def soft_limit(samples: np.ndarray, *, gain_db: float = 0.0, ceiling: float = 0.95) -> np.ndarray:
+    """ADR 0011 soft limiter: gain then tanh soft ceiling before the mixer."""
+    scaled = samples.astype(np.float32, copy=False) * (10.0 ** (gain_db / 20.0))
+    if ceiling <= 0:
+        return np.clip(scaled, -1.0, 1.0).astype(np.float32)
+    return (ceiling * np.tanh(scaled / ceiling)).astype(np.float32)
+
+
+def _from_pcm(payload: bytes) -> np.ndarray:
+    return np.frombuffer(payload, dtype="<i2").astype(np.float32) / 32768.0
+
+
 class ArcPeerSession:
-    """One pinned peer's link + key state into the core."""
+    """One pinned peer's link + key state into the core, plus RX audio."""
 
     def __init__(self, service: _LinkEventSink) -> None:
         self._service = service
@@ -40,6 +53,11 @@ class ArcPeerSession:
         self.peer_host = ""
         self.peer_port = 0
         self._last_media_at = 0.0
+        self._link: Optional[LinkAudio] = None
+        self._from_peer: Optional[StreamResampler] = None
+        self._recv_cipher: Any = None
+        self.rx_gain_db = 0.0
+        self.rx_ceiling = 0.95
 
     def configure_peer(self, host: str, port: int) -> None:
         self.peer_host = (host or "").strip()
@@ -48,14 +66,23 @@ class ArcPeerSession:
     def peer_configured(self) -> bool:
         return bool(self.peer_host) and self.peer_port > 0
 
+    def attach_audio(self, link: Optional[LinkAudio], sample_rate: int) -> None:
+        """Attach / detach the Arc RX bus (sample_rate is the mixer rate)."""
+        self._link = link
+        self._from_peer = StreamResampler(ARC_WIRE_RATE, sample_rate) if link is not None else None
+
+    def set_recv_cipher(self, cipher: Any) -> None:
+        """Noise transport decryptor for ENCRYPTED media (spike-grade)."""
+        self._recv_cipher = cipher
+
     def mark_session_ready(self, ready: bool = True) -> None:
-        """After Noise completes (or tests). Media is ignored until ready."""
         self.session_ready = ready
         if ready:
             self.set_linked(True)
         else:
             self.set_keyed(False)
             self.set_linked(False)
+            self._recv_cipher = None
 
     def set_linked(self, linked: bool) -> None:
         if linked == self.linked:
@@ -80,11 +107,10 @@ class ArcPeerSession:
             return False
         if host != self.peer_host:
             return False
-        # Dialed peer should source from its listen port.
         return port == self.peer_port
 
     def handle_datagram(self, data: bytes, source: tuple[str, int]) -> Optional[ArcMediaPacket]:
-        """Parse ARC1 media from the pinned peer; drive key from header flags."""
+        """Parse ARC1 media; drive key flags; push decoded LPCM into LinkAudio."""
         if not self.session_ready:
             return None
         host, port = source
@@ -98,10 +124,29 @@ class ArcPeerSession:
             self.set_keyed(True)
         if packet.end or not packet.keyup:
             self.set_keyed(False)
+        self._push_audio(packet)
         return packet
 
+    def _push_audio(self, packet: ArcMediaPacket) -> None:
+        if self._link is None or self._from_peer is None:
+            return
+        if packet.codec is not ArcCodec.LPCM16_8K:
+            return
+        payload = packet.payload
+        if packet.encrypted:
+            if self._recv_cipher is None:
+                return
+            try:
+                payload = self._recv_cipher.decrypt_with_ad(MEDIA_AD, payload)
+            except Exception:
+                _logger.debug("arc media decrypt failed", exc_info=True)
+                return
+        if not payload or packet.end:
+            return
+        samples = soft_limit(_from_pcm(payload), gain_db=self.rx_gain_db, ceiling=self.rx_ceiling)
+        self._link.add_phone(self._from_peer.process(samples))
+
     def tick_unkey_watchdog(self, now: Optional[float] = None) -> None:
-        """Unkey if media stops while keyed (path death must not stick PTT)."""
         if not self.keyed:
             return
         now = time.monotonic() if now is None else now
@@ -116,6 +161,7 @@ class ArcPeerSession:
             "session_ready": self.session_ready,
             "peer_host": self.peer_host,
             "peer_port": self.peer_port,
+            "audio_attached": self._link is not None,
         }
 
     def reset(self) -> None:
@@ -125,3 +171,4 @@ class ArcPeerSession:
             self.set_linked(False)
         self.session_ready = False
         self._last_media_at = 0.0
+        self._recv_cipher = None

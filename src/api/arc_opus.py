@@ -1,8 +1,8 @@
-"""Optional libopus binder for Arc media (ADR 0010 Opus NB baseline).
+"""Optional libopus binder for Arc media (ADR 0010).
 
-Same ctypes approach as `spikes/arc_opus.py`. Returns None from `load_opus()`
-when the shared library is missing so installs without libopus still run;
-LPCM LAN remains available.
+Supports Opus NB (8 kHz) and Opus WB (16 kHz), 20 ms frames. Returns None
+from `load_opus()` when the shared library is missing or the rate is
+unsupported so installs without libopus still run; LPCM LAN remains available.
 """
 from __future__ import annotations
 
@@ -12,14 +12,22 @@ from dataclasses import dataclass
 from typing import Optional
 
 FRAME_SAMPLES_8K_20MS = 160
+FRAME_SAMPLES_16K_20MS = 320
 APPLICATION_VOIP = 2048
 OPUS_OK = 0
 
+_FRAME_SAMPLES = {
+    8000: FRAME_SAMPLES_8K_20MS,
+    16000: FRAME_SAMPLES_16K_20MS,
+}
+
 
 @dataclass
-class OpusNb:
-    """8 kHz narrowband Opus for 20 ms frames."""
+class OpusCodec:
+    """Mono Opus encoder/decoder for a fixed sample rate and 20 ms frames."""
 
+    sample_rate: int
+    frame_samples: int
     _lib: ctypes.CDLL
     _encoder: ctypes.c_void_p
     _decoder: ctypes.c_void_p
@@ -28,13 +36,13 @@ class OpusNb:
     def encode(self, pcm_le16: bytes) -> bytes:
         if self._closed:
             raise RuntimeError("opus closed")
-        if len(pcm_le16) != FRAME_SAMPLES_8K_20MS * 2:
-            raise ValueError("need 160 LE16 samples (20 ms at 8 kHz)")
+        if len(pcm_le16) != self.frame_samples * 2:
+            raise ValueError(f"need {self.frame_samples} LE16 samples (20 ms at {self.sample_rate} Hz)")
         out = (ctypes.c_ubyte * 4000)()
         n = self._lib.opus_encode(
             self._encoder,
             ctypes.cast(pcm_le16, ctypes.POINTER(ctypes.c_int16)),
-            FRAME_SAMPLES_8K_20MS,
+            self.frame_samples,
             out,
             len(out),
         )
@@ -45,13 +53,13 @@ class OpusNb:
     def decode(self, payload: bytes) -> bytes:
         if self._closed:
             raise RuntimeError("opus closed")
-        pcm = (ctypes.c_int16 * FRAME_SAMPLES_8K_20MS)()
+        pcm = (ctypes.c_int16 * self.frame_samples)()
         n = self._lib.opus_decode(
             self._decoder,
             payload,
             len(payload),
             pcm,
-            FRAME_SAMPLES_8K_20MS,
+            self.frame_samples,
             0,
         )
         if n < 0:
@@ -64,6 +72,10 @@ class OpusNb:
         self._closed = True
         self._lib.opus_encoder_destroy(self._encoder)
         self._lib.opus_decoder_destroy(self._decoder)
+
+
+# Back-compat alias used by earlier Arc slices / tests.
+OpusNb = OpusCodec
 
 
 def _find_lib() -> Optional[ctypes.CDLL]:
@@ -87,9 +99,10 @@ def _find_lib() -> Optional[ctypes.CDLL]:
     return None
 
 
-def load_opus(sample_rate: int = 8000) -> Optional[OpusNb]:
-    """Open an Opus NB encoder/decoder, or None if libopus is unavailable."""
-    if sample_rate != 8000:
+def load_opus(sample_rate: int = 8000) -> Optional[OpusCodec]:
+    """Open an Opus encoder/decoder at 8 kHz (NB) or 16 kHz (WB), or None."""
+    frame_samples = _FRAME_SAMPLES.get(sample_rate)
+    if frame_samples is None:
         return None
     lib = _find_lib()
     if lib is None:
@@ -109,4 +122,10 @@ def load_opus(sample_rate: int = 8000) -> Optional[OpusNb]:
     if err.value != OPUS_OK or not dec:
         lib.opus_encoder_destroy(enc)
         return None
-    return OpusNb(_lib=lib, _encoder=ctypes.c_void_p(enc), _decoder=ctypes.c_void_p(dec))
+    return OpusCodec(
+        sample_rate=sample_rate,
+        frame_samples=frame_samples,
+        _lib=lib,
+        _encoder=ctypes.c_void_p(enc),
+        _decoder=ctypes.c_void_p(dec),
+    )

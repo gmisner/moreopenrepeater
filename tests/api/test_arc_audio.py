@@ -88,7 +88,7 @@ def test_clear_lpcm_keyup_pushes_link_audio():
     peer = ArcPeerSession(sink)
     peer.configure_peer("127.0.0.1", 44100)
     link = LinkAudio(16000)
-    peer.attach_audio(link, 16000, opus=None)
+    peer.attach_audio(link, 16000, opus=None, opus_wb=None)
     peer.mark_session_ready(True)
 
     assert peer.handle_datagram(_media(_lpcm_frame()), ("127.0.0.1", 44100)) is not None
@@ -103,7 +103,7 @@ def test_encrypted_without_cipher_skips_audio_but_keys():
     peer = ArcPeerSession(sink)
     peer.configure_peer("127.0.0.1", 44100)
     link = LinkAudio(16000)
-    peer.attach_audio(link, 16000, opus=None)
+    peer.attach_audio(link, 16000, opus=None, opus_wb=None)
     peer.mark_session_ready(True)
     peer.handle_datagram(_media(_lpcm_frame(), encrypted=True), ("127.0.0.1", 44100))
     assert peer.keyed is True
@@ -116,7 +116,7 @@ def test_opus_nb_without_decoder_keys_but_skips_audio():
     peer = ArcPeerSession(sink)
     peer.configure_peer("127.0.0.1", 44100)
     link = LinkAudio(16000)
-    peer.attach_audio(link, 16000, opus=None)
+    peer.attach_audio(link, 16000, opus=None, opus_wb=None)
     peer.mark_session_ready(True)
     peer.handle_datagram(
         _media(b"\x01\x02\x03\x04", codec=ArcCodec.OPUS_NB),
@@ -124,6 +124,7 @@ def test_opus_nb_without_decoder_keys_but_skips_audio():
     )
     assert peer.keyed is True
     assert peer.status()["opus_nb"] is False
+    assert peer.status()["opus_wb"] is False
     mixed = link.exchange(np.zeros(320, dtype=np.float32), carrier=True)
     assert float(np.max(np.abs(mixed))) < 1e-6
 
@@ -133,7 +134,7 @@ def test_opus_nb_stub_decoder_pushes_link_audio():
     peer = ArcPeerSession(sink)
     peer.configure_peer("127.0.0.1", 44100)
     link = LinkAudio(16000)
-    peer.attach_audio(link, 16000, opus=_StubOpus(_lpcm_frame(0.3)))
+    peer.attach_audio(link, 16000, opus=_StubOpus(_lpcm_frame(0.3)), opus_wb=None)
     peer.mark_session_ready(True)
     mixed = _drain_mixed(peer, link, _media(b"fake-opus", codec=ArcCodec.OPUS_NB))
     assert peer.status()["opus_nb"] is True
@@ -150,7 +151,7 @@ def test_opus_nb_libopus_roundtrip_when_available():
         peer = ArcPeerSession(sink)
         peer.configure_peer("127.0.0.1", 44100)
         link = LinkAudio(16000)
-        peer.attach_audio(link, 16000, opus=opus)
+        peer.attach_audio(link, 16000, opus=opus, opus_wb=None)
         peer.mark_session_ready(True)
         mixed = _drain_mixed(peer, link, _media(encoded, codec=ArcCodec.OPUS_NB))
         assert float(np.max(np.abs(mixed))) > 0.01
@@ -166,7 +167,8 @@ def test_drain_outbound_lpcm_keyup_then_end():
     peer.configure_peer("127.0.0.1", 44100)
     peer.configure_identity(99)
     link = LinkAudio(16000)
-    peer.attach_audio(link, 16000, opus=None)
+    peer.attach_audio(link, 16000, opus=None, opus_wb=None)
+    peer.set_tx_codec("lpcm16_8k")
     peer.mark_session_ready(True)
 
     _offer_radio(link, blocks=6)
@@ -197,7 +199,7 @@ def test_drain_outbound_prefers_opus_encode():
     peer = ArcPeerSession(sink)
     peer.configure_identity(7)
     link = LinkAudio(16000)
-    peer.attach_audio(link, 16000, opus=stub)
+    peer.attach_audio(link, 16000, opus=stub, opus_wb=None)
     peer.mark_session_ready(True)
     _offer_radio(link, blocks=6)
     frames = peer.drain_outbound()
@@ -206,3 +208,60 @@ def test_drain_outbound_prefers_opus_encode():
     assert packet is not None
     assert packet.codec is ArcCodec.OPUS_NB
     assert stub.encoded
+
+
+def test_opus_wb_stub_decoder_pushes_link_audio():
+    sink = _Sink()
+    peer = ArcPeerSession(sink)
+    peer.configure_peer("127.0.0.1", 44100)
+    link = LinkAudio(16000)
+    peer.attach_audio(link, 16000, opus=None, opus_wb=_StubOpus(_lpcm_frame(0.3, samples=320)))
+    peer.mark_session_ready(True)
+    mixed = _drain_mixed(peer, link, _media(b"fake-wb", codec=ArcCodec.OPUS_WB))
+    assert peer.status()["opus_wb"] is True
+    assert float(np.max(np.abs(mixed))) > 0.01
+
+
+def test_drain_outbound_opus_wb_when_preferred():
+    from contracts.arc import parse_media_packet
+
+    stub = _StubOpus(_lpcm_frame(0.3, samples=320))
+
+    def encode_wb(pcm_le16: bytes) -> bytes:
+        assert len(pcm_le16) == 640
+        stub.encoded.append(pcm_le16)
+        return b"wb:" + pcm_le16[:8]
+
+    stub.encode = encode_wb  # type: ignore[method-assign]
+    sink = _Sink()
+    peer = ArcPeerSession(sink)
+    peer.configure_identity(7)
+    link = LinkAudio(16000)
+    peer.attach_audio(link, 16000, opus=None, opus_wb=stub)
+    peer.set_tx_codec("opus_wb")
+    peer.mark_session_ready(True)
+    _offer_radio(link, blocks=8)
+    frames = peer.drain_outbound()
+    assert frames
+    packet = parse_media_packet(frames[0])
+    assert packet is not None
+    assert packet.codec is ArcCodec.OPUS_WB
+    assert stub.encoded
+
+
+def test_opus_wb_libopus_roundtrip_when_available():
+    opus = load_opus(16000)
+    if opus is None:
+        pytest.skip("libopus not installed")
+    try:
+        encoded = opus.encode(_lpcm_frame(0.2, samples=320))
+        sink = _Sink()
+        peer = ArcPeerSession(sink)
+        peer.configure_peer("127.0.0.1", 44100)
+        link = LinkAudio(16000)
+        peer.attach_audio(link, 16000, opus=None, opus_wb=opus)
+        peer.mark_session_ready(True)
+        mixed = _drain_mixed(peer, link, _media(encoded, codec=ArcCodec.OPUS_WB))
+        assert float(np.max(np.abs(mixed))) > 0.01
+    finally:
+        opus.close()

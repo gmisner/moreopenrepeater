@@ -59,10 +59,10 @@ not an OEM cert suite.
 Session becomes ready after Noise completes (or test hook). Direct path pins
 peer host/port; outbound-relay path uses `arc_outbound_relay_*` + site ids and
 wraps Noise/media in opaque ARCR. Crypto is still the spike helper.
-Bidirectional media for LPCM 8 kHz and Opus NB when libopus is present;
-Opus WB is later.
+Bidirectional media for LPCM 8 kHz, Opus NB, and Opus WB (16 kHz) when
+libopus is present. TX preference is `arc_tx_codec` (`opus_nb` default).
 
 ## Not done yet
 
-Opus WB, vetted Noise library (replace spike helper), Meshtastic telemetry
-bridge, or Mantine Arc pages.
+Vetted Noise library (replace spike helper), Meshtastic telemetry bridge, or
+Mantine Arc pages.

@@ -4,8 +4,8 @@ Binds `arc_listen_port`, dials the pinned peer, completes Noise_XX (spike
 helper under `spikes/arc_noise_xx.py` — not production crypto), then feeds
 ARC1 datagrams into `ArcPeerSession` so KEYUP reaches the core via link_event.
 
-Never owns GPIO/PTT. After handshake, passes the recv cipher to the peer
-session so ENCRYPTED LPCM can mix into LinkAudio.
+Never owns GPIO/PTT. After handshake, passes send/recv ciphers to the peer
+session so ENCRYPTED media can mix into LinkAudio and TX can encrypt outbound.
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from typing import Any, Optional
 from contracts.arc import ARC_MAGIC
 
 from .arc_peer import ArcPeerSession
+from .supervise import LoopGuard
 
 _logger = logging.getLogger("moreopenrepeater.arc")
 
@@ -26,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PROLOGUE = b"arc/v1"
 HANDSHAKE_RETRY_SECONDS = 2.0
 WATCHDOG_SECONDS = 0.25
+FRAME_SECONDS = 0.02
 
 
 def _load_noise():
@@ -92,6 +94,7 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
             self._send_handshake_payload(b"arc.session")
             self._tasks.append(asyncio.create_task(self._retry_msg1()))
         self._tasks.append(asyncio.create_task(self._watchdog()))
+        self._tasks.append(asyncio.create_task(self._send_media()))
         _logger.info(
             "arc udp listening on %s:%s peer %s:%s (%s)",
             self.listen_host,
@@ -168,6 +171,7 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         self._send_cipher, self._recv_cipher = self._hs.split()
         self._handshake_complete = True
         self._peer.set_recv_cipher(self._recv_cipher)
+        self._peer.set_send_cipher(self._send_cipher)
         self._peer.mark_session_ready(True)
         self.error = None
         _logger.info("arc noise handshake complete with %s:%s", self.peer_host, self.peer_port)
@@ -184,6 +188,23 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         while True:
             await asyncio.sleep(WATCHDOG_SECONDS)
             self._peer.tick_unkey_watchdog()
+
+    async def _send_media(self) -> None:
+        """Every 20 ms, pack radio→peer ARC1 frames (Opus NB or LPCM)."""
+        loop = asyncio.get_running_loop()
+        next_at = loop.time()
+        guard = LoopGuard("Arc media sender", _logger)
+        while True:
+            try:
+                if self._handshake_complete:
+                    for datagram in self._peer.drain_outbound():
+                        self._sendto(datagram)
+            except Exception as error:  # noqa: BLE001
+                guard.failed(error)
+            else:
+                guard.ok()
+            next_at += FRAME_SECONDS
+            await asyncio.sleep(max(0.0, next_at - loop.time()))
 
     def status(self) -> dict[str, Any]:
         return {

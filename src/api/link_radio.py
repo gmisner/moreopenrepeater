@@ -166,6 +166,8 @@ class LinkRadio:
             courtesy_tone=config.link_radio_courtesy_tone,
             id_interval=config.id_interval,
             idle_off=config.remote_base_idle_minutes * 60 if config.link_radio_mode == "remote_base" else 0.0,
+            # Main controller already mirrors station ID onto this TX.
+            auto_id=not config.id_on_linked_radio,
         )
         if previous is None or any(getattr(previous, f) != getattr(config, f) for f in _RESTART_FIELDS):
             self._stop()

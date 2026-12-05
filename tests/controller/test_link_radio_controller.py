@@ -117,3 +117,18 @@ def test_note_transmission_starts_the_id_clock_without_sending():
     assert c.id_owed
     assert c.update(610.0, sending=False, receiving=False) == [LinkPlay("id")]
     assert not c.id_owed
+
+
+def test_auto_id_off_skips_link_schedule_even_after_note_transmission():
+    """When the main controller IDs on the link (id_on_linked_radio), a second
+    link-local schedule would interleave and key about every half interval."""
+    c = LinkRadioController(
+        LinkRadioSettings(timeout=10_000.0, id_interval=600.0, auto_id=False, courtesy_tone=False)
+    )
+    c.update(0.0, sending=True, receiving=False)
+    c.note_transmission(10.0)
+
+    assert not c.id_owed
+    commands = run(c, 10.0, 2000.0, sending=True, step=1.0)
+    assert commands == []
+    assert LinkPlay("id") not in run(c, 2000.0, 4000.0, sending=False, step=10.0)

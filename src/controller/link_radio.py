@@ -12,7 +12,9 @@ remote key-up. Its transmitter:
     after a short hang;
   - identifies (47 CFR 97.119) within `id_interval` of the first
     transmission and every `id_interval` while it keeps transmitting --
-    keying up by itself if it's idle, but never over the far end;
+    keying up by itself if it's idle, but never over the far end.
+    When the main controller already IDs on this TX (`auto_id` false /
+    `id_on_linked_radio`), skip that schedule so timers don't interleave;
   - as a remote base, says when it's gone `idle_off` seconds without
     anyone using it, so it can be turned off.
 
@@ -51,6 +53,9 @@ class LinkRadioSettings:
     courtesy_tone: bool = True
     id_interval: float = 600.0
     idle_off: float = 0.0  # 0: never idle
+    # False when the main controller already mirrors station ID onto this TX
+    # (id_on_linked_radio): a second schedule interleaved every half interval.
+    auto_id: bool = True
 
 
 class LinkRadioController:
@@ -70,6 +75,8 @@ class LinkRadioController:
     def update(self, now: float, sending: bool, receiving: bool) -> list[LinkCommand]:
         """`sending`: the repeater is repeating a local user. `receiving`:
         the link radio hears the far end."""
+        if not self.settings.auto_id:
+            self._id_due_at = None
         commands: list[LinkCommand] = []
         if not sending:
             self.timed_out = False
@@ -78,7 +85,7 @@ class LinkRadioController:
                 self.ptt = True
                 self._started_at = now
                 commands.append(LinkPTT(True))
-                if self._id_due_at is None:
+                if self.settings.auto_id and self._id_due_at is None:
                     self._id_due_at = now + self.settings.id_interval
             self._hang_until = None
             if now - self._started_at >= self.settings.timeout:
@@ -96,7 +103,7 @@ class LinkRadioController:
                 self.ptt = False
                 self._hang_until = None
                 commands.append(LinkPTT(False))
-        if self._id_due_at is not None and now >= self._id_due_at and not receiving:
+        if self.settings.auto_id and self._id_due_at is not None and now >= self._id_due_at and not receiving:
             # A clip keys the transmitter by itself until it finishes.
             commands.append(LinkPlay("id"))
             self._id_due_at = now + self.settings.id_interval if self.ptt else None
@@ -115,7 +122,7 @@ class LinkRadioController:
     def note_transmission(self, now: float) -> None:
         """A clip went out the link without `sending` (e.g. an announcement).
         Starts the ID clock if needed and counts as activity for idle-off."""
-        if self._id_due_at is None:
+        if self.settings.auto_id and self._id_due_at is None:
             self._id_due_at = now + self.settings.id_interval
         self._last_used = now
 

@@ -27,7 +27,7 @@ def test_facet_counts_match_inventory():
         "link_radio": 28,
         "remote_base": 8,
         "aprs": 17,
-        "weather": 11,
+        "weather": 12,
         "monitor": 9,
         "autopatch": 12,
         "mailbox": 7,
@@ -40,7 +40,7 @@ def test_facet_counts_match_inventory():
         "public_page": 4,
         "sensors": 3,
     }
-    assert sum(counts.values()) == 206
+    assert sum(counts.values()) == 207
 
 
 def test_flat_dict_round_trip_preserves_values():

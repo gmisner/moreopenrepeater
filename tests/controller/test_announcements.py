@@ -22,6 +22,20 @@ def test_interval_runs_every_n_minutes_after_the_reference_time():
     assert next_occurrence(a, MONDAY_9AM) == datetime(2026, 9, 28, 9, 30)
 
 
+def test_hourly_top_of_hour():
+    a = Announcement(id="a", name="a", message="hi", kind="hourly", hourly_at=[0])
+    assert next_occurrence(a, datetime(2026, 9, 28, 9, 15)) == datetime(2026, 9, 28, 10, 0)
+    assert next_occurrence(a, datetime(2026, 9, 28, 9, 0)) == datetime(2026, 9, 28, 10, 0)
+
+
+def test_hourly_bottom_and_both():
+    bottom = Announcement(id="b", name="b", message="hi", kind="hourly", hourly_at=[30])
+    both = Announcement(id="c", name="c", message="hi", kind="hourly", hourly_at=[0, 30])
+    assert next_occurrence(bottom, datetime(2026, 9, 28, 9, 15)) == datetime(2026, 9, 28, 9, 30)
+    assert next_occurrence(both, datetime(2026, 9, 28, 9, 15)) == datetime(2026, 9, 28, 9, 30)
+    assert next_occurrence(both, datetime(2026, 9, 28, 9, 30)) == datetime(2026, 9, 28, 10, 0)
+
+
 def test_weekly_picks_the_next_time_later_today():
     assert next_occurrence(weekly(["08:00", "19:30"]), MONDAY_9AM) == datetime(2026, 9, 28, 19, 30)
 

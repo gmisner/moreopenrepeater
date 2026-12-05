@@ -50,17 +50,17 @@ not an OEM cert suite.
 | --- | --- |
 | Config facet `arc` | `arc_enabled` (default false), site id, spike flag, pinned `arc_peer_*`, `arc_listen_port` |
 | `api.arc_module.ArcModule` | Status + optional localhost spike |
-| `api.arc_peer.ArcPeerSession` | KEYUP → `RemoteKeyed`; LPCM/Opus NB → soft-limit → `LinkAudio` / `set_arc` |
+| `api.arc_peer.ArcPeerSession` | KEYUP → `RemoteKeyed`; LPCM/Opus NB RX → `set_arc`; TX via `drain_outbound` |
 | `api.arc_opus` | Optional ctypes libopus binder (None when absent; LPCM still works) |
-| `api.arc_transport.ArcUdpTransport` | UDP bind + spike-grade Noise XX; recv cipher for ENCRYPTED media |
+| `api.arc_transport.ArcUdpTransport` | UDP bind + spike Noise; send/recv ciphers; 20 ms TX sender loop |
 | `GET /api/arc` | Auth status; peer + transport row when configured |
 
 Session becomes ready after Noise completes (or test hook). Source host/port
 must match the pinned peer. Crypto is still the spike helper — not OEM-grade.
-RX-only mix for LPCM 8 kHz and Opus NB when libopus is present; TX→peer
-encode and Opus WB are later.
+Bidirectional media for LPCM 8 kHz and Opus NB when libopus is present;
+Opus WB is later.
 
 ## Not done yet
 
-TX audio to peer, Opus WB, vetted Noise library (replace spike helper),
-hosted relay service, Meshtastic telemetry bridge, or Mantine Arc pages.
+Opus WB, vetted Noise library (replace spike helper), hosted relay service,
+Meshtastic telemetry bridge, or Mantine Arc pages.

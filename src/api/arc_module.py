@@ -2,7 +2,8 @@
 
 Disabled by default. Never owns GPIO/PTT. When enabled with a pinned peer and
 listen port, starts UDP + spike-grade Noise XX; after handshake, inbound ARC1
-KEYUP/END feed the core via `link_event`, and LPCM/Opus NB mixes through `set_arc`.
+KEYUP/END feed the core via `link_event`, LPCM/Opus NB mixes through `set_arc`,
+and radio audio is encoded back to the pinned peer.
 
 Spike loopback remains an admin self-check behind `arc_spike_loopback`.
 """
@@ -198,6 +199,7 @@ class ArcModule:
             return
         self._peer.rx_gain_db = self.rx_gain_db
         self._peer.rx_ceiling = self.rx_ceiling
+        self._peer.configure_identity(self.site_id)
         rate = self._sample_rate()
         self._link = LinkAudio(rate)
         self._peer.attach_audio(self._link, rate)

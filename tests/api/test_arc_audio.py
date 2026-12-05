@@ -25,13 +25,24 @@ class _StubOpus:
     def __init__(self, pcm: bytes) -> None:
         self._pcm = pcm
         self.closed = False
+        self.encoded: list[bytes] = []
 
     def decode(self, payload: bytes) -> bytes:
         assert payload
         return self._pcm
 
+    def encode(self, pcm_le16: bytes) -> bytes:
+        self.encoded.append(pcm_le16)
+        return b"opus:" + pcm_le16[:8]
+
     def close(self) -> None:
         self.closed = True
+
+
+def _offer_radio(link: LinkAudio, *, blocks: int = 5, amplitude: float = 0.2) -> None:
+    """Simulate the audio processor offering repeating voice into LinkAudio."""
+    for _ in range(blocks):
+        link.exchange(np.full(320, amplitude, dtype=np.float32), carrier=True)
 
 
 def _lpcm_frame(amplitude: float = 0.25, samples: int = 160) -> bytes:
@@ -145,3 +156,53 @@ def test_opus_nb_libopus_roundtrip_when_available():
         assert float(np.max(np.abs(mixed))) > 0.01
     finally:
         opus.close()
+
+
+def test_drain_outbound_lpcm_keyup_then_end():
+    from contracts.arc import parse_media_packet
+
+    sink = _Sink()
+    peer = ArcPeerSession(sink)
+    peer.configure_peer("127.0.0.1", 44100)
+    peer.configure_identity(99)
+    link = LinkAudio(16000)
+    peer.attach_audio(link, 16000, opus=None)
+    peer.mark_session_ready(True)
+
+    _offer_radio(link, blocks=6)
+    frames = peer.drain_outbound()
+    assert frames
+    first = parse_media_packet(frames[0])
+    assert first is not None
+    assert first.keyup is True
+    assert first.end is False
+    assert first.from_site_id == 99
+    assert first.codec is ArcCodec.LPCM16_8K
+    assert peer.status()["tx_keyed"] is True
+
+    end_frames = peer.drain_outbound()
+    assert len(end_frames) == 1
+    end = parse_media_packet(end_frames[0])
+    assert end is not None
+    assert end.end is True
+    assert end.keyup is False
+    assert peer.status()["tx_keyed"] is False
+
+
+def test_drain_outbound_prefers_opus_encode():
+    from contracts.arc import parse_media_packet
+
+    stub = _StubOpus(_lpcm_frame(0.3))
+    sink = _Sink()
+    peer = ArcPeerSession(sink)
+    peer.configure_identity(7)
+    link = LinkAudio(16000)
+    peer.attach_audio(link, 16000, opus=stub)
+    peer.mark_session_ready(True)
+    _offer_radio(link, blocks=6)
+    frames = peer.drain_outbound()
+    assert frames
+    packet = parse_media_packet(frames[0])
+    assert packet is not None
+    assert packet.codec is ArcCodec.OPUS_NB
+    assert stub.encoded

@@ -22,3 +22,6 @@ class ArcConfig:
     # Soft limiter on Arc RX before the core mixer (ADR 0011).
     arc_rx_gain_db: float = 0.0
     arc_rx_ceiling: float = 0.95
+    # Self-hosted ciphertext-only ARCR relay (talkgroup fanout). Off by default.
+    arc_relay_enabled: bool = False
+    arc_relay_listen_port: int = 0

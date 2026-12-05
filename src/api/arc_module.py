@@ -3,7 +3,8 @@
 Disabled by default. Never owns GPIO/PTT. When enabled with a pinned peer and
 listen port, starts UDP + spike-grade Noise XX; after handshake, inbound ARC1
 KEYUP/END feed the core via `link_event`, LPCM/Opus NB mixes through `set_arc`,
-and radio audio is encoded back to the pinned peer.
+and radio audio is encoded back to the pinned peer. Optional self-hosted ARCR
+relay fans ciphertext to talkgroup members (never decrypts; never owns PTT).
 
 Spike loopback remains an admin self-check behind `arc_spike_loopback`.
 """
@@ -18,6 +19,7 @@ from typing import Any, Callable, Mapping, Optional
 from audio_io.patch import LinkAudio
 
 from .arc_peer import ArcPeerSession
+from .arc_relay import ArcRelayServer
 from .arc_transport import ArcUdpTransport
 from .service import LINK_ARC_NODE
 
@@ -43,6 +45,7 @@ class ArcModule:
         self._started = False
         self._peer: Optional[ArcPeerSession] = None
         self._transport: Optional[ArcUdpTransport] = None
+        self._relay: Optional[ArcRelayServer] = None
         self._link: Optional[LinkAudio] = None
         if service is not None:
             self._peer = ArcPeerSession(service)
@@ -116,6 +119,17 @@ class ArcModule:
         return value if value > 0 else 0.95
 
     @property
+    def relay_enabled(self) -> bool:
+        return bool(self._field("arc_relay_enabled", False))
+
+    @property
+    def relay_listen_port(self) -> int:
+        try:
+            return int(self._field("arc_relay_listen_port", 0) or 0) & 0xFFFF
+        except (TypeError, ValueError):
+            return 0
+
+    @property
     def gmrs_mode(self) -> bool:
         return bool(self._field("gmrs_mode", False))
 
@@ -143,6 +157,9 @@ class ArcModule:
             and self._peer is not None
         )
 
+    def relay_wanted(self) -> bool:
+        return self.active and self.relay_enabled and self.relay_listen_port > 0
+
     def status(self) -> dict[str, Any]:
         reason = self.blocked_reason()
         peer = self._peer.status() if self._peer else None
@@ -163,12 +180,15 @@ class ArcModule:
             "peer_port": self.peer_port,
             "listen_port": self.listen_port,
             "noise_initiator": self.noise_initiator,
+            "relay_enabled": self.relay_enabled,
+            "relay_listen_port": self.relay_listen_port,
             "link_state": link_state,
             "node_id": LINK_ARC_NODE,
             "started": self._started and reason is None,
             "blocked_reason": reason,
             "peers": peers,
             "transport": self._transport.status() if self._transport else None,
+            "relay": self._relay.status() if self._relay else None,
         }
         return out
 
@@ -237,6 +257,20 @@ class ArcModule:
             await self._transport.stop()
             self._transport = None
         self._detach_mixer()
+
+    async def start_relay(self) -> None:
+        """Bind the ciphertext-only ARCR relay when enabled with a listen port."""
+        await self.stop_relay()
+        if not self.relay_wanted():
+            return
+        relay = ArcRelayServer(listen_port=self.relay_listen_port)
+        await relay.start()
+        self._relay = relay
+
+    async def stop_relay(self) -> None:
+        if self._relay is not None:
+            await self._relay.stop()
+            self._relay = None
 
     def mark_session_ready(self, ready: bool = True) -> None:
         if not self.active or self._peer is None:

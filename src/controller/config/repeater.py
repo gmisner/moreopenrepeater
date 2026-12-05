@@ -50,7 +50,7 @@ FACET_FIELD_NAMES: dict[str, tuple[str, ...]] = {
     'gpio_fan': ('gpio_pins', 'gpio_schedules', 'fan_output', 'fan_cm108_pin', 'fan_gpio_pin', 'fan_polarity', 'fan_run_on_minutes', 'fan_temp_c'),
     'homeassistant': ('homeassistant_url', 'homeassistant_say_result'),
     'linking': ('link_favorites', 'link_schedules', 'dmr_talkgroup_favorites', 'gmrs_mode'),
-    'arc': ('arc_enabled', 'arc_site_id', 'arc_spike_loopback', 'arc_peer_host', 'arc_peer_port', 'arc_listen_port'),
+    'arc': ('arc_enabled', 'arc_site_id', 'arc_spike_loopback', 'arc_peer_host', 'arc_peer_port', 'arc_listen_port', 'arc_noise_initiator'),
     'backup': ('backup_enabled', 'backup_interval_hours', 'backup_keep', 'backup_include_recordings'),
     'transcription': ('transcription_engine', 'transcription_url', 'transcription_model'),
     'public_page': ('public_page_mode', 'public_page_text', 'public_page_audio', 'public_page_max_listeners'),
@@ -279,6 +279,7 @@ class RepeaterConfig:
     arc_peer_host: str = ""
     arc_peer_port: int = 0
     arc_listen_port: int = 0
+    arc_noise_initiator: bool = True
     # --- backup ---
     backup_enabled: bool = False
     backup_interval_hours: float = 24.0
@@ -382,6 +383,7 @@ class RepeaterConfig:
             arc_peer_host=self.arc_peer_host,
             arc_peer_port=self.arc_peer_port,
             arc_listen_port=self.arc_listen_port,
+            arc_noise_initiator=self.arc_noise_initiator,
         )
 
     @property

@@ -17,3 +17,5 @@ class ArcConfig:
     arc_peer_port: int = 0
     # Local UDP listen for Arc media/control (0 = unset / do not bind).
     arc_listen_port: int = 0
+    # Noise XX role for the pinned peer (one side must be initiator).
+    arc_noise_initiator: bool = True

@@ -1305,12 +1305,18 @@ class AppRuntime:
                     tasks.append(asyncio.create_task(supervised(lambda: node_directory.run())))
                     tasks.append(asyncio.create_task(supervised(lambda: link_schedule_loop())))
                 await core_runtime.start_audio_and_links(loop, tasks)
+                if arc.transport_wanted():
+                    try:
+                        await arc.start_transport()
+                    except Exception as error:
+                        _link_logger.warning("arc transport failed to start: %s", error)
                 core_runtime.notify_ready()
             core_runtime.start_io()
             async with agent_box[0].running():
                 yield
             if start_background_tick:
                 core_runtime.announce_stopping()
+            await arc.stop_transport()
             for task in tasks:
                 task.cancel()
             await core_runtime.stop_devices()

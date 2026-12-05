@@ -61,9 +61,10 @@ class AnnouncementFields(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     message: str = Field(default="", max_length=MAX_ANNOUNCEMENT_LENGTH)
     asset_id: Optional[str] = None
-    kind: Literal["interval", "weekly"] = "interval"
+    kind: Literal["interval", "weekly", "hourly"] = "interval"
     every_minutes: int = Field(default=60, ge=1, le=7 * 24 * 60)
     times: list[str] = []
+    hourly_at: list[int] = [0]
     days: list[int] = [0, 1, 2, 3, 4, 5, 6]
     enabled: bool = True
     on_linked_radio: bool = False
@@ -72,6 +73,14 @@ class AnnouncementFields(BaseModel):
     @classmethod
     def _valid_times(cls, times: list[str]) -> list[str]:
         return sorted({hh_mm(value) for value in times})
+
+    @field_validator("hourly_at")
+    @classmethod
+    def _valid_hourly_at(cls, marks: list[int]) -> list[int]:
+        cleaned = sorted({int(m) for m in marks})
+        if any(m < 0 or m > 59 for m in cleaned):
+            raise ValueError("hourly_at minutes must be between 0 and 59")
+        return cleaned
 
     @field_validator("days")
     @classmethod
@@ -84,6 +93,8 @@ class AnnouncementFields(BaseModel):
             raise ValueError("an announcement needs a message or an audio clip")
         if self.kind == "weekly" and not self.times:
             raise ValueError("a weekly announcement needs at least one time")
+        if self.kind == "hourly" and not self.hourly_at:
+            raise ValueError("an hourly announcement needs at least one minute past the hour")
         return self
 
 

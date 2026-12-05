@@ -35,12 +35,12 @@ from controller.config.types import CourtesyStyle, CourtesyVariant
 FACET_FIELD_NAMES: dict[str, tuple[str, ...]] = {
     'identity_timing': ('courtesy_tone_duration', 'hang_time', 'tot_duration', 'id_interval', 'idle_id', 'id_on_linked_radio', 'node_mode', 'simplex_courtesy_tone', 'id_skip_short_seconds', 'long_id_mode', 'long_id_interval', 'long_id_text', 'long_id_asset_id', 'id_audio_duration', 'require_ctcss_hz', 'access_mode', 'tone_burst_ms', 'kerchunk_delay', 'lockout_timeouts', 'lockout_window', 'lockout_clear_after', 'transmitter_enabled', 'callsign', 'id_mode', 'cw_wpm', 'cw_tone_hz', 'cw_id_suffix', 'courtesy_tone_asset_id', 'id_asset_id', 'timeout_tone_asset_id', 'courtesy_tone_style', 'courtesy_tone_link_style', 'courtesy_tone_link_asset_id', 'courtesy_tone_patch_style', 'courtesy_tone_patch_asset_id', 'courtesy_tone_custom', 'voice_id_text', 'id_phonetic', 'tts_voice', 'tts_speed', 'timezone'),
     'radio_audio': ('rx_deemphasis', 'tx_preemphasis', 'audio_enabled', 'board_preset', 'setup_wizard_done', 'audio_input_device', 'audio_output_device', 'radio_model', 'radio_frequency', 'radio_notes', 'audio_input_levels', 'audio_output_levels', 'cos_source', 'cos_polarity', 'cos_gpio_pin', 'cos_serial_device', 'cos_serial_line', 'ptt_output', 'ptt_gpio_pin', 'ptt_serial_device', 'ptt_serial_line', 'ptt_polarity', 'vox_threshold_db', 'squelch_tail_ms', 'tx_delay_ms', 'dtmf_mute', 'vox_hold', 'vox_dtmf_hold', 'tx_gain_db', 'tx_ctcss_hz', 'tx_ctcss_level_db', 'record_transmissions', 'recording_retention_days'),
-    'link_radio': ('link_radio_enabled', 'link_radio_name', 'link_radio_model', 'link_radio_frequency', 'link_radio_notes', 'link_radio_input_device', 'link_radio_output_device', 'link_radio_input_levels', 'link_radio_output_levels', 'link_radio_cos', 'link_radio_cos_polarity', 'link_radio_cos_gpio_pin', 'link_radio_cos_serial_device', 'link_radio_cos_serial_line', 'link_radio_vox_threshold_db', 'link_radio_ptt', 'link_radio_ptt_gpio_pin', 'link_radio_ptt_serial_device', 'link_radio_ptt_serial_line', 'link_radio_ptt_polarity', 'link_radio_tx_gain_db', 'link_radio_tx_ctcss_hz', 'link_radio_timeout', 'link_radio_squelch_tail_ms', 'link_radio_tx_delay_ms', 'link_radio_courtesy_tone', 'link_radio_mode'),
+    'link_radio': ('link_radio_enabled', 'link_radio_name', 'link_radio_model', 'link_radio_frequency', 'link_radio_notes', 'link_radio_input_device', 'link_radio_output_device', 'link_radio_input_levels', 'link_radio_output_levels', 'link_radio_cos', 'link_radio_cos_polarity', 'link_radio_cos_gpio_pin', 'link_radio_cos_serial_device', 'link_radio_cos_serial_line', 'link_radio_vox_threshold_db', 'link_radio_ptt', 'link_radio_ptt_gpio_pin', 'link_radio_ptt_serial_device', 'link_radio_ptt_serial_line', 'link_radio_ptt_polarity', 'link_radio_tx_gain_db', 'link_radio_tx_ctcss_hz', 'link_radio_tx_ctcss_level_db', 'link_radio_timeout', 'link_radio_squelch_tail_ms', 'link_radio_tx_delay_ms', 'link_radio_courtesy_tone', 'link_radio_mode'),
     'remote_base': ('remote_base_rigctld', 'remote_base_rig_mode', 'remote_base_mhz', 'remote_base_shift', 'remote_base_offset_mhz', 'remote_base_tone_hz', 'remote_base_ranges', 'remote_base_idle_minutes'),
     'aprs': ('aprs_enabled', 'aprs_server', 'aprs_port', 'aprs_callsign', 'aprs_lat', 'aprs_lon', 'aprs_comment', 'aprs_beacon_interval', 'aprs_symbol', 'aprs_frequency_mhz', 'aprs_offset_mhz', 'aprs_tone_hz', 'aprs_map_enabled', 'aprs_map_radius_km', 'aprs_map_hours', 'aprs_map_tiles', 'distance_units'),
     'weather': (
         'wx_alerts_enabled', 'wx_lat', 'wx_lon', 'wx_min_severity', 'wx_poll_interval', 'wx_repeat_minutes',
-        'metar_airports', 'wx_schedule_enabled', 'wx_schedule_minutes', 'wx_schedule_content',
+        'metar_airports', 'wx_schedule_enabled', 'wx_schedule_mode', 'wx_schedule_minutes', 'wx_schedule_content',
         'wx_schedule_on_linked_radio',
     ),
     'monitor': ('monitor_enabled', 'monitor_name', 'monitor_input_device', 'monitor_squelch', 'monitor_vox_threshold_db', 'monitor_gpio_pin', 'monitor_gpio_polarity', 'monitor_gain_db', 'monitor_record'),
@@ -164,6 +164,7 @@ class RepeaterConfig:
     link_radio_ptt_polarity: Literal['high', 'low'] = 'high'
     link_radio_tx_gain_db: float = 0.0
     link_radio_tx_ctcss_hz: Optional[float] = None
+    link_radio_tx_ctcss_level_db: float = -20.0
     link_radio_timeout: float = 180.0
     link_radio_squelch_tail_ms: float = 0.0
     link_radio_tx_delay_ms: float = 0.0
@@ -205,6 +206,7 @@ class RepeaterConfig:
     wx_repeat_minutes: float = 0.0
     metar_airports: list = field(default_factory=list)
     wx_schedule_enabled: bool = False
+    wx_schedule_mode: Literal['interval', 'top', 'bottom', 'both'] = 'interval'
     wx_schedule_minutes: float = 60.0
     wx_schedule_content: Literal['metar', 'alerts', 'both'] = 'metar'
     wx_schedule_on_linked_radio: bool = False
@@ -311,7 +313,7 @@ class RepeaterConfig:
 
     @property
     def link_radio(self) -> LinkRadioConfig:
-        return LinkRadioConfig(link_radio_enabled=self.link_radio_enabled, link_radio_name=self.link_radio_name, link_radio_model=self.link_radio_model, link_radio_frequency=self.link_radio_frequency, link_radio_notes=self.link_radio_notes, link_radio_input_device=self.link_radio_input_device, link_radio_output_device=self.link_radio_output_device, link_radio_input_levels=self.link_radio_input_levels, link_radio_output_levels=self.link_radio_output_levels, link_radio_cos=self.link_radio_cos, link_radio_cos_polarity=self.link_radio_cos_polarity, link_radio_cos_gpio_pin=self.link_radio_cos_gpio_pin, link_radio_cos_serial_device=self.link_radio_cos_serial_device, link_radio_cos_serial_line=self.link_radio_cos_serial_line, link_radio_vox_threshold_db=self.link_radio_vox_threshold_db, link_radio_ptt=self.link_radio_ptt, link_radio_ptt_gpio_pin=self.link_radio_ptt_gpio_pin, link_radio_ptt_serial_device=self.link_radio_ptt_serial_device, link_radio_ptt_serial_line=self.link_radio_ptt_serial_line, link_radio_ptt_polarity=self.link_radio_ptt_polarity, link_radio_tx_gain_db=self.link_radio_tx_gain_db, link_radio_tx_ctcss_hz=self.link_radio_tx_ctcss_hz, link_radio_timeout=self.link_radio_timeout, link_radio_squelch_tail_ms=self.link_radio_squelch_tail_ms, link_radio_tx_delay_ms=self.link_radio_tx_delay_ms, link_radio_courtesy_tone=self.link_radio_courtesy_tone, link_radio_mode=self.link_radio_mode)
+        return LinkRadioConfig(link_radio_enabled=self.link_radio_enabled, link_radio_name=self.link_radio_name, link_radio_model=self.link_radio_model, link_radio_frequency=self.link_radio_frequency, link_radio_notes=self.link_radio_notes, link_radio_input_device=self.link_radio_input_device, link_radio_output_device=self.link_radio_output_device, link_radio_input_levels=self.link_radio_input_levels, link_radio_output_levels=self.link_radio_output_levels, link_radio_cos=self.link_radio_cos, link_radio_cos_polarity=self.link_radio_cos_polarity, link_radio_cos_gpio_pin=self.link_radio_cos_gpio_pin, link_radio_cos_serial_device=self.link_radio_cos_serial_device, link_radio_cos_serial_line=self.link_radio_cos_serial_line, link_radio_vox_threshold_db=self.link_radio_vox_threshold_db, link_radio_ptt=self.link_radio_ptt, link_radio_ptt_gpio_pin=self.link_radio_ptt_gpio_pin, link_radio_ptt_serial_device=self.link_radio_ptt_serial_device, link_radio_ptt_serial_line=self.link_radio_ptt_serial_line, link_radio_ptt_polarity=self.link_radio_ptt_polarity, link_radio_tx_gain_db=self.link_radio_tx_gain_db, link_radio_tx_ctcss_hz=self.link_radio_tx_ctcss_hz, link_radio_tx_ctcss_level_db=self.link_radio_tx_ctcss_level_db, link_radio_timeout=self.link_radio_timeout, link_radio_squelch_tail_ms=self.link_radio_squelch_tail_ms, link_radio_tx_delay_ms=self.link_radio_tx_delay_ms, link_radio_courtesy_tone=self.link_radio_courtesy_tone, link_radio_mode=self.link_radio_mode)
 
     @property
     def remote_base(self) -> RemoteBaseConfig:
@@ -332,6 +334,7 @@ class RepeaterConfig:
             wx_repeat_minutes=self.wx_repeat_minutes,
             metar_airports=self.metar_airports,
             wx_schedule_enabled=self.wx_schedule_enabled,
+            wx_schedule_mode=self.wx_schedule_mode,
             wx_schedule_minutes=self.wx_schedule_minutes,
             wx_schedule_content=self.wx_schedule_content,
             wx_schedule_on_linked_radio=self.wx_schedule_on_linked_radio,

@@ -42,6 +42,23 @@ def test_enabling_schedule_arms_the_next_run():
     assert service.next_weather_schedule_run() == START + timedelta(minutes=60)
 
 
+def test_top_of_hour_schedule_aligns_to_the_clock():
+    # START is 12:00 exactly — next top is 13:00.
+    service, clock = make_service(wx_schedule_enabled=True, wx_schedule_mode="top")
+    assert service.next_weather_schedule_run() == datetime(2026, 11, 7, 13, 0)
+
+    clock["wall"] = datetime(2026, 11, 7, 12, 45)
+    service.update_config(wx_schedule_mode="bottom")
+    assert service.next_weather_schedule_run() == datetime(2026, 11, 7, 13, 30)
+
+    clock["wall"] = datetime(2026, 11, 7, 13, 30)
+    assert service.weather_schedule_due()
+    assert service.next_weather_schedule_run() == datetime(2026, 11, 7, 14, 30)
+    clock["wall"] = datetime(2026, 11, 7, 13, 10)
+    service.update_config(wx_schedule_mode="both")
+    assert service.next_weather_schedule_run() == datetime(2026, 11, 7, 13, 30)
+
+
 def test_changing_interval_resets_the_timer():
     service, clock = make_service(wx_schedule_enabled=True, wx_schedule_minutes=60)
     first = service.next_weather_schedule_run()
@@ -148,16 +165,19 @@ def test_schedule_settings_round_trip_through_config():
         "/api/config",
         json={
             "wx_schedule_enabled": True,
+            "wx_schedule_mode": "top",
             "wx_schedule_minutes": 45,
             "wx_schedule_content": "both",
             "wx_schedule_on_linked_radio": True,
         },
     ).json()
     assert body["wx_schedule_enabled"] is True
+    assert body["wx_schedule_mode"] == "top"
     assert body["wx_schedule_minutes"] == 45
     assert body["wx_schedule_content"] == "both"
     assert body["wx_schedule_on_linked_radio"] is True
     assert client.put("/api/config", json={"wx_schedule_minutes": 2}).status_code == 422
+    assert client.put("/api/config", json={"wx_schedule_mode": "noon"}).status_code == 422
 
 
 def test_deferred_schedule_clip_carries_linked_radio_flag():

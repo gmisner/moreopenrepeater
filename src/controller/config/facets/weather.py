@@ -18,6 +18,8 @@ class WeatherConfig:
     metar_airports: list = field(default_factory=list)
     # Routine weather on a timer (METAR / alert summary), separate from NWS alert pushes.
     wx_schedule_enabled: bool = False
+    # interval: every wx_schedule_minutes from last run. top/bottom/both: wall clock :00 / :30.
+    wx_schedule_mode: Literal['interval', 'top', 'bottom', 'both'] = 'interval'
     wx_schedule_minutes: float = 60.0
     wx_schedule_content: Literal['metar', 'alerts', 'both'] = 'metar'
     # Same Linked Radio TX path as Announcement.on_linked_radio.

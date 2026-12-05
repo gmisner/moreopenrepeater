@@ -42,6 +42,10 @@ export function LinkRadioCard({
   linkTxCtcss,
   remoteOffset,
   remoteTone,
+  onTestId,
+  testIdBusy,
+  onTestPtt,
+  testPttBusy,
 }: {
   link: ConfigSlice<LinkValues>;
   devices: AudioDevice[];
@@ -56,6 +60,10 @@ export function LinkRadioCard({
   linkTxCtcss: string | null;
   remoteOffset: number | "";
   remoteTone: string | null;
+  onTestId?: () => void;
+  testIdBusy?: boolean;
+  onTestPtt?: () => void;
+  testPttBusy?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const modeLabel = linkRemoteBase ? "Remote base" : "Far link";
@@ -75,6 +83,13 @@ export function LinkRadioCard({
         dirty={link.dirty}
         blurb="Second radio for a cross-band or far link. Uses its own USB sound interface."
         onEdit={() => setEditing(true)}
+        secondaryAction={
+          onTestId ? (
+            <Button variant="light" loading={testIdBusy} onClick={onTestId}>
+              Test ID
+            </Button>
+          ) : undefined
+        }
         rows={[
           { label: "Name", value: displayName },
           { label: "Mode", value: modeLabel },
@@ -335,6 +350,25 @@ export function LinkRadioCard({
               <Accordion.Item value="ptt">
                 <Accordion.Control>PTT</Accordion.Control>
                 <Accordion.Panel>
+                  <Stack gap="md">
+                  {onTestPtt ? (
+                    <Group>
+                      <Button
+                        variant="light"
+                        loading={testPttBusy}
+                        onClick={onTestPtt}
+                        disabled={
+                          !link.values.link_radio_enabled || link.values.link_radio_ptt === "none"
+                        }
+                      >
+                        Key TX (2 s)
+                      </Button>
+                      <Text size="sm" c="dimmed">
+                        Asserts this linked radio&apos;s PTT with the saved wiring so you can watch the TX
+                        light.
+                      </Text>
+                    </Group>
+                  ) : null}
                   <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
                     <Select
                       label={labeled(
@@ -414,6 +448,7 @@ export function LinkRadioCard({
                       />
                     ) : null}
                   </SimpleGrid>
+                  </Stack>
                 </Accordion.Panel>
               </Accordion.Item>
 
@@ -433,14 +468,26 @@ export function LinkRadioCard({
                       required
                     />
                     <CtcssToneSelect
-                      label={labeled("Transmit CTCSS tone", "For a far repeater that needs a tone to open.")}
+                      label={labeled(
+                        "Transmit CTCSS tone",
+                        "Audio tone mixed under link TX. Digirig into a mic jack often can't pass it — set encode/TSQL on the radio instead.",
+                      )}
                       value={linkTxCtcss}
                       onChange={(value) =>
                         link.setField("link_radio_tx_ctcss_hz", value == null || value === "" ? "" : Number(value))
                       }
                     />
                     <NumberInput
-                      label={labeled("Link timeout", "Longest one transmission out the linked radio.")}
+                      label={labeled("CTCSS level", "Adjust for about 500–750 Hz of deviation on the transmitter.")}
+                      suffix=" dBFS"
+                      min={-40}
+                      max={-6}
+                      value={link.values.link_radio_tx_ctcss_level_db}
+                      onChange={(value) => link.setField("link_radio_tx_ctcss_level_db", Number(value) || 0)}
+                      required
+                    />
+                    <NumberInput
+                      label={labeled("Link timeout", "Longest one transmission out the linked radio. Local TOT is under Timing.")}
                       suffix=" s"
                       min={30}
                       max={1800}

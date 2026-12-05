@@ -273,6 +273,7 @@ class ConfigUpdateRequest(BaseModel):
     wx_repeat_minutes: Optional[float] = Field(default=None, ge=0)
     metar_airports: Optional[list[MetarAirport]] = Field(default=None, max_length=20)
     wx_schedule_enabled: Optional[bool] = None
+    wx_schedule_mode: Optional[Literal["interval", "top", "bottom", "both"]] = None
     wx_schedule_minutes: Optional[float] = Field(default=None, ge=5, le=24 * 60)
     wx_schedule_content: Optional[WeatherScheduleContent] = None
     wx_schedule_on_linked_radio: Optional[bool] = None
@@ -329,6 +330,7 @@ class ConfigUpdateRequest(BaseModel):
     link_radio_tx_gain_db: Optional[float] = Field(default=None, ge=-40, le=20)
     link_radio_tx_ctcss_hz: Optional[float] = Field(default=None, ge=60, le=260)
     clear_link_radio_tx_ctcss_hz: bool = False
+    link_radio_tx_ctcss_level_db: Optional[float] = Field(default=None, ge=-40, le=-6)
     link_radio_timeout: Optional[float] = Field(default=None, ge=30, le=1800)
     link_radio_courtesy_tone: Optional[bool] = None
     link_radio_mode: Optional[Literal["link", "remote_base"]] = None

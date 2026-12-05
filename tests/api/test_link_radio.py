@@ -162,6 +162,18 @@ def test_announcement_marked_for_linked_radio_plays_on_the_link_tx():
     assert np.abs(out).max() > 0.05
 
 
+def test_id_on_linked_radio_disables_link_auto_id():
+    """Main station ID already covers the Digirig TX; a second schedule doubles the rate."""
+    rig = Rig()
+    assert rig.link.controller.settings.auto_id
+
+    rig.service.update_config(id_on_linked_radio=True)
+
+    assert not rig.link.controller.settings.auto_id
+    rig.link.play_clip("id")
+    assert not rig.link.controller.id_owed
+
+
 def test_announcement_on_linked_radio_skips_while_far_end_is_keyed():
     rig = Rig()
     rig.service.link_radio_play = rig.link.play_clip
@@ -248,11 +260,17 @@ def test_level_settings_apply_without_a_restart():
     rig = Rig()
     engine = rig.link.engine
 
-    rig.service.update_config(link_radio_vox_threshold_db=-45.0, link_radio_tx_gain_db=-3.0, link_radio_tx_ctcss_hz=100.0)
+    rig.service.update_config(
+        link_radio_vox_threshold_db=-45.0,
+        link_radio_tx_gain_db=-3.0,
+        link_radio_tx_ctcss_hz=100.0,
+        link_radio_tx_ctcss_level_db=-12.0,
+    )
 
     assert rig.link.engine is engine
     assert engine.processor.settings.vox_threshold_db == -45.0
     assert engine.processor.settings.tx_ctcss_hz == 100.0
+    assert engine.processor.settings.tx_ctcss_level_db == -12.0
 
 
 def test_repeater_restart_keeps_the_link_attached():

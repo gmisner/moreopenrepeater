@@ -71,7 +71,8 @@ export function Audio() {
   const [levelNotes, setLevelNotes] = useState<string[]>([]);
   const [previewBusy, setPreviewBusy] = useState<string | null>(null);
   const [levelsSaving, setLevelsSaving] = useState(false);
-  const [testIdBusy, setTestIdBusy] = useState(false);
+  const [testIdBusy, setTestIdBusy] = useState<"local" | "link" | null>(null);
+  const [testPttBusy, setTestPttBusy] = useState<"local" | "link" | null>(null);
   const [scoreBusy, setScoreBusy] = useState(false);
   const [score, setScore] = useState<AudioScore | null>(null);
   const [openings, setOpenings] = useState<
@@ -299,15 +300,30 @@ export function Audio() {
     : "";
   const unsavedLevels = levels.some((level) => !level.saved);
 
-  const sendTestId = async () => {
-    setTestIdBusy(true);
+  const sendTestId = async (side: "local" | "link" = "local") => {
+    setTestIdBusy(side);
     try {
-      await api("/api/audio/test-id", { method: "POST" });
-      notifySuccess("Playing the station ID");
+      await api(`/api/audio/test-id?side=${side}`, { method: "POST" });
+      notifySuccess(side === "local" ? "Playing the station ID" : "Playing the station ID on the linked radio");
     } catch (error) {
       notifyError(error);
     } finally {
-      setTestIdBusy(false);
+      setTestIdBusy(null);
+    }
+  };
+
+  const sendTestPtt = async (side: "local" | "link") => {
+    setTestPttBusy(side);
+    try {
+      await api("/api/audio/test-ptt", {
+        method: "POST",
+        json: { side, seconds: 2 },
+      });
+      notifySuccess(side === "local" ? "Keyed local TX for 2 s" : "Keyed linked radio TX for 2 s");
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      setTestPttBusy(null);
     }
   };
 
@@ -400,8 +416,10 @@ export function Audio() {
                 showSilenceHint={showSilenceHint}
                 isViewer={isViewer}
                 openWizard={openWizard}
-                onTestId={isViewer ? undefined : () => void sendTestId()}
-                testIdBusy={testIdBusy}
+                onTestId={isViewer ? undefined : () => void sendTestId("local")}
+                testIdBusy={testIdBusy === "local"}
+                onTestPtt={isViewer ? undefined : () => void sendTestPtt("local")}
+                testPttBusy={testPttBusy === "local"}
                 score={score}
                 scoreBusy={scoreBusy}
                 onRecordScore={isViewer ? undefined : () => void recordAndScore()}
@@ -477,6 +495,10 @@ export function Audio() {
                 linkTxCtcss={linkTxCtcss}
                 remoteOffset={remoteOffset}
                 remoteTone={remoteTone}
+                onTestId={isViewer ? undefined : () => void sendTestId("link")}
+                testIdBusy={testIdBusy === "link"}
+                onTestPtt={isViewer ? undefined : () => void sendTestPtt("link")}
+                testPttBusy={testPttBusy === "link"}
               />
               <MonitorReceiverCard devices={devices} />
                 </Stack>

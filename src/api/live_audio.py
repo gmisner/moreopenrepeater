@@ -284,6 +284,15 @@ class LiveAudio:
         if engine is not None:
             engine.release_ptt()
 
+    def test_ptt(self, seconds: float = 2.0) -> None:
+        """Key the local radio's hardware PTT for a short wiring check."""
+        if not self._service.config.audio_enabled:
+            raise RuntimeError("Turn on live audio first")
+        engine = self.engine
+        if engine is None or not engine.running:
+            raise RuntimeError(self.error or "Live audio isn't running")
+        engine.pulse_ptt(seconds)
+
     def apply_config(self, config: RepeaterConfig) -> None:
         if self._closed:
             return

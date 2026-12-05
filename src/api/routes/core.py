@@ -34,6 +34,7 @@ from ..models import (
 )
 from ..service.core_handle import ApiCoreHandle
 from ..updates import installed_version
+from playout.renderer import ClipRenderer
 from playout.tts import TTSError
 
 
@@ -41,6 +42,7 @@ def register(
     app: FastAPI,
     *,
     service: ApiCoreHandle,
+    renderer: ClipRenderer,
     run_mixer: Callable,
     render_and_queue: Callable[..., Awaitable[None]],
     status_response: Callable[..., StatusResponse],
@@ -222,10 +224,8 @@ def register(
                 if link is None or link.engine is None or not link.engine.running:
                     detail = (link.error if link and link.error else None) or "Linked radio audio isn't running"
                     raise HTTPException(status_code=409, detail=detail)
-                if service.renderer is None:
-                    raise HTTPException(status_code=503, detail="No clip renderer")
                 await asyncio.get_running_loop().run_in_executor(
-                    None, service.renderer.render, "id", service.config
+                    None, renderer.render, "id", service.config
                 )
                 link.play_clip("id")
             else:

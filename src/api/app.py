@@ -304,6 +304,7 @@ def create_app(
     core_routes.register(
         app,
         service=runtime.service,
+        renderer=runtime.renderer,
         run_mixer=runtime.run_mixer,
         render_and_queue=runtime.render_and_queue,
         status_response=status_response,

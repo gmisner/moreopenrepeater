@@ -30,3 +30,5 @@ class ArcConfig:
     arc_outbound_relay_port: int = 0
     # Remote site id for ARCR to_site_id when dialing via relay.
     arc_peer_site_id: int = 0
+    # TX media codec preference: opus_nb (default), opus_wb, or lpcm16_8k.
+    arc_tx_codec: str = "opus_nb"

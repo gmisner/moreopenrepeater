@@ -1,10 +1,9 @@
 """Arc pinned-peer session → link_event + LinkAudio mix (ADR 0011 / #393).
 
 Never owns GPIO/PTT. On media KEYUP/END emits `RemoteKeyed` for
-`LINK_ARC_NODE`. Decrypted LPCM or Opus NB (8 kHz) is resampled,
-soft-limited, and pushed into `LinkAudio` for the core mixer via `set_arc`.
-Outbound: radio blocks from `LinkAudio.take_radio` are encoded (Opus NB
-when available, else LPCM) and packed as ARC1 for the transport to send.
+`LINK_ARC_NODE`. Decrypted LPCM, Opus NB (8 kHz), or Opus WB (16 kHz) is
+resampled, soft-limited, and pushed into `LinkAudio` via `set_arc`.
+Outbound prefers `tx_codec` (opus_nb default; opus_wb / lpcm optional).
 """
 from __future__ import annotations
 
@@ -19,16 +18,18 @@ from audio_io.resample import StreamResampler
 from controller.events import LinkStateChanged, RemoteKeyed
 from contracts.arc import ArcCodec, ArcMediaPacket, parse_media_packet
 
-from .arc_opus import FRAME_SAMPLES_8K_20MS, load_opus
+from .arc_opus import FRAME_SAMPLES_8K_20MS, FRAME_SAMPLES_16K_20MS, load_opus
 from .service import LINK_ARC_NODE
 
 _logger = logging.getLogger("moreopenrepeater.arc")
 
 UNKEY_TIMEOUT_SECONDS = 0.5
-ARC_WIRE_RATE = 8000
+ARC_WIRE_RATE_NB = 8000
+ARC_WIRE_RATE_WB = 16000
 FRAME_MS = 20
 MEDIA_AD = b"arc.media"
 _AUTO_OPUS = object()
+TX_CODECS = frozenset({"opus_nb", "opus_wb", "lpcm16_8k"})
 
 
 class _LinkEventSink(Protocol):
@@ -74,16 +75,22 @@ class ArcPeerSession:
         self.talkgroup_id = 0
         self._last_media_at = 0.0
         self._link: Optional[LinkAudio] = None
-        self._from_peer: Optional[StreamResampler] = None
+        self._from_peer_8k: Optional[StreamResampler] = None
+        self._from_peer_16k: Optional[StreamResampler] = None
         self._to_peer: Optional[StreamResampler] = None
         self._recv_cipher: Any = None
         self._send_cipher: Any = None
-        self._opus: Optional[_OpusCodec] = None
-        self._owns_opus = False
+        self._opus_nb: Optional[_OpusCodec] = None
+        self._opus_wb: Optional[_OpusCodec] = None
+        self._owns_opus_nb = False
+        self._owns_opus_wb = False
         self._tx_pending = np.zeros(0, dtype=np.float32)
         self._tx_keyed = False
         self._tx_seq = 0
         self._tx_timestamp = 0
+        self._tx_frame_samples = FRAME_SAMPLES_8K_20MS
+        self._mixer_rate = 16000
+        self.tx_codec = "opus_nb"
         self.rx_gain_db = 0.0
         self.rx_ceiling = 0.95
 
@@ -99,33 +106,62 @@ class ArcPeerSession:
     def peer_configured(self) -> bool:
         return bool(self.peer_host) and self.peer_port > 0
 
+    def set_tx_codec(self, codec: str) -> None:
+        name = (codec or "opus_nb").strip().lower()
+        self.tx_codec = name if name in TX_CODECS else "opus_nb"
+        self._rebind_tx_path()
+
     def attach_audio(
         self,
         link: Optional[LinkAudio],
         sample_rate: int,
         *,
         opus: Any = _AUTO_OPUS,
+        opus_wb: Any = _AUTO_OPUS,
     ) -> None:
         """Attach / detach the Arc audio bus (sample_rate is the mixer rate).
 
-        `opus` defaults to auto-loading libopus; pass an object with
-        `encode`/`decode`/`close` for tests, or None to force LPCM.
+        `opus` / `opus_wb` default to auto-loading libopus; pass codec objects
+        for tests, or None to disable that rate.
         """
         self._close_opus()
         self._link = link
-        self._from_peer = StreamResampler(ARC_WIRE_RATE, sample_rate) if link is not None else None
-        self._to_peer = StreamResampler(sample_rate, ARC_WIRE_RATE) if link is not None else None
+        self._mixer_rate = int(sample_rate)
+        self._from_peer_8k = StreamResampler(ARC_WIRE_RATE_NB, sample_rate) if link is not None else None
+        self._from_peer_16k = StreamResampler(ARC_WIRE_RATE_WB, sample_rate) if link is not None else None
         self._tx_pending = np.zeros(0, dtype=np.float32)
         self._tx_keyed = False
         if link is None:
+            self._to_peer = None
             return
         if opus is _AUTO_OPUS:
-            loaded = load_opus()
-            self._opus = loaded
-            self._owns_opus = loaded is not None
+            loaded = load_opus(ARC_WIRE_RATE_NB)
+            self._opus_nb = loaded
+            self._owns_opus_nb = loaded is not None
         else:
-            self._opus = opus
-            self._owns_opus = False
+            self._opus_nb = opus
+            self._owns_opus_nb = False
+        if opus_wb is _AUTO_OPUS:
+            loaded_wb = load_opus(ARC_WIRE_RATE_WB)
+            self._opus_wb = loaded_wb
+            self._owns_opus_wb = loaded_wb is not None
+        else:
+            self._opus_wb = opus_wb
+            self._owns_opus_wb = False
+        self._rebind_tx_path()
+
+    def _rebind_tx_path(self) -> None:
+        if self._link is None:
+            self._to_peer = None
+            return
+        rate = getattr(self, "_mixer_rate", 16000)
+        if self.tx_codec == "opus_wb" and self._opus_wb is not None:
+            self._to_peer = StreamResampler(rate, ARC_WIRE_RATE_WB)
+            self._tx_frame_samples = FRAME_SAMPLES_16K_20MS
+        else:
+            self._to_peer = StreamResampler(rate, ARC_WIRE_RATE_NB)
+            self._tx_frame_samples = FRAME_SAMPLES_8K_20MS
+        self._tx_pending = np.zeros(0, dtype=np.float32)
 
     def set_recv_cipher(self, cipher: Any) -> None:
         """Noise transport decryptor for ENCRYPTED media (spike-grade)."""
@@ -190,21 +226,30 @@ class ArcPeerSession:
         self._push_audio(packet)
         return packet
 
-    def _payload_pcm(self, packet: ArcMediaPacket, payload: bytes) -> Optional[bytes]:
+    def _payload_pcm(self, packet: ArcMediaPacket, payload: bytes) -> Optional[tuple[bytes, int]]:
+        """Return (pcm_le16, wire_rate) or None."""
         if packet.codec is ArcCodec.LPCM16_8K:
-            return payload
+            return payload, ARC_WIRE_RATE_NB
         if packet.codec is ArcCodec.OPUS_NB:
-            if self._opus is None:
+            if self._opus_nb is None:
                 return None
             try:
-                return self._opus.decode(payload)
+                return self._opus_nb.decode(payload), ARC_WIRE_RATE_NB
             except Exception:
-                _logger.debug("arc opus decode failed", exc_info=True)
+                _logger.debug("arc opus nb decode failed", exc_info=True)
+                return None
+        if packet.codec is ArcCodec.OPUS_WB:
+            if self._opus_wb is None:
+                return None
+            try:
+                return self._opus_wb.decode(payload), ARC_WIRE_RATE_WB
+            except Exception:
+                _logger.debug("arc opus wb decode failed", exc_info=True)
                 return None
         return None
 
     def _push_audio(self, packet: ArcMediaPacket) -> None:
-        if self._link is None or self._from_peer is None:
+        if self._link is None:
             return
         payload = packet.payload
         if packet.encrypted:
@@ -217,22 +262,27 @@ class ArcPeerSession:
                 return
         if not payload or packet.end:
             return
-        pcm = self._payload_pcm(packet, payload)
-        if pcm is None:
+        decoded = self._payload_pcm(packet, payload)
+        if decoded is None:
+            return
+        pcm, wire_rate = decoded
+        resampler = self._from_peer_16k if wire_rate == ARC_WIRE_RATE_WB else self._from_peer_8k
+        if resampler is None:
             return
         samples = soft_limit(_from_pcm(pcm), gain_db=self.rx_gain_db, ceiling=self.rx_ceiling)
-        self._link.add_phone(self._from_peer.process(samples))
+        self._link.add_phone(resampler.process(samples))
 
     def drain_outbound(self) -> list[bytes]:
         """Pack ARC1 media from radio→peer audio for the UDP sender loop."""
         if not self.session_ready or self._link is None or self._to_peer is None:
             return []
+        frame_n = self._tx_frame_samples
         while (block := self._link.take_radio()) is not None:
             self._tx_pending = np.concatenate([self._tx_pending, self._to_peer.process(block)])
         out: list[bytes] = []
-        while len(self._tx_pending) >= FRAME_SAMPLES_8K_20MS:
-            frame = self._tx_pending[:FRAME_SAMPLES_8K_20MS]
-            self._tx_pending = self._tx_pending[FRAME_SAMPLES_8K_20MS:]
+        while len(self._tx_pending) >= frame_n:
+            frame = self._tx_pending[:frame_n]
+            self._tx_pending = self._tx_pending[frame_n:]
             out.append(self._pack_outbound(frame, keyup=True, end=False))
             self._tx_keyed = True
         if not out and self._tx_keyed:
@@ -242,14 +292,25 @@ class ArcPeerSession:
 
     def _encode_payload(self, samples: np.ndarray) -> tuple[bytes, ArcCodec]:
         pcm = _to_pcm(samples)
-        encode = getattr(self._opus, "encode", None) if self._opus is not None else None
-        if encode is None:
+        if self.tx_codec == "lpcm16_8k":
             return pcm, ArcCodec.LPCM16_8K
-        try:
-            return encode(pcm), ArcCodec.OPUS_NB
-        except Exception:
-            _logger.debug("arc opus encode failed; falling back to LPCM", exc_info=True)
-            return pcm, ArcCodec.LPCM16_8K
+        if self.tx_codec == "opus_wb" and self._opus_wb is not None:
+            encode = getattr(self._opus_wb, "encode", None)
+            if encode is not None:
+                try:
+                    return encode(pcm), ArcCodec.OPUS_WB
+                except Exception:
+                    _logger.debug("arc opus wb encode failed; falling back to 8 kHz LPCM", exc_info=True)
+            # 16 kHz frame → every-other sample for LPCM16_8K LAN stand-in.
+            return _to_pcm(samples[::2]), ArcCodec.LPCM16_8K
+        if self._opus_nb is not None:
+            encode = getattr(self._opus_nb, "encode", None)
+            if encode is not None:
+                try:
+                    return encode(pcm), ArcCodec.OPUS_NB
+                except Exception:
+                    _logger.debug("arc opus nb encode failed; falling back to LPCM", exc_info=True)
+        return pcm, ArcCodec.LPCM16_8K
 
     def _pack_outbound(
         self,
@@ -274,7 +335,7 @@ class ArcPeerSession:
                 encrypted = False
         self._tx_seq = (self._tx_seq + 1) & 0xFFFFFFFF
         if samples is not None:
-            self._tx_timestamp = (self._tx_timestamp + FRAME_SAMPLES_8K_20MS) & 0xFFFFFFFF
+            self._tx_timestamp = (self._tx_timestamp + self._tx_frame_samples) & 0xFFFFFFFF
         return ArcMediaPacket(
             seq=self._tx_seq,
             session_id=self.session_id,
@@ -306,18 +367,27 @@ class ArcPeerSession:
             "peer_port": self.peer_port,
             "from_site_id": self.from_site_id,
             "audio_attached": self._link is not None,
-            "opus_nb": self._opus is not None,
+            "opus_nb": self._opus_nb is not None,
+            "opus_wb": self._opus_wb is not None,
+            "tx_codec": self.tx_codec,
             "tx_keyed": self._tx_keyed,
         }
 
     def _close_opus(self) -> None:
-        if self._owns_opus and self._opus is not None:
+        if self._owns_opus_nb and self._opus_nb is not None:
             try:
-                self._opus.close()
+                self._opus_nb.close()
             except Exception:
-                _logger.debug("arc opus close failed", exc_info=True)
-        self._opus = None
-        self._owns_opus = False
+                _logger.debug("arc opus nb close failed", exc_info=True)
+        if self._owns_opus_wb and self._opus_wb is not None:
+            try:
+                self._opus_wb.close()
+            except Exception:
+                _logger.debug("arc opus wb close failed", exc_info=True)
+        self._opus_nb = None
+        self._opus_wb = None
+        self._owns_opus_nb = False
+        self._owns_opus_wb = False
 
     def reset(self) -> None:
         was_ready = self.session_ready or self.linked or self.keyed

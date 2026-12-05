@@ -148,6 +148,13 @@ class ArcModule:
             return 0
 
     @property
+    def tx_codec(self) -> str:
+        value = str(self._field("arc_tx_codec", "opus_nb") or "opus_nb").strip().lower()
+        if value in ("opus_nb", "opus_wb", "lpcm16_8k"):
+            return value
+        return "opus_nb"
+
+    @property
     def gmrs_mode(self) -> bool:
         return bool(self._field("gmrs_mode", False))
 
@@ -210,6 +217,7 @@ class ArcModule:
             "outbound_relay_port": self.outbound_relay_port,
             "peer_site_id": self.peer_site_id,
             "via_outbound_relay": self.via_outbound_relay(),
+            "tx_codec": self.tx_codec,
             "link_state": link_state,
             "node_id": LINK_ARC_NODE,
             "started": self._started and reason is None,
@@ -251,6 +259,7 @@ class ArcModule:
         rate = self._sample_rate()
         self._link = LinkAudio(rate)
         self._peer.attach_audio(self._link, rate)
+        self._peer.set_tx_codec(self.tx_codec)
         output = getattr(self._service, "audio_output", None) if self._service is not None else None
         if output is not None and hasattr(output, "set_arc"):
             output.set_arc(self._link)

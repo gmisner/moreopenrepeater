@@ -5,6 +5,7 @@ from .facade import RepeaterService
 from .core_handle import ApiCoreHandle, CoreHandle
 from .protocols import AudioOutput, PatchCalls
 from .snapshot import (
+    LINK_ARC_NODE,
     LINK_AUDIO_NODE,
     LINK_DMR_NODE,
     LINK_RADIO_NODE,
@@ -21,6 +22,7 @@ __all__ = [
     "AudioOutput",
     "ApiCoreHandle",
     "CoreHandle",
+    "LINK_ARC_NODE",
     "LINK_AUDIO_NODE",
     "LINK_DMR_NODE",
     "LINK_RADIO_NODE",

@@ -343,6 +343,21 @@ def test_dmr_link_gets_repeated_voice_beside_allstar():
     assert dmr.take_radio() is not None
 
 
+def test_arc_link_gets_repeated_voice_beside_dmr():
+    from audio_io.patch import LinkAudio
+
+    p = repeating_processor(dtmf_mute=False)
+    dmr = LinkAudio(RATE)
+    arc = LinkAudio(RATE)
+    p.set_dmr(dmr)
+    p.set_arc(arc)
+
+    transmitted(p, tone(400, 0.1))
+
+    assert dmr.take_radio() is not None
+    assert arc.take_radio() is not None
+
+
 def test_repeat_audio_is_delayed_three_blocks_for_dtmf_muting():
     p = repeating_processor()
 

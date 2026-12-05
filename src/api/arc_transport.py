@@ -4,7 +4,8 @@ Binds `arc_listen_port`, dials the pinned peer, completes Noise_XX (spike
 helper under `spikes/arc_noise_xx.py` — not production crypto), then feeds
 ARC1 datagrams into `ArcPeerSession` so KEYUP reaches the core via link_event.
 
-Never owns GPIO/PTT. LinkAudio mix is a later slice.
+Never owns GPIO/PTT. After handshake, passes the recv cipher to the peer
+session so ENCRYPTED LPCM can mix into LinkAudio.
 """
 from __future__ import annotations
 
@@ -166,6 +167,7 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         assert self._hs is not None
         self._send_cipher, self._recv_cipher = self._hs.split()
         self._handshake_complete = True
+        self._peer.set_recv_cipher(self._recv_cipher)
         self._peer.mark_session_ready(True)
         self.error = None
         _logger.info("arc noise handshake complete with %s:%s", self.peer_host, self.peer_port)

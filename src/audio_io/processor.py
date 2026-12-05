@@ -152,6 +152,7 @@ class AudioProcessor:
         self._link: Optional[LinkAudio] = None
         self._port: Optional[LinkAudio] = None
         self._dmr: Optional[LinkAudio] = None
+        self._arc: Optional[LinkAudio] = None
         self._delay = _DelayLine()
         self._dtmf_hang = 0
         self._blocks_since_digit = math.inf
@@ -199,6 +200,10 @@ class AudioProcessor:
     def set_dmr(self, dmr: Optional[LinkAudio]) -> None:
         """Exchange audio with Analog_Bridge (api.dmr_audio) for DMR talkgroups."""
         self._dmr = dmr
+
+    def set_arc(self, arc: Optional[LinkAudio]) -> None:
+        """Exchange audio with an Arc peer (api.arc_peer) — one combined Arc RX bus."""
+        self._arc = arc
 
     def start_capture(self, max_seconds: float) -> None:
         """Keep a copy of received audio (for recording or parrot)."""
@@ -269,10 +274,11 @@ class AudioProcessor:
         link = self._link
         port = self._port
         dmr = self._dmr
+        arc = self._arc
         # Filtered continuously (not just while repeating) so the filter's
         # history is warm the moment repeating starts. The phone and the
         # node never get the user's CTCSS tone either.
-        voice = self._subaudible_filter.process(block) if encode_hz or patch or link or port or dmr else block
+        voice = self._subaudible_filter.process(block) if encode_hz or patch or link or port or dmr or arc else block
         repeat_audio = voice if encode_hz else block
         out = np.zeros_like(block)
         if self._ptt and self._repeating and self.settings.local_repeat:
@@ -295,6 +301,10 @@ class AudioProcessor:
             bridge = dmr.exchange(voice, self.repeating_voice)
             if self._ptt:
                 out += bridge
+        if arc is not None:
+            peer = arc.exchange(voice, self.repeating_voice)
+            if self._ptt:
+                out += peer
         # A clip keeps the transmitter keyed until it finishes, even if the
         # controller already dropped PTT (e.g. the timeout tone).
         transmitting = self._ptt or self.playing

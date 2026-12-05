@@ -50,15 +50,15 @@ not an OEM cert suite.
 | --- | --- |
 | Config facet `arc` | `arc_enabled` (default false), site id, spike flag, pinned `arc_peer_*`, `arc_listen_port` |
 | `api.arc_module.ArcModule` | Status + optional localhost spike |
-| `api.arc_peer.ArcPeerSession` | ARC1 KEYUP/END → `RemoteKeyed` / `LinkStateChanged` for `arc` only |
-| `api.arc_transport.ArcUdpTransport` | UDP bind + spike-grade Noise XX; then ARC1 ingest |
+| `api.arc_peer.ArcPeerSession` | KEYUP → `RemoteKeyed`; LPCM → soft-limit → `LinkAudio` / `set_arc` |
+| `api.arc_transport.ArcUdpTransport` | UDP bind + spike-grade Noise XX; recv cipher for ENCRYPTED media |
 | `GET /api/arc` | Auth status; peer + transport row when configured |
 
 Session becomes ready after Noise completes (or test hook). Source host/port
 must match the pinned peer. Crypto is still the spike helper — not OEM-grade.
-No LinkAudio mix yet.
+RX-only mix for LPCM 8 kHz; Opus and TX→peer encode are later.
 
 ## Not done yet
 
-LinkAudio mix, vetted Noise library (replace spike helper), hosted relay
-service, Meshtastic telemetry bridge, or Mantine Arc pages.
+Opus decode, TX audio to peer, vetted Noise library (replace spike helper),
+hosted relay service, Meshtastic telemetry bridge, or Mantine Arc pages.

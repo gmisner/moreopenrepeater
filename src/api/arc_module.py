@@ -2,7 +2,7 @@
 
 Disabled by default. Never owns GPIO/PTT. When enabled with a pinned peer and
 listen port, starts UDP + spike-grade Noise XX; after handshake, inbound ARC1
-KEYUP/END feed the core via `link_event`, and LPCM mixes through `set_arc`.
+KEYUP/END feed the core via `link_event`, and LPCM/Opus NB mixes through `set_arc`.
 
 Spike loopback remains an admin self-check behind `arc_spike_loopback`.
 """

@@ -39,7 +39,7 @@ FACET_FIELD_NAMES: dict[str, tuple[str, ...]] = {
     'aprs': ('aprs_enabled', 'aprs_server', 'aprs_port', 'aprs_callsign', 'aprs_lat', 'aprs_lon', 'aprs_comment', 'aprs_beacon_interval', 'aprs_symbol', 'aprs_frequency_mhz', 'aprs_offset_mhz', 'aprs_tone_hz', 'aprs_map_enabled', 'aprs_map_radius_km', 'aprs_map_hours', 'aprs_map_tiles', 'distance_units'),
     'weather': (
         'wx_alerts_enabled', 'wx_lat', 'wx_lon', 'wx_min_severity', 'wx_poll_interval', 'wx_repeat_minutes',
-        'metar_airports', 'wx_schedule_enabled', 'wx_schedule_minutes', 'wx_schedule_content',
+        'metar_airports', 'wx_schedule_enabled', 'wx_schedule_mode', 'wx_schedule_minutes', 'wx_schedule_content',
         'wx_schedule_on_linked_radio',
     ),
     'monitor': ('monitor_enabled', 'monitor_name', 'monitor_input_device', 'monitor_squelch', 'monitor_vox_threshold_db', 'monitor_gpio_pin', 'monitor_gpio_polarity', 'monitor_gain_db', 'monitor_record'),
@@ -203,6 +203,7 @@ class RepeaterConfig:
     wx_repeat_minutes: float = 0.0
     metar_airports: list = field(default_factory=list)
     wx_schedule_enabled: bool = False
+    wx_schedule_mode: Literal['interval', 'top', 'bottom', 'both'] = 'interval'
     wx_schedule_minutes: float = 60.0
     wx_schedule_content: Literal['metar', 'alerts', 'both'] = 'metar'
     wx_schedule_on_linked_radio: bool = False
@@ -323,6 +324,7 @@ class RepeaterConfig:
             wx_repeat_minutes=self.wx_repeat_minutes,
             metar_airports=self.metar_airports,
             wx_schedule_enabled=self.wx_schedule_enabled,
+            wx_schedule_mode=self.wx_schedule_mode,
             wx_schedule_minutes=self.wx_schedule_minutes,
             wx_schedule_content=self.wx_schedule_content,
             wx_schedule_on_linked_radio=self.wx_schedule_on_linked_radio,

@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from typing import Literal, Optional
 
+from controller.clock_marks import next_clock_mark
+
 ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]  # Monday = 0, matching datetime.weekday()
 
 
@@ -24,9 +26,11 @@ class Announcement:
     name: str
     message: str = ""
     asset_id: Optional[str] = None
-    kind: Literal["interval", "weekly"] = "interval"
+    kind: Literal["interval", "weekly", "hourly"] = "interval"
     every_minutes: int = 60
     times: list[str] = field(default_factory=list)  # "HH:MM", for kind="weekly"
+    # Minutes past each hour for kind="hourly" (0 = top, 30 = bottom).
+    hourly_at: list[int] = field(default_factory=lambda: [0])
     days: list[int] = field(default_factory=lambda: list(ALL_DAYS))
     enabled: bool = True
     # Also play on the Linked Radio TX when that port is running (and the far end isn't keyed).
@@ -44,6 +48,9 @@ def next_occurrence(announcement: Announcement, after: datetime) -> Optional[dat
         return None
     if announcement.kind == "interval":
         return after + timedelta(minutes=announcement.every_minutes)
+    if announcement.kind == "hourly":
+        marks = announcement.hourly_at or [0]
+        return next_clock_mark(after, marks)
     times = sorted(parse_time_of_day(t) for t in announcement.times)
     if not times or not announcement.days:
         return None

@@ -24,14 +24,18 @@ import { ActionsHeader } from "../components/ActionsHeader";
 
 type Asset = { id: string; kind: string; filename: string; uploaded_at: string };
 
+type AnnouncementKind = "interval" | "weekly" | "hourly";
+type FormRepeat = "interval" | "weekly" | "hourly_top" | "hourly_bottom" | "hourly_both";
+
 type Announcement = {
   id: string;
   name: string;
   message: string;
   asset_id: string | null;
-  kind: "interval" | "weekly";
+  kind: AnnouncementKind;
   every_minutes: number;
   times: string[];
+  hourly_at: number[];
   days: number[];
   enabled: boolean;
   on_linked_radio: boolean;
@@ -42,7 +46,7 @@ type FormState = {
   name: string;
   message: string;
   asset_id: string;
-  kind: "interval" | "weekly";
+  repeat: FormRepeat;
   every_minutes: number;
   times: string;
   days: number[];
@@ -57,13 +61,32 @@ const EMPTY_FORM: FormState = {
   name: "",
   message: "",
   asset_id: "",
-  kind: "interval",
+  repeat: "interval",
   every_minutes: 60,
   times: "",
   days: [0, 1, 2, 3, 4, 5, 6],
   enabled: true,
   on_linked_radio: false,
 };
+
+function repeatFromAnnouncement(a: Announcement): FormRepeat {
+  if (a.kind === "weekly") return "weekly";
+  if (a.kind === "hourly") {
+    const marks = new Set(a.hourly_at?.length ? a.hourly_at : [0]);
+    if (marks.has(0) && marks.has(30)) return "hourly_both";
+    if (marks.has(30)) return "hourly_bottom";
+    return "hourly_top";
+  }
+  return "interval";
+}
+
+function kindAndHourlyFromRepeat(repeat: FormRepeat): { kind: AnnouncementKind; hourly_at: number[] } {
+  if (repeat === "weekly") return { kind: "weekly", hourly_at: [0] };
+  if (repeat === "hourly_top") return { kind: "hourly", hourly_at: [0] };
+  if (repeat === "hourly_bottom") return { kind: "hourly", hourly_at: [30] };
+  if (repeat === "hourly_both") return { kind: "hourly", hourly_at: [0, 30] };
+  return { kind: "interval", hourly_at: [0] };
+}
 
 let previewAudio: HTMLAudioElement | null = null;
 
@@ -81,6 +104,12 @@ async function playPreview(clip: string) {
 function describeSchedule(a: Announcement) {
   if (a.kind === "interval") {
     return a.every_minutes % 60 === 0 ? `Every ${a.every_minutes / 60} h` : `Every ${a.every_minutes} min`;
+  }
+  if (a.kind === "hourly") {
+    const marks = a.hourly_at?.length ? a.hourly_at : [0];
+    if (marks.includes(0) && marks.includes(30)) return "Top and bottom of each hour";
+    if (marks.includes(30) && marks.length === 1) return "Bottom of each hour (:30)";
+    return "Top of each hour (:00)";
   }
   const days = a.days.length === 7 ? "Daily" : a.days.map((d) => DAY_NAMES[d]).join(", ");
   return `${days} at ${a.times.join(", ")}`;
@@ -105,12 +134,14 @@ function describeSays(a: Announcement, assets: Asset[]) {
 }
 
 function toBody(form: FormState) {
+  const { kind, hourly_at } = kindAndHourlyFromRepeat(form.repeat);
   return {
     name: form.name.trim(),
     message: form.message.trim(),
     asset_id: form.asset_id || null,
-    kind: form.kind,
+    kind,
     every_minutes: form.every_minutes || 60,
+    hourly_at,
     times: form.times
       .split(",")
       .map((t) => t.trim())
@@ -158,7 +189,7 @@ export function Announcements() {
       name: a.name,
       message: a.message,
       asset_id: a.asset_id ?? "",
-      kind: a.kind,
+      repeat: repeatFromAnnouncement(a),
       every_minutes: a.every_minutes,
       times: a.times.join(", "),
       days: [...a.days],
@@ -344,13 +375,16 @@ export function Announcements() {
               label="Repeat"
               data={[
                 { value: "interval", label: "Every few minutes" },
+                { value: "hourly_top", label: "Top of each hour (:00)" },
+                { value: "hourly_bottom", label: "Bottom of each hour (:30)" },
+                { value: "hourly_both", label: "Top and bottom of each hour" },
                 { value: "weekly", label: "At set times of day" },
               ]}
-              value={form.kind}
-              onChange={(value) => setField("kind", (value as FormState["kind"]) || "interval")}
+              value={form.repeat}
+              onChange={(value) => setField("repeat", (value as FormRepeat) || "interval")}
               allowDeselect={false}
             />
-            {form.kind === "interval" ? (
+            {form.repeat === "interval" ? (
               <NumberInput
                 label="Every"
                 suffix=" min"
@@ -359,7 +393,7 @@ export function Announcements() {
                 value={form.every_minutes}
                 onChange={(value) => setField("every_minutes", Number(value) || 60)}
               />
-            ) : (
+            ) : form.repeat === "weekly" ? (
               <TextInput
                 label={labeled("Times", "24-hour, station local time, comma-separated.")}
                 placeholder="e.g. 08:00, 19:30"
@@ -367,9 +401,13 @@ export function Announcements() {
                 onChange={(event) => setField("times", event.currentTarget.value)}
                 required
               />
+            ) : (
+              <Text size="sm" c="dimmed">
+                Station local time — fires when the clock hits those marks.
+              </Text>
             )}
           </SimpleGrid>
-          {form.kind === "weekly" ? (
+          {form.repeat === "weekly" ? (
             <Checkbox.Group
               label="Days"
               value={form.days.map(String)}

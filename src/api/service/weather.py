@@ -5,10 +5,17 @@ import logging
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Callable, Optional
 
+from controller.clock_marks import BOTTOM_OF_HOUR, TOP_AND_BOTTOM, TOP_OF_HOUR, next_clock_mark
 from playout.renderer import TTS_PREFIX
 from wx.nws import AlertTracker, WeatherAlert, meets_severity, parse_alerts, speech_text
 
 from .snapshot import WEATHER_SUMMARY_MAX
+
+_SCHEDULE_MARKS = {
+    "top": TOP_OF_HOUR,
+    "bottom": BOTTOM_OF_HOUR,
+    "both": TOP_AND_BOTTOM,
+}
 
 if TYPE_CHECKING:
     from .facade import RepeaterService
@@ -71,10 +78,22 @@ class WeatherSupport:
         wx = self._host.controller.config.weather
         return (
             wx.wx_schedule_enabled,
+            wx.wx_schedule_mode,
             wx.wx_schedule_minutes,
             wx.wx_schedule_content,
             wx.wx_schedule_on_linked_radio,
         )
+
+    def _next_schedule_after(self, after: datetime) -> Optional[datetime]:
+        wx = self._host.controller.config.weather
+        if not wx.wx_schedule_enabled:
+            return None
+        marks = _SCHEDULE_MARKS.get(wx.wx_schedule_mode)
+        if marks is not None:
+            return next_clock_mark(after, marks)
+        if wx.wx_schedule_minutes <= 0:
+            return None
+        return after + timedelta(minutes=wx.wx_schedule_minutes)
 
     def sync_schedule(self) -> None:
         """Keep the next-run clock in step with config (reset when settings change)."""
@@ -82,11 +101,7 @@ class WeatherSupport:
         if key == self._schedule_fingerprint:
             return
         self._schedule_fingerprint = key
-        wx = self._host.controller.config.weather
-        if wx.wx_schedule_enabled and wx.wx_schedule_minutes > 0:
-            self._next_schedule = self._host.wall_now() + timedelta(minutes=wx.wx_schedule_minutes)
-        else:
-            self._next_schedule = None
+        self._next_schedule = self._next_schedule_after(self._host.wall_now())
 
     def take_due_schedule(self) -> bool:
         """If a routine weather announcement is due, advance the timer and return True."""
@@ -94,9 +109,8 @@ class WeatherSupport:
         now = self._host.wall_now()
         if self._next_schedule is None or now < self._next_schedule:
             return False
-        wx = self._host.controller.config.weather
         # Missed runs collapse to one, same as AnnouncementScheduler.due().
-        self._next_schedule = now + timedelta(minutes=wx.wx_schedule_minutes)
+        self._next_schedule = self._next_schedule_after(now)
         return True
 
     def scheduled_text(self) -> Optional[str]:

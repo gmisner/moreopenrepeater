@@ -16,7 +16,7 @@ Executable coverage: `tests/contracts/test_arc_conformance_v0.py`.
 | CBOR signaling encode/decode | Multi-path ICE |
 | Noise XX + AEAD media (`ENCRYPTED`) | Decrypting SFU |
 | Outbound `ARCR` relay is ciphertext-opaque | Gateway adapters |
-| No production import of `contracts.arc` yet | Dashboards / mockups |
+| Core (and non-`arc_peer` API) avoid `contracts.arc` | Dashboards / mockups |
 
 ## Cases
 
@@ -31,7 +31,7 @@ Executable coverage: `tests/contracts/test_arc_conformance_v0.py`.
 | ARC-C-007 | Secure LAN spike: Noise XX + AEAD media on localhost | spike (needs `cryptography`) |
 | ARC-C-008 | Relay forwards opaque bytes; payload need not be `ARC1` | spike |
 | ARC-C-009 | Opus/CBOR/relay combined spike returns ok | spike (Opus optional) |
-| ARC-C-010 | Production `src/api` and `src/core` do not import `contracts.arc` | static scan |
+| ARC-C-010 | `src/core` and non-`arc_peer` API do not import `contracts.arc` | static scan |
 
 ## Running
 

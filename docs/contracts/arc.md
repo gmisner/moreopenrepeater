@@ -44,16 +44,20 @@ Named case IDs live in
 AEAD, opaque `ARCR` relay, no production import of `contracts.arc` yet). Still
 not an OEM cert suite.
 
-## Scaffold (disabled)
+## Scaffold + peer key path (disabled by default)
 
 | Piece | Notes |
 | --- | --- |
-| Config facet `arc` | `arc_enabled` (default false), `arc_site_id`, `arc_spike_loopback` |
-| `api.arc_module.ArcModule` | Status + optional localhost spike; no `link_event` yet |
-| `GET /api/arc` | Auth status; peers always empty in this slice |
+| Config facet `arc` | `arc_enabled` (default false), site id, spike flag, pinned `arc_peer_*`, `arc_listen_port` |
+| `api.arc_module.ArcModule` | Status + optional localhost spike |
+| `api.arc_peer.ArcPeerSession` | ARC1 KEYUP/END → `RemoteKeyed` / `LinkStateChanged` for `arc` only |
+| `GET /api/arc` | Auth status; peer row when configured / linked |
+
+Session must be marked ready (Noise complete or test hook) before media is
+accepted. Source host/port must match the pinned peer. No LinkAudio mix yet.
 
 ## Not done yet
 
-Peer sessions / Noise on the module path, `link_event` / `RemoteKeyed` into the
-core, vetted Noise library (replace spike helper), hosted relay service,
-Meshtastic telemetry bridge, or Mantine Arc pages.
+UDP listener + production Noise handshake on the module path, LinkAudio mix,
+vetted Noise library (replace spike helper), hosted relay service, Meshtastic
+telemetry bridge, or Mantine Arc pages.

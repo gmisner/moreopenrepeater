@@ -12,3 +12,8 @@ class ArcConfig:
     arc_site_id: int = 0
     # Feature flag: allow running localhost spikes for self-check. Still no peer mesh.
     arc_spike_loopback: bool = False
+    # Pinned peer (empty / port 0 = no session even when enabled).
+    arc_peer_host: str = ""
+    arc_peer_port: int = 0
+    # Local UDP listen for Arc media/control (0 = unset / do not bind).
+    arc_listen_port: int = 0

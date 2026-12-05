@@ -744,7 +744,9 @@ class AppRuntime:
                     "gmrs_mode": False,
                 }
 
-        arc = arc or ArcModule(_arc_config)
+        arc = arc or ArcModule(_arc_config, service=service)
+        if getattr(arc, "_service", None) is None:
+            arc.attach_service(service)
         arc.start()
         link_settings = link_settings if link_settings is not None else link_settings_from_env()
         node_directory = node_directory if node_directory is not None else NodeDirectory(None)

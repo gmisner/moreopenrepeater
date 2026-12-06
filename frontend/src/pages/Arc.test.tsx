@@ -47,6 +47,21 @@ const STATUS = {
   peers: [],
   transport: { listening: true },
   relay: null,
+  meshtastic: {
+    enabled: false,
+    phase: 3,
+    transport: "tcp",
+    host: "",
+    port: 4403,
+    serial_port: "",
+    configured: false,
+    connected: false,
+    hardware_open: false,
+    meshtastic_package: false,
+    last_telemetry: null,
+    error: null,
+    note: "Phase 3: local status + rate-limited Arc telemetry.report when peer session is up.",
+  },
 };
 
 function renderArc(config: Config | null, save: (patch: Config) => Promise<Config> = vi.fn()) {
@@ -110,5 +125,90 @@ describe("Arc", () => {
     await waitFor(() => expect(screen.getByText("Refused")).toBeInTheDocument());
     expect(screen.getByText(/GMRS mode refuses Arc voice interconnect/i)).toBeInTheDocument();
     expect(screen.getByText(/Part 95 \/ GMRS services cannot use peer voice linking/i)).toBeInTheDocument();
+  });
+
+  it("shows local and remote Meshtastic telemetry", async () => {
+    vi.mocked(api).mockResolvedValue({
+      ...STATUS,
+      meshtastic: {
+        ...STATUS.meshtastic,
+        enabled: true,
+        configured: true,
+        connected: true,
+        hardware_open: true,
+        meshtastic_package: true,
+        host: "10.0.0.9",
+        last_telemetry: {
+          battery_level: 88,
+          voltage: 4.1,
+          latitude: 33.45,
+          longitude: -112.07,
+          status_text: "Site Alpha",
+          at: Date.now() / 1000,
+        },
+      },
+      peers: [
+        {
+          node_id: "arc",
+          session_ready: true,
+          peer_host: "10.0.0.2",
+          peer_port: 4497,
+          telemetry_emitted: 2,
+          telemetry_dropped: 0,
+          last_remote_telemetry: {
+            method: "telemetry.report",
+            status_text: "Site Bravo",
+            from_site: "site_peer",
+            latitude: 33.5,
+            longitude: -112.1,
+            readings: [{ name: "battery_pct", value: 71, unit: "%" }],
+            at: Date.now() / 1000,
+          },
+        },
+      ],
+    });
+    renderArc({
+      arc_enabled: true,
+      arc_meshtastic_enabled: true,
+      arc_meshtastic_host: "10.0.0.9",
+    });
+
+    await waitFor(() => expect(screen.getByText("Connected")).toBeInTheDocument());
+    expect(screen.getByText("Meshtastic telemetry")).toBeInTheDocument();
+    expect(screen.getByText("10.0.0.9:4403")).toBeInTheDocument();
+    expect(screen.getByText("88 %")).toBeInTheDocument();
+    expect(screen.getByText(/Site Alpha/)).toBeInTheDocument();
+    expect(screen.getByText("71 %")).toBeInTheDocument();
+    expect(screen.getByText(/From site_peer/i)).toBeInTheDocument();
+    expect(screen.getByText("2 / 0")).toBeInTheDocument();
+  });
+
+  it("saves Meshtastic bridge settings", async () => {
+    const save = vi.fn().mockResolvedValue({
+      arc_meshtastic_enabled: true,
+      arc_meshtastic_host: "10.0.0.9",
+    });
+    const user = userEvent.setup();
+    renderArc(
+      {
+        arc_meshtastic_enabled: false,
+        arc_meshtastic_host: "",
+        arc_meshtastic_port: 4403,
+        arc_meshtastic_transport: "tcp",
+      },
+      save,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Enable Meshtastic telemetry bridge/i)).toBeInTheDocument(),
+    );
+    await user.click(screen.getByLabelText(/Enable Meshtastic telemetry bridge/i));
+    await user.type(screen.getByRole("textbox", { name: /TCP host/i }), "10.0.0.9");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const patch = save.mock.calls[0][0] as Config;
+    expect(patch.arc_meshtastic_enabled).toBe(true);
+    expect(patch.arc_meshtastic_host).toBe("10.0.0.9");
   });
 });

@@ -59,7 +59,7 @@ status dict locally; phase 3 will use `contracts.arc_meshtastic` to emit.
 
 - [x] Prefer **TCP** (LAN node) as the default first transport; serial remains optional
 - [x] Ship `meshtastic` as an **optional extra** (`moreopenrepeater[meshtastic]`)
-- [ ] Bridge telemetry on the Arc dashboard status card (UI follow-up)
+- [x] Bridge telemetry on the Arc dashboard status card (UI follow-up)
 
 ## Install
 

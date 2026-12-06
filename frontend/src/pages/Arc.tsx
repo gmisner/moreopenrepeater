@@ -23,6 +23,50 @@ import { Page } from "../layout/AppShell";
 /** Background status refresh — keep light for on-Pi Chromium. */
 const REFRESH_MS = 10_000;
 
+type TelemetryReading = {
+  name?: string;
+  value?: number;
+  unit?: string;
+};
+
+type LocalMeshTelemetry = {
+  battery_level?: number | null;
+  voltage?: number | null;
+  channel_utilization?: number | null;
+  air_util_tx?: number | null;
+  uptime_seconds?: number | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  status_text?: string;
+  at?: number;
+};
+
+type RemoteMeshTelemetry = {
+  method?: string;
+  status_text?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  readings?: TelemetryReading[];
+  from_site?: string | null;
+  at?: number;
+};
+
+type ArcMeshtasticStatus = {
+  enabled?: boolean;
+  phase?: number;
+  transport?: string;
+  host?: string;
+  port?: number;
+  serial_port?: string;
+  configured?: boolean;
+  connected?: boolean;
+  hardware_open?: boolean;
+  meshtastic_package?: boolean;
+  last_telemetry?: LocalMeshTelemetry | null;
+  error?: string | null;
+  note?: string;
+};
+
 type ArcPeerRow = {
   node_id?: string;
   linked?: boolean;
@@ -36,6 +80,9 @@ type ArcPeerRow = {
   opus_wb?: boolean;
   tx_codec?: string;
   tx_keyed?: boolean;
+  telemetry_emitted?: number;
+  telemetry_dropped?: number;
+  last_remote_telemetry?: RemoteMeshTelemetry | null;
 };
 
 type ArcStatus = {
@@ -61,6 +108,7 @@ type ArcStatus = {
   peers: ArcPeerRow[];
   transport: Record<string, unknown> | null;
   relay: Record<string, unknown> | null;
+  meshtastic?: ArcMeshtasticStatus | null;
 };
 
 type ArcValues = {
@@ -79,6 +127,11 @@ type ArcValues = {
   arc_outbound_relay_port: number;
   arc_peer_site_id: number;
   arc_tx_codec: string;
+  arc_meshtastic_enabled: boolean;
+  arc_meshtastic_transport: string;
+  arc_meshtastic_host: string;
+  arc_meshtastic_port: number;
+  arc_meshtastic_serial_port: string;
 };
 
 const ARC_KEYS = [
@@ -97,6 +150,11 @@ const ARC_KEYS = [
   "arc_outbound_relay_port",
   "arc_peer_site_id",
   "arc_tx_codec",
+  "arc_meshtastic_enabled",
+  "arc_meshtastic_transport",
+  "arc_meshtastic_host",
+  "arc_meshtastic_port",
+  "arc_meshtastic_serial_port",
 ] as (keyof ArcValues)[];
 
 const ARC_DEFAULTS: ArcValues = {
@@ -115,7 +173,17 @@ const ARC_DEFAULTS: ArcValues = {
   arc_outbound_relay_port: 0,
   arc_peer_site_id: 0,
   arc_tx_codec: "opus_nb",
+  arc_meshtastic_enabled: false,
+  arc_meshtastic_transport: "tcp",
+  arc_meshtastic_host: "",
+  arc_meshtastic_port: 4403,
+  arc_meshtastic_serial_port: "",
 };
+
+const MESH_TRANSPORT_OPTIONS = [
+  { value: "tcp", label: "TCP (LAN node, default)" },
+  { value: "serial", label: "USB serial" },
+];
 
 const CODEC_OPTIONS = [
   { value: "opus_nb", label: "Opus narrowband (8 kHz)" },
@@ -205,6 +273,33 @@ function peerLabel(peer: ArcPeerRow): string {
   return "—";
 }
 
+function formatCoord(value: number | null | undefined): string {
+  if (value == null || Number.isNaN(value)) return "—";
+  return value.toFixed(5);
+}
+
+function formatMetric(value: number | null | undefined, unit = ""): string {
+  if (value == null || Number.isNaN(value)) return "—";
+  const rounded = Number.isInteger(value) ? String(value) : value.toFixed(1);
+  return unit ? `${rounded} ${unit}` : rounded;
+}
+
+function formatAge(at: number | null | undefined): string {
+  if (at == null || !Number.isFinite(at)) return "";
+  const age = Math.max(0, Math.floor(Date.now() / 1000 - at));
+  if (age < 60) return `${age}s ago`;
+  if (age < 3600) return `${Math.floor(age / 60)}m ago`;
+  return `${Math.floor(age / 3600)}h ago`;
+}
+
+function meshBadge(mesh: ArcMeshtasticStatus | null | undefined): { badge: string; color: string } {
+  if (!mesh?.enabled) return { badge: "Off", color: "gray" };
+  if (mesh.error) return { badge: "Error", color: "red" };
+  if (mesh.connected || mesh.hardware_open) return { badge: "Connected", color: "green" };
+  if (mesh.configured) return { badge: "Waiting", color: "blue" };
+  return { badge: "Needs host", color: "amber" };
+}
+
 export function Arc() {
   const slice = useConfigSlice<ArcValues>(ARC_KEYS, ARC_DEFAULTS);
   const [status, setStatus] = useState<ArcStatus | null>(null);
@@ -238,6 +333,11 @@ export function Arc() {
 
   const summary = status ? statusSummary(status) : null;
   const peer = status?.peers?.[0];
+  const mesh = status?.meshtastic ?? null;
+  const meshSummary = meshBadge(mesh);
+  const localMesh = mesh?.last_telemetry ?? null;
+  const remoteMesh = peer?.last_remote_telemetry ?? null;
+  const meshTransport = slice.values.arc_meshtastic_transport === "serial" ? "serial" : "tcp";
 
   return (
     <Page
@@ -303,6 +403,107 @@ export function Arc() {
                 ) : null}
               </>
             ) : null}
+          </Stack>
+        </Card>
+
+        <Card
+          withBorder
+          padding="lg"
+          radius="md"
+          component="section"
+          aria-label="Meshtastic telemetry"
+        >
+          <Stack gap="md">
+            <Group justify="space-between" align="center" wrap="wrap">
+              <Title order={2} className="mor-card-title" style={{ margin: 0 }}>
+                Meshtastic telemetry
+              </Title>
+              <Badge color={meshSummary.color} variant="light" size="lg">
+                {meshSummary.badge}
+              </Badge>
+            </Group>
+            <Text size="sm" c="dimmed">
+              Optional, non-voice. Local node readings stay on this site; when a peer session is up,
+              Arc can share a rate-limited report over the encrypted signal plane.
+            </Text>
+            {mesh?.error ? (
+              <Alert color="red" title="Bridge error">
+                {mesh.error}
+              </Alert>
+            ) : null}
+            {mesh?.note && !mesh.error ? (
+              <Text size="sm" c="dimmed">
+                {mesh.note}
+              </Text>
+            ) : null}
+            <Stats>
+              <Stat label="Transport" hint="TCP to a LAN node, or USB serial.">
+                {mesh?.transport || "tcp"}
+              </Stat>
+              <Stat label="Endpoint" hint="Host:port or serial device from config.">
+                {mesh?.transport === "serial"
+                  ? mesh.serial_port || "—"
+                  : mesh?.host
+                    ? `${mesh.host}:${mesh.port ?? 4403}`
+                    : "—"}
+              </Stat>
+              <Stat label="Package" hint="Optional pip extra moreopenrepeater[meshtastic].">
+                {mesh?.meshtastic_package ? "installed" : "missing"}
+              </Stat>
+              <Stat label="Emitted / dropped" hint="Peer telemetry.report counters for this session.">
+                {peer
+                  ? `${peer.telemetry_emitted ?? 0} / ${peer.telemetry_dropped ?? 0}`
+                  : "—"}
+              </Stat>
+            </Stats>
+
+            <Title order={3}>Local node</Title>
+            {localMesh ? (
+              <>
+                <Stats>
+                  <Stat label="Battery">{formatMetric(localMesh.battery_level, "%")}</Stat>
+                  <Stat label="Voltage">{formatMetric(localMesh.voltage, "V")}</Stat>
+                  <Stat label="Channel util">
+                    {formatMetric(localMesh.channel_utilization, "%")}
+                  </Stat>
+                  <Stat label="Air util TX">{formatMetric(localMesh.air_util_tx, "%")}</Stat>
+                  <Stat label="Latitude">{formatCoord(localMesh.latitude)}</Stat>
+                  <Stat label="Longitude">{formatCoord(localMesh.longitude)}</Stat>
+                </Stats>
+                <Text size="sm" c="dimmed">
+                  {localMesh.status_text || "No status text"}
+                  {localMesh.at ? ` · ${formatAge(localMesh.at)}` : ""}
+                </Text>
+              </>
+            ) : (
+              <Text size="sm" c="dimmed">
+                No local mesh reading yet.
+              </Text>
+            )}
+
+            <Title order={3}>Remote peer</Title>
+            {remoteMesh ? (
+              <>
+                <Stats>
+                  {(remoteMesh.readings ?? []).slice(0, 4).map((reading) => (
+                    <Stat key={reading.name || "reading"} label={reading.name || "reading"}>
+                      {formatMetric(reading.value, reading.unit || "")}
+                    </Stat>
+                  ))}
+                  <Stat label="Latitude">{formatCoord(remoteMesh.latitude)}</Stat>
+                  <Stat label="Longitude">{formatCoord(remoteMesh.longitude)}</Stat>
+                </Stats>
+                <Text size="sm" c="dimmed">
+                  {remoteMesh.from_site ? `From ${remoteMesh.from_site}` : "Peer report"}
+                  {remoteMesh.status_text ? ` · ${remoteMesh.status_text}` : ""}
+                  {remoteMesh.at ? ` · ${formatAge(remoteMesh.at)}` : ""}
+                </Text>
+              </>
+            ) : (
+              <Text size="sm" c="dimmed">
+                No remote telemetry.report received yet.
+              </Text>
+            )}
           </Stack>
         </Card>
 
@@ -442,6 +643,66 @@ export function Arc() {
                   slice.setField("arc_outbound_relay_port", typeof value === "number" ? value : 0)
                 }
               />
+            </SimpleGrid>
+
+            <Title order={3} mt="sm">
+              Meshtastic bridge
+            </Title>
+            <Text size="sm" c="dimmed">
+              Telemetry only — never voice or PTT. Needs the optional{" "}
+              <Text span fw={600} inherit>
+                moreopenrepeater[meshtastic]
+              </Text>{" "}
+              extra when talking to a real node.
+            </Text>
+            <Switch
+              label="Enable Meshtastic telemetry bridge"
+              checked={slice.values.arc_meshtastic_enabled}
+              onChange={(event) =>
+                slice.setField("arc_meshtastic_enabled", event.currentTarget.checked)
+              }
+            />
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              <Select
+                label={labeled("Transport", "TCP is the default for a LAN-connected node.")}
+                data={MESH_TRANSPORT_OPTIONS}
+                value={meshTransport}
+                onChange={(value) =>
+                  slice.setField("arc_meshtastic_transport", value === "serial" ? "serial" : "tcp")
+                }
+                allowDeselect={false}
+              />
+              {meshTransport === "serial" ? (
+                <TextInput
+                  label={labeled("Serial port", "USB device path, for example /dev/ttyUSB0.")}
+                  value={slice.values.arc_meshtastic_serial_port}
+                  onChange={(event) =>
+                    slice.setField("arc_meshtastic_serial_port", event.currentTarget.value)
+                  }
+                />
+              ) : (
+                <>
+                  <TextInput
+                    label={labeled("TCP host", "Hostname or IP of the Meshtastic TCP interface.")}
+                    value={slice.values.arc_meshtastic_host}
+                    onChange={(event) =>
+                      slice.setField("arc_meshtastic_host", event.currentTarget.value)
+                    }
+                  />
+                  <NumberInput
+                    label={labeled("TCP port", "Meshtastic TCP port. Default 4403.")}
+                    value={slice.values.arc_meshtastic_port}
+                    min={0}
+                    max={65535}
+                    onChange={(value) =>
+                      slice.setField(
+                        "arc_meshtastic_port",
+                        typeof value === "number" ? value : 4403,
+                      )
+                    }
+                  />
+                </>
+              )}
             </SimpleGrid>
 
             <ConfigActions dirty={slice.dirty} saving={slice.saving} onReset={slice.reset} />

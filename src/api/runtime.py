@@ -1305,21 +1305,74 @@ class AppRuntime:
                     tasks.append(asyncio.create_task(supervised(lambda: node_directory.run())))
                     tasks.append(asyncio.create_task(supervised(lambda: link_schedule_loop())))
                 await core_runtime.start_audio_and_links(loop, tasks)
-                if arc.transport_wanted():
+
+                async def arc_reconcile_loop() -> None:
+                    """Start/stop Arc after the core is up and when config changes.
+
+                    Lifespan often runs before `core connected`, so a one-shot
+                    start would see CoreUnavailable and leave transport null.
+                    """
+                    mesh_started = False
+                    while True:
+                        _ = service.config  # raises CoreUnavailable → supervised retry
+                        arc.start()
+                        try:
+                            if arc.transport_wanted():
+                                if getattr(arc, "_transport", None) is None:
+                                    await arc.start_transport()
+                            elif getattr(arc, "_transport", None) is not None:
+                                await arc.stop_transport()
+                            if arc.relay_wanted():
+                                if getattr(arc, "_relay", None) is None:
+                                    await arc.start_relay()
+                            elif getattr(arc, "_relay", None) is not None:
+                                await arc.stop_relay()
+                            if arc.meshtastic_wanted():
+                                if not mesh_started:
+                                    await arc.start_meshtastic()
+                                    mesh_started = True
+                            elif mesh_started:
+                                await arc.stop_meshtastic()
+                                mesh_started = False
+                        except Exception as error:
+                            _link_logger.warning("arc reconcile failed: %s", error)
+                        await asyncio.sleep(2.0)
+
+                def _schedule_arc_refresh(_config: object = None) -> None:
                     try:
-                        await arc.start_transport()
-                    except Exception as error:
-                        _link_logger.warning("arc transport failed to start: %s", error)
-                if arc.relay_wanted():
+                        asyncio.get_running_loop().create_task(
+                            arc_reconcile_once(),
+                            name="arc-refresh",
+                        )
+                    except RuntimeError:
+                        return
+
+                async def arc_reconcile_once() -> None:
                     try:
-                        await arc.start_relay()
+                        _ = service.config
+                        arc.start()
+                        if arc.transport_wanted():
+                            await arc.start_transport()
+                        else:
+                            await arc.stop_transport()
+                        if arc.relay_wanted():
+                            await arc.start_relay()
+                        else:
+                            await arc.stop_relay()
+                        if arc.meshtastic_wanted():
+                            await arc.start_meshtastic()
+                        else:
+                            await arc.stop_meshtastic()
+                    except CoreUnavailable:
+                        return
                     except Exception as error:
-                        _link_logger.warning("arc relay failed to start: %s", error)
-                if arc.meshtastic_wanted():
-                    try:
-                        await arc.start_meshtastic()
-                    except Exception as error:
-                        _link_logger.warning("arc meshtastic failed to start: %s", error)
+                        _link_logger.warning("arc refresh failed: %s", error)
+
+                service.add_config_listener(_schedule_arc_refresh)
+                on_connect = getattr(service, "on_connect", None)
+                if callable(on_connect):
+                    on_connect(_schedule_arc_refresh)
+                tasks.append(asyncio.create_task(supervised(lambda: arc_reconcile_loop())))
                 core_runtime.notify_ready()
             core_runtime.start_io()
             async with agent_box[0].running():

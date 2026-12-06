@@ -232,8 +232,21 @@ class ArcModule:
         return out
 
     def meshtastic_status(self) -> dict[str, Any]:
-        """Phase-1 Meshtastic bridge status (also nested under GET /api/arc)."""
+        """Meshtastic bridge status (also nested under GET /api/arc)."""
         return self._meshtastic.status()
+
+    def meshtastic_wanted(self) -> bool:
+        return self._meshtastic.wanted()
+
+    async def start_meshtastic(self) -> None:
+        """Open the optional Meshtastic client in a background thread when wanted."""
+        await self.stop_meshtastic()
+        if not self.meshtastic_wanted():
+            return
+        self._meshtastic.start()
+
+    async def stop_meshtastic(self) -> None:
+        self._meshtastic.stop()
 
     def start(self) -> None:
         reason = self.blocked_reason()

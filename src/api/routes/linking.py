@@ -84,7 +84,7 @@ def register(
 
     @app.get("/api/arc/meshtastic", dependencies=auth_dependencies)
     async def get_arc_meshtastic() -> dict:
-        """Meshtastic telemetry bridge status (phase 1: config only, no radio open)."""
+        """Meshtastic telemetry bridge status (phase 2: optional TCP/serial client)."""
         return arc.meshtastic_status()
 
     @app.post("/api/arc/spike-loopback", dependencies=admin_dependencies)

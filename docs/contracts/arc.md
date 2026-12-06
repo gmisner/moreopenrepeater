@@ -57,8 +57,8 @@ not an OEM cert suite.
 | `api.arc_relay.ArcRelayServer` | Optional self-hosted `ARCR` relay: unicast + talkgroup fanout (ciphertext-opaque) |
 | `GET /api/arc` | Auth status; peer + transport + relay rows when configured |
 | Dashboard `/arc` | Mantine status + config (Integrations → Arc); polls `GET /api/arc` |
-| `GET /api/arc/meshtastic` | Phase-1 Meshtastic bridge status (also nested as `meshtastic` on `GET /api/arc`) |
-| Config `arc_meshtastic_*` | Enable + tcp/serial prefs; default off; no hardware open in phase 1 |
+| `GET /api/arc/meshtastic` | Meshtastic bridge status (also nested as `meshtastic` on `GET /api/arc`) |
+| Config `arc_meshtastic_*` | Enable + TCP (default) / serial prefs; optional `[meshtastic]` extra opens client |
 
 Session becomes ready after Noise completes (or test hook). Direct path pins
 peer host/port; outbound-relay path uses `arc_outbound_relay_*` + site ids and
@@ -68,7 +68,7 @@ wraps Noise/media in opaque ARCR. Production crypto is `noiseprotocol` via
 
 ## Not done yet
 
-- Meshtastic telemetry bridge phase 2+ (optional `meshtastic` package / radio open) —
-  [arc-meshtastic-telemetry-bridge.md](../research/arc-meshtastic-telemetry-bridge.md);
-  phase 0 mapper + phase 1 config/status already landed
+- Meshtastic phase 3: emit Arc `telemetry.report` when a peer is up —
+  [arc-meshtastic-telemetry-bridge.md](../research/arc-meshtastic-telemetry-bridge.md)
 - Optional IK Noise pattern; OpenArc CA / TOFU hardening beyond current XX
+- Arc dashboard card for Meshtastic readings (UI)

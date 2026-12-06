@@ -25,6 +25,9 @@ dependencies = [
 transcribe = [
     "vosk>=0.3.45",  # offline transcripts (api.transcripts); also needs a model in data/vosk-model
 ]
+meshtastic = [
+    "meshtastic>=2.5",  # Arc Meshtastic telemetry bridge (api.arc_meshtastic_bridge); TCP default
+]
 dev = [
     "pytest>=8.0",
     "ruff==0.17.6",

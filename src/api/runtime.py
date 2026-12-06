@@ -1315,12 +1315,18 @@ class AppRuntime:
                         await arc.start_relay()
                     except Exception as error:
                         _link_logger.warning("arc relay failed to start: %s", error)
+                if arc.meshtastic_wanted():
+                    try:
+                        await arc.start_meshtastic()
+                    except Exception as error:
+                        _link_logger.warning("arc meshtastic failed to start: %s", error)
                 core_runtime.notify_ready()
             core_runtime.start_io()
             async with agent_box[0].running():
                 yield
             if start_background_tick:
                 core_runtime.announce_stopping()
+            await arc.stop_meshtastic()
             await arc.stop_relay()
             await arc.stop_transport()
             for task in tasks:

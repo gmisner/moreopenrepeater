@@ -79,8 +79,17 @@ today.
 | 1 | Config facet stub + status API (`arc_allstar_gateway_*`, default off) | Done (config + `GET /api/arc` → `allstar_gateway`) |
 | 2 | Lab: Arc localhost peer ↔ gateway ↔ ASL USRP loop (no RF) | Done (`start_lab`, `spikes/arc_allstar_gateway_lab.py`) |
 | 3 | Map KEYUP/media both ways; GMRS refuse; unkey-on-path-death tests | Done (`arc_allstar_translate`, `tests/api/test_arc_allstar_gateway.py`) |
-| 4 | Optional AMI connect/disconnect mirroring (macros audited) | Deferred |
+| 4 | Optional AMI connect/disconnect mirroring (macros audited) | Done (`arc_allstar_ami`, `arc_allstar_ami_mirror` default off; no `rpt fun`) |
 | 5 | Operator docs + dashboard row | Deferred |
+
+### AMI mirror notes (phase 4)
+
+- Arc `link.connect` / `link.disconnect` → AMI `ilink` 3|2|1 via injected
+  `NodeLinkClient` (or lab fake). Talkgroup id maps to ASL node digits
+  (optional `arc_allstar_ami_talkgroup_map`).
+- `link.disconnect_all` refused unless `arc_allstar_ami_allow_disconnect_all`.
+- GMRS refused at the adapter. **Never** `rpt fun` / DTMF macros from Arc.
+- Gateway does not open AMI itself — caller attaches a client.
 
 ### Lab notes (phases 2–3)
 

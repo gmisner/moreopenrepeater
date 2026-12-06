@@ -36,8 +36,9 @@ def test_status_disabled_by_default():
     assert status["started"] is False
     assert status["peers"] == []
     assert status["site_static_key_set"] is False
-    assert status["allstar_gateway"]["phase"] == 3
+    assert status["allstar_gateway"]["phase"] == 4
     assert status["allstar_gateway"]["wired"] is False
+    assert status["allstar_gateway"]["ami"]["enabled"] is False
 
 
 def test_enabled_without_gmrs_is_active():

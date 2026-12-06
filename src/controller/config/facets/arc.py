@@ -171,8 +171,11 @@ class ArcConfig:
     arc_meshtastic_serial_port: str = ""
     # Multi-peer pin table (N rows). Empty = use legacy arc_peer_* only.
     arc_peers: list[ArcPeerPin] = field(default_factory=list)
-    # Arc↔AllStar translate-only gateway (phase 1: config + status; default off).
+    # Arc↔AllStar translate-only gateway (default off).
     arc_allstar_gateway_enabled: bool = False
+    # Phase 4: mirror Arc link.* to AMI ilink (still default off; no rpt fun).
+    arc_allstar_ami_mirror: bool = False
+    arc_allstar_ami_allow_disconnect_all: bool = False
     # Local deny-list (ADR 0011 §9). Checked on session setup / while up.
     arc_deny_site_ids: list[int] = field(default_factory=list)
     arc_deny_pubkey_hashes: list[str] = field(default_factory=list)

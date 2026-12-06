@@ -81,9 +81,11 @@ type ArcPeerPin = {
 
 type ArcPeerRow = {
   index?: number;
+  key?: string;
   label?: string | null;
   enabled?: boolean;
   primary?: boolean;
+  dialable?: boolean;
   configured?: boolean;
   peer_pin_configured?: boolean;
   peer_site_id?: number;
@@ -543,7 +545,13 @@ export function Arc() {
                             </Table.Td>
                             <Table.Td>
                               <Text size="sm">
-                                {row.primary ? "Primary" : row.enabled === false ? "Off" : "Pinned"}
+                                {row.enabled === false
+                                  ? "Off"
+                                  : row.primary
+                                    ? "Primary"
+                                    : row.dialable
+                                      ? "Session"
+                                      : "Pinned"}
                               </Text>
                             </Table.Td>
                             <Table.Td>

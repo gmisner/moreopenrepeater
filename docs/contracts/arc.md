@@ -68,12 +68,18 @@ wraps Noise/media in opaque ARCR. Production crypto is `noiseprotocol` via
 
 ## Not done yet
 
-- Concurrent N-peer sessions (config/UI table landed; only primary dials today)
 - OpenArc CA / TOFU hardening beyond pins (public CA + revoke still deferred)
 - Gateway media path (Arc↔AllStar phase 1 = config + status; translate wiring
   deferred — [arc-allstar-gateway.md](../research/arc-allstar-gateway.md))
 - OEM kit legal (spec freeze, reference-lib license, OpenArc Certified mark —
   [arc-oem-kit-outline.md](../research/arc-oem-kit-outline.md))
+
+## Concurrent peers
+
+Enabled rows in `arc_peers` each get a pairwise Noise session on the shared
+`arc_listen_port` (`api.arc_hub.ArcUdpHub`). RX mixes into one `LinkAudio` bus;
+TX fans the same radio blocks to every session-ready peer. Core `link_event`
+is OR across peers (one `LINK_ARC_NODE`).
 
 Related research: [arc-threat-model.md](../research/arc-threat-model.md),
 [arc-conformance-v1.md](../research/arc-conformance-v1.md),

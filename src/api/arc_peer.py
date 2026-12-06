@@ -480,13 +480,29 @@ class ArcPeerSession:
         samples = soft_limit(_from_pcm(pcm), gain_db=self.rx_gain_db, ceiling=self.rx_ceiling)
         self._link.add_phone(resampler.process(samples))
 
-    def drain_outbound(self) -> list[bytes]:
-        """Pack ARC1 media from radio→peer audio for the UDP sender loop."""
-        if not self.session_ready or self._link is None or self._to_peer is None:
+    def offer_radio(self, block: np.ndarray) -> None:
+        """Queue one mixer-rate radio block for TX (shared-bus fan-out)."""
+        if not self.session_ready or self._to_peer is None:
+            return
+        samples = np.asarray(block, dtype=np.float32).reshape(-1)
+        if samples.size == 0:
+            return
+        self._tx_pending = np.concatenate([self._tx_pending, self._to_peer.process(samples)])
+
+    def drain_outbound(self, *, take_from_link: bool = True) -> list[bytes]:
+        """Pack ARC1 media from radio→peer audio for the UDP sender loop.
+
+        When ``take_from_link`` is False, the caller already fed radio via
+        ``offer_radio`` (N-peer fan-out on one LinkAudio bus).
+        """
+        if not self.session_ready or self._to_peer is None:
             return []
+        if take_from_link:
+            if self._link is None:
+                return []
+            while (block := self._link.take_radio()) is not None:
+                self._tx_pending = np.concatenate([self._tx_pending, self._to_peer.process(block)])
         frame_n = self._tx_frame_samples
-        while (block := self._link.take_radio()) is not None:
-            self._tx_pending = np.concatenate([self._tx_pending, self._to_peer.process(block)])
         out: list[bytes] = []
         while len(self._tx_pending) >= frame_n:
             frame = self._tx_pending[:frame_n]

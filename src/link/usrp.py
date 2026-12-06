@@ -62,6 +62,11 @@ def encode_voice(seq: int, pcm: bytes) -> bytes:
     return HEADER.pack(EYE, seq & 0xFFFFFFFF, 0, 1, 0, TYPE_VOICE, 0, 0) + pcm
 
 
+def encode_unkey(seq: int) -> bytes:
+    """Header-only unkey (keyup=0) — what Analog_Bridge / chan_usrp send on release."""
+    return HEADER.pack(EYE, seq & 0xFFFFFFFF, 0, 0, 0, TYPE_VOICE, 0, 0)
+
+
 def decode(data: bytes) -> Optional[Packet]:
     """None for anything that isn't a USRP packet."""
     if len(data) < HEADER.size:

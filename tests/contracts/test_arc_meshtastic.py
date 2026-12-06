@@ -1,6 +1,6 @@
 """Phase-0 Meshtastic → Arc telemetry mapper (no hardware)."""
-from api.arc_meshtastic import map_meshtastic_telemetry
 from contracts.arc import ServiceClass, encode_arc_signal_cbor, parse_arc_signal
+from contracts.arc_meshtastic import map_meshtastic_telemetry
 
 
 def test_maps_device_metrics_and_position():

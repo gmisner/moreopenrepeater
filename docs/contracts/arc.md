@@ -69,4 +69,4 @@ libopus is present. TX preference is `arc_tx_codec` (`opus_nb` default).
   [arc-noise-library-options.md](../research/arc-noise-library-options.md)
 - Meshtastic telemetry bridge (non-voice) — discovery + phase-0 mapper:
   [arc-meshtastic-telemetry-bridge.md](../research/arc-meshtastic-telemetry-bridge.md),
-  `api.arc_meshtastic.map_meshtastic_telemetry`
+  `contracts.arc_meshtastic.map_meshtastic_telemetry`

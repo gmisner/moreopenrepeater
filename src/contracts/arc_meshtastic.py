@@ -3,13 +3,16 @@
 No serial, TCP, or `meshtastic` package import. Callers pass plain dicts
 shaped like Meshtastic device metrics / position. Voice and PTT are out of
 scope — see docs/research/arc-meshtastic-telemetry-bridge.md.
+
+Lives under contracts (not api) so ARC-C-010 keeps the API import surface
+limited to peer/transport until a real bridge module lands.
 """
 from __future__ import annotations
 
 from typing import Any, Mapping, Optional
 
-from contracts import new_id, utc_now
-from contracts.arc import ServiceClass, TelemetryReading, TelemetryReport
+from . import new_id, utc_now
+from .arc import ServiceClass, TelemetryReading, TelemetryReport
 
 _READING_KEYS = (
     ("battery_level", "battery_pct", "%"),

@@ -1306,34 +1306,54 @@ class AppRuntime:
                     tasks.append(asyncio.create_task(supervised(lambda: link_schedule_loop())))
                 await core_runtime.start_audio_and_links(loop, tasks)
 
+                arc_lifecycle_lock = asyncio.Lock()
+                arc_mesh_started = False
+
+                async def _reconcile_arc_lifecycle() -> None:
+                    """Start/stop Arc transport without racing a parallel refresh.
+
+                    Config listeners used to always ``start_transport()``, which
+                    rebuilt peer sessions while the 2s loop (or another refresh)
+                    still held the previous hub — handshake stayed up on the old
+                    objects, module ``ready_peers`` read the new empty ones (#393).
+                    """
+                    nonlocal arc_mesh_started
+                    arc.start()
+                    wanted = arc._wanted_session_keys()
+                    transport = getattr(arc, "_transport", None)
+                    if arc.transport_wanted():
+                        same_peers = (
+                            transport is not None
+                            and list(getattr(arc, "_session_keys", [])) == wanted
+                        )
+                        if not same_peers:
+                            await arc.start_transport()
+                    elif transport is not None:
+                        await arc.stop_transport()
+                    if arc.relay_wanted():
+                        if getattr(arc, "_relay", None) is None:
+                            await arc.start_relay()
+                    elif getattr(arc, "_relay", None) is not None:
+                        await arc.stop_relay()
+                    if arc.meshtastic_wanted():
+                        if not arc_mesh_started:
+                            await arc.start_meshtastic()
+                            arc_mesh_started = True
+                    elif arc_mesh_started:
+                        await arc.stop_meshtastic()
+                        arc_mesh_started = False
+
                 async def arc_reconcile_loop() -> None:
                     """Start/stop Arc after the core is up and when config changes.
 
                     Lifespan often runs before `core connected`, so a one-shot
                     start would see CoreUnavailable and leave transport null.
                     """
-                    mesh_started = False
                     while True:
                         _ = service.config  # raises CoreUnavailable → supervised retry
-                        arc.start()
                         try:
-                            if arc.transport_wanted():
-                                if getattr(arc, "_transport", None) is None:
-                                    await arc.start_transport()
-                            elif getattr(arc, "_transport", None) is not None:
-                                await arc.stop_transport()
-                            if arc.relay_wanted():
-                                if getattr(arc, "_relay", None) is None:
-                                    await arc.start_relay()
-                            elif getattr(arc, "_relay", None) is not None:
-                                await arc.stop_relay()
-                            if arc.meshtastic_wanted():
-                                if not mesh_started:
-                                    await arc.start_meshtastic()
-                                    mesh_started = True
-                            elif mesh_started:
-                                await arc.stop_meshtastic()
-                                mesh_started = False
+                            async with arc_lifecycle_lock:
+                                await _reconcile_arc_lifecycle()
                         except Exception as error:
                             _link_logger.warning("arc reconcile failed: %s", error)
                         await asyncio.sleep(2.0)
@@ -1350,19 +1370,8 @@ class AppRuntime:
                 async def arc_reconcile_once() -> None:
                     try:
                         _ = service.config
-                        arc.start()
-                        if arc.transport_wanted():
-                            await arc.start_transport()
-                        else:
-                            await arc.stop_transport()
-                        if arc.relay_wanted():
-                            await arc.start_relay()
-                        else:
-                            await arc.stop_relay()
-                        if arc.meshtastic_wanted():
-                            await arc.start_meshtastic()
-                        else:
-                            await arc.stop_meshtastic()
+                        async with arc_lifecycle_lock:
+                            await _reconcile_arc_lifecycle()
                     except CoreUnavailable:
                         return
                     except Exception as error:

@@ -500,6 +500,12 @@ class ArcModule:
     async def stop_meshtastic(self) -> None:
         self._meshtastic.stop()
 
+    def _wanted_session_keys(self) -> list[str]:
+        dialable = self.dialable_peers()
+        if not dialable:
+            return ["primary"]
+        return [self._peer_key(pin, index) for index, pin in enumerate(dialable)]
+
     def start(self) -> None:
         reason = self.blocked_reason()
         if reason == "disabled":
@@ -513,8 +519,13 @@ class ArcModule:
                 session.reset()
             _logger.info("arc.refused_gmrs site_id=%s", self.site_id)
             return
+        # Reconcile calls start() every few seconds. Rebuilding sessions each
+        # time orphaned the live hub/transport peers (handshake stayed up,
+        # module ready_peers dropped to 0). Keep sessions when peer keys match.
+        wanted = self._wanted_session_keys()
+        if not (self._sessions and self._session_keys == wanted):
+            self._rebuild_sessions()
         self._started = True
-        self._rebuild_sessions()
         dialable = self.dialable_peers()
         for session, pin in zip(self._sessions, dialable):
             if self.via_outbound_relay() and pin.site_id > 0:
@@ -570,7 +581,9 @@ class ArcModule:
         await self.stop_transport()
         if not self.transport_wanted():
             return
-        self._rebuild_sessions()
+        wanted = self._wanted_session_keys()
+        if not (self._sessions and self._session_keys == wanted):
+            self._rebuild_sessions()
         dialable = self.dialable_peers()
         if not dialable or not self._sessions:
             return

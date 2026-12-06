@@ -1,11 +1,14 @@
 # Arc ↔ AllStar gateway (research + scaffold plan)
 
-Status: **lab through phase 3** — stage 6 under
-[#393](https://github.com/gmisner/moreopenrepeater/issues/393). Localhost
-Arc↔USRP translate lab is in-tree (`api.arc_allstar_gateway`); AMI mirroring
-and operator UI remain deferred. Parent ADRs:
+Status: **phases 0–5 complete** (lab + optional AMI mirror + operator UI/docs) —
+stage 6 under [#393](https://github.com/gmisner/moreopenrepeater/issues/393).
+Localhost Arc↔USRP translate and audited AMI `ilink` mirroring are in-tree
+(`api.arc_allstar_gateway`, `api.arc_allstar_ami`), **default off**. Production
+ASL voice still uses the existing AllStar path until a maintainer decides
+`LinkAudio` wiring. Parent ADRs:
 [0010](../adr/0010-arc-inter-repeater-protocol.md),
-[0011](../adr/0011-arc-operations-and-placement.md).
+[0011](../adr/0011-arc-operations-and-placement.md). Operator notes:
+[allstar.md](../allstar.md#arc--allstar-gateway-optional).
 
 ## Why
 
@@ -80,7 +83,7 @@ today.
 | 2 | Lab: Arc localhost peer ↔ gateway ↔ ASL USRP loop (no RF) | Done (`start_lab`, `spikes/arc_allstar_gateway_lab.py`) |
 | 3 | Map KEYUP/media both ways; GMRS refuse; unkey-on-path-death tests | Done (`arc_allstar_translate`, `tests/api/test_arc_allstar_gateway.py`) |
 | 4 | Optional AMI connect/disconnect mirroring (macros audited) | Done (`arc_allstar_ami`, `arc_allstar_ami_mirror` default off; no `rpt fun`) |
-| 5 | Operator docs + dashboard row | Deferred |
+| 5 | Operator docs + dashboard row | Done (`docs/allstar.md`, Arc page live card + Optional bridges) |
 
 ### AMI mirror notes (phase 4)
 
@@ -98,7 +101,16 @@ today.
 - `path_death()` emits USRP unkey + Arc `END` when either face was keyed.
 - `gmrs_mode` → `wanted()` false / `start_lab` raises `gmrs_voice_refused`.
 - Still **does not** attach to core `LinkAudio` or GPIO; production ASL voice
-  continues to use the existing AllStar path until phase 4+.
+  continues to use the existing AllStar path until a later wiring decision.
+
+### Operator notes (phase 5)
+
+- Dashboard: Arc → live **AllStar gateway** card when enabled; settings under
+  **Optional bridges**.
+- Flags stay default off: `arc_allstar_gateway_enabled`,
+  `arc_allstar_ami_mirror`, `arc_allstar_ami_allow_disconnect_all`.
+- Lab spikes: `spikes/arc_allstar_gateway_lab.py`,
+  `spikes/arc_remote_peer_hold.py` (KEYUP counter while session stays up).
 
 Exit gate for any implementation PR: radio-safety checklist (no GPIO ownership,
 TOT/ID remain local, simulated validation before live RF).

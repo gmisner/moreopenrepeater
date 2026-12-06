@@ -242,27 +242,34 @@ describe("Arc", () => {
     expect(patch.arc_meshtastic_host).toBe("10.0.0.9");
   });
 
-  it("shows AllStar gateway lab status under Optional bridges", async () => {
+  it("shows AllStar gateway live card and Optional bridges status", async () => {
     vi.mocked(api).mockResolvedValue({
       ...STATUS,
       allstar_gateway: {
         enabled: true,
-        phase: 4,
+        phase: 5,
         wired: false,
         wanted: true,
         refused: null,
         running: false,
-        note: "Phase 4: USRP lab + optional AMI ilink mirror.",
+        arc_keyed: false,
+        usrp_keyed: false,
+        note: "Phase 5: USRP lab + optional AMI ilink mirror.",
         ami: { enabled: false, attached: false },
       },
     });
     const user = userEvent.setup();
     renderArc({ arc_allstar_gateway_enabled: true });
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: /AllStar gateway/i })).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/^Idle$/i)).toBeInTheDocument();
+    expect(screen.getByText(/Arc down · USRP down/i)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/^Optional bridges$/i)).toBeInTheDocument());
     await user.click(screen.getByText(/^Optional bridges$/i));
     await waitFor(() =>
       expect(screen.getByLabelText(/Enable Arc↔AllStar gateway/i)).toBeInTheDocument(),
     );
-    expect(screen.getByText(/Phase 4 · lab idle · AMI mirror off/i)).toBeInTheDocument();
+    expect(screen.getByText(/Phase 5 · lab idle · AMI mirror off/i)).toBeInTheDocument();
   });
 });

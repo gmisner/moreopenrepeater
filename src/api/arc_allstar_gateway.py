@@ -6,8 +6,9 @@ Phase 1: config flag + status API.
 Phase 2: localhost Arc ↔ USRP lab bridge (no RF).
 Phase 3: KEYUP/media both ways, GMRS refuse, unkey-on-path-death.
 Phase 4: Optional AMI ilink connect/disconnect mirror (audited; default off).
+Phase 5: Operator docs + dashboard status row.
 
-See docs/research/arc-allstar-gateway.md.
+See docs/research/arc-allstar-gateway.md and docs/allstar.md.
 """
 from __future__ import annotations
 
@@ -52,7 +53,7 @@ class _Face(asyncio.DatagramProtocol):
 class ArcAllStarGateway:
     """Optional Arc↔AllStar adapter: status + localhost translate lab + AMI mirror."""
 
-    PHASE = 4  # AMI ilink mirror (audited); media lab still phase 2–3
+    PHASE = 5  # Operator docs + dashboard; AMI/lab still default off
 
     def __init__(
         self,
@@ -141,8 +142,8 @@ class ArcAllStarGateway:
             "usrp_keyed": self._state.usrp_keyed,
             "ami": self._ami.status(),
             "note": (
-                "Phase 4: USRP lab + optional AMI ilink mirror (default off; "
-                "no rpt fun/DTMF). Never owns PTT/GPIO."
+                "Phase 5: USRP lab + optional AMI ilink mirror (default off; "
+                "no rpt fun/DTMF). Never owns PTT/GPIO. See docs/allstar.md."
                 if refused is None
                 else "GMRS mode refuses Arc↔AllStar voice gateway (ADR 0010)."
             ),

@@ -161,11 +161,15 @@ type ArcStatus = {
     wanted?: boolean;
     refused?: string | null;
     running?: boolean;
+    error?: string | null;
+    arc_keyed?: boolean;
+    usrp_keyed?: boolean;
     note?: string;
     ami?: {
       enabled?: boolean;
       attached?: boolean;
       allow_disconnect_all?: boolean;
+      last?: { ok?: boolean; action?: string; asl_node?: string; reason?: string | null } | null;
       note?: string;
     };
   } | null;
@@ -437,6 +441,18 @@ function meshBadge(mesh: ArcMeshtasticStatus | null | undefined): { badge: strin
   return { badge: "Needs host", color: "amber" };
 }
 
+function gatewayBadge(
+  gateway: ArcStatus["allstar_gateway"] | null | undefined,
+): { badge: string; color: string } {
+  if (!gateway?.enabled) return { badge: "Off", color: "gray" };
+  if (gateway.refused) return { badge: "Refused", color: "red" };
+  if (gateway.error) return { badge: "Error", color: "red" };
+  if (gateway.running || gateway.wired) return { badge: "Lab running", color: "green" };
+  if (gateway.ami?.enabled && gateway.ami.attached) return { badge: "AMI ready", color: "blue" };
+  if (gateway.ami?.enabled) return { badge: "AMI on", color: "amber" };
+  return { badge: "Idle", color: "blue" };
+}
+
 export function Arc() {
   const slice = useConfigSlice<ArcValues>(ARC_KEYS, ARC_DEFAULTS);
   const [status, setStatus] = useState<ArcStatus | null>(null);
@@ -478,6 +494,8 @@ export function Arc() {
   const meshTransport = slice.values.arc_meshtastic_transport === "serial" ? "serial" : "tcp";
   const keySet = Boolean(status?.site_static_key_set);
   const gateway = status?.allstar_gateway ?? null;
+  const gatewaySummary = gatewayBadge(gateway);
+  const showGatewayLive = Boolean(gateway?.enabled);
 
   const peerPins = useMemo(() => {
     const configured = Array.isArray(slice.values.arc_peers) ? slice.values.arc_peers : [];
@@ -758,6 +776,72 @@ export function Arc() {
                   No remote telemetry.report received yet.
                 </Text>
               )}
+            </Stack>
+          </Card>
+        ) : null}
+
+        {showGatewayLive ? (
+          <Card
+            withBorder
+            padding="lg"
+            radius="md"
+            component="section"
+            aria-label="AllStar gateway"
+          >
+            <Stack gap="md">
+              <Group justify="space-between" align="center" wrap="wrap">
+                <Title order={2} className="mor-card-title" style={{ margin: 0 }}>
+                  AllStar gateway
+                </Title>
+                <Badge color={gatewaySummary.color} variant="light" size="lg">
+                  {gatewaySummary.badge}
+                </Badge>
+              </Group>
+              <Text size="sm" c="dimmed">
+                {gateway?.note ||
+                  "Translate-only Arc↔AllStar adapter. Never owns PTT or GPIO."}
+              </Text>
+              {gateway?.refused ? (
+                <Alert color="red" title="Gateway refused">
+                  {gateway.refused}
+                </Alert>
+              ) : null}
+              {gateway?.error ? (
+                <Alert color="red" title="Lab error">
+                  {gateway.error}
+                </Alert>
+              ) : null}
+              <Stats>
+                <Stat label="Phase" hint="Scaffold phase from the research plan.">
+                  {gateway?.phase ?? "—"}
+                </Stat>
+                <Stat label="Lab" hint="Localhost Arc↔USRP translate loop (no RF).">
+                  {gateway?.running || gateway?.wired ? "running" : "idle"}
+                </Stat>
+                <Stat
+                  label="AMI mirror"
+                  hint="Arc link.connect/disconnect → AllStar ilink. Off unless enabled and a client is attached."
+                >
+                  {gateway?.ami?.enabled
+                    ? gateway.ami.attached
+                      ? "attached"
+                      : "on (no client)"
+                    : "off"}
+                </Stat>
+                <Stat label="Faces keyed" hint="Arc and USRP keyup state inside the translate lab.">
+                  {`Arc ${gateway?.arc_keyed ? "up" : "down"} · USRP ${
+                    gateway?.usrp_keyed ? "up" : "down"
+                  }`}
+                </Stat>
+              </Stats>
+              {gateway?.ami?.last ? (
+                <Text size="sm" c="dimmed">
+                  Last AMI {gateway.ami.last.ok ? "ok" : "refused"}:{" "}
+                  {gateway.ami.last.action || "—"}
+                  {gateway.ami.last.asl_node ? ` → node ${gateway.ami.last.asl_node}` : ""}
+                  {gateway.ami.last.reason ? ` (${gateway.ami.last.reason})` : ""}
+                </Text>
+              ) : null}
             </Stack>
           </Card>
         ) : null}
@@ -1398,10 +1482,11 @@ export function Arc() {
                     </SimpleGrid>
 
                     <Title order={4}>AllStar gateway</Title>
-                    <Text size="sm" c="dimmed">
-                      {gateway?.note ||
-                        "Optional translate-only Arc↔AllStar adapter. Never owns PTT or GPIO."}
-                    </Text>
+                    <InfoNote>
+                      Optional translate-only Arc↔AllStar adapter for lab and audited AMI link
+                      commands. It never owns PTT or GPIO. Production ASL voice still uses the
+                      normal AllStar path until a later LinkAudio wiring decision.
+                    </InfoNote>
                     <Switch
                       label="Enable Arc↔AllStar gateway"
                       checked={slice.values.arc_allstar_gateway_enabled}

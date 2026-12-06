@@ -58,6 +58,29 @@ def test_status_marks_each_dialable_peer():
     assert sum(1 for row in status["peers"] if row.get("primary")) == 1
 
 
+def test_start_preserves_ready_sessions_when_peer_keys_unchanged():
+    """Reconcile loop calls start() every ~2s; must not orphan hub sessions (#393)."""
+    cfg = RepeaterConfig(
+        arc_enabled=True,
+        arc_listen_port=4497,
+        arc_peers=[
+            ArcPeerPin(host="10.0.0.1", port=4497, label="a", enabled=True),
+            ArcPeerPin(host="10.0.0.2", port=4498, label="b", enabled=True),
+        ],
+    )
+    mod = ArcModule(lambda: cfg, service=_Sink())
+    mod.start()
+    first = list(mod._sessions)
+    for session in first:
+        session.mark_session_ready(True)
+    assert mod.status()["ready_peers"] == 2
+    mod.start()
+    mod.start()
+    assert mod._sessions == first
+    assert mod.status()["ready_peers"] == 2
+    assert all(session.session_ready for session in mod._sessions)
+
+
 def test_module_hub_handshakes_two_peers():
     async def scenario():
         port_mod, port_a, port_b = 46311, 46312, 46313
@@ -91,6 +114,9 @@ def test_module_hub_handshakes_two_peers():
                 if mod.status().get("ready_peers") == 2:
                     break
                 await asyncio.sleep(0.05)
+            assert mod.status()["ready_peers"] == 2
+            # Simulate reconcile: start() must not wipe ready_peers.
+            mod.start()
             assert mod.status()["ready_peers"] == 2
             assert far_a.session_ready and far_b.session_ready
             transport = mod.status()["transport"]

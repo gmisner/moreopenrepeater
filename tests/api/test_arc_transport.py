@@ -1,11 +1,11 @@
-"""Arc UDP + spike Noise handshake → link_event (#393)."""
+"""Arc UDP + noiseprotocol XX handshake → link_event (#393)."""
 from __future__ import annotations
 
 import asyncio
 
 import pytest
 
-cryptography = pytest.importorskip("cryptography")
+pytest.importorskip("noise")
 
 from contracts.arc import ArcCodec, ArcMediaPacket
 

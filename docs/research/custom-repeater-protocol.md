@@ -368,8 +368,8 @@ Still open after 0011:
 4. **Multi-path ICE**, OEM conformance beyond v0, gateway module order.
 5. **Meshtastic telemetry bridge** (optional; not voice) — discovery note +
    phase-0 mapper: [arc-meshtastic-telemetry-bridge.md](arc-meshtastic-telemetry-bridge.md).
-6. **Vetted Noise library** (replace spike) — maintainer pick:
-   [arc-noise-library-options.md](arc-noise-library-options.md).
+6. ~~**Vetted Noise library**~~ — accepted **A (`noiseprotocol`)** via
+   `api.arc_noise`; see [arc-noise-library-options.md](arc-noise-library-options.md).
 
 ## 8. Recommendation
 

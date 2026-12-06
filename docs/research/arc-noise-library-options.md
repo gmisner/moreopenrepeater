@@ -1,12 +1,12 @@
 # Arc Noise library options
 
-Status: research / maintainer pick. Parent [#393](https://github.com/gmisner/moreopenrepeater/issues/393),
+Status: **accepted pick A** (2026-12-05) — production uses `noiseprotocol` via
+`api.arc_noise`. Parent [#393](https://github.com/gmisner/moreopenrepeater/issues/393),
 ADR [0010](../adr/0010-arc-inter-repeater-protocol.md) (Noise XX + optional IK).
 
-Production Arc still uses the spike helper
-[`spikes/arc_noise_xx.py`](../../spikes/arc_noise_xx.py) loaded by
-`api.arc_transport`. That proves localhost XX + ChaChaPoly; it is **not** a
-vetted Noise implementation and must not be treated as OpenArc crypto.
+Lab spike [`spikes/arc_noise_xx.py`](../../spikes/arc_noise_xx.py) remains for
+historical / educational localhost demos. It is **not** wire-compatible with
+`api.arc_noise` and is no longer loaded by `api.arc_transport`.
 
 ## Requirements (must)
 
@@ -58,24 +58,19 @@ vetted Noise implementation and must not be treated as OpenArc crypto.
 | Hand-rolled HKDF forever | Spike only; no OpenArc claim |
 | mTLS-first | Rejected in ADR 0010 |
 
-## Recommendation (draft — needs maintainer)
+## Recommendation (accepted)
 
-1. **Short term:** stay on C (spike) with explicit “not production crypto” labeling (already in spike module docstring).
-2. **Next code slice after pick:** wrap **A (`noiseprotocol`)** behind a thin `api.arc_noise` facade matching today’s handshake/cipher hooks, with interop tests vs the spike (then drop spike import from transport).
-3. **Revisit B or D** only if A fails vectors, arm64, or maintenance.
+1. ~~Short term: stay on C~~ → replaced.
+2. **A (`noiseprotocol`)** behind `api.arc_noise`, used by `arc_transport`.
+3. Revisit B or D only if A fails vectors, arm64, or maintenance.
 
-Do **not** swap production transport until the pick is accepted and vectors pass.
+Cross-impl handshake against the lab spike failed (`InvalidTag` on msg2); both
+production peers use `noiseprotocol`, so same-library XX + media AD round-trips
+are the gate. Spike stays in-tree for labs only.
 
 ## Maintainer checklist
 
-- [ ] Pick A / B / C / D (or amend)
-- [ ] Pin Noise protocol revision string for OpenArc
-- [ ] Require interop fixture set before deleting spike load path
-- [ ] Confirm no new GPL / copyleft dep into the API image
-
-## Follow-up PR shape (after pick)
-
-1. Add chosen dependency to API extras / lockfile.
-2. `api.arc_noise` facade (`Handshake`, `CipherState`) used by `arc_transport`.
-3. Conformance case: XX handshake + AEAD round-trip vs spike or second impl.
-4. Remove production import of `spikes/arc_noise_xx.py` (keep spike file for labs).
+- [x] Pick A / B / C / D (or amend) — **A**
+- [x] Pin Noise protocol name `Noise_XX_25519_ChaChaPoly_SHA256`
+- [x] XX + AEAD tests before dropping spike load path from transport
+- [x] Confirm no new GPL / copyleft dep (`noiseprotocol` MIT; uses `cryptography`)

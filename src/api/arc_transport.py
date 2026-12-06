@@ -1,8 +1,8 @@
-"""Arc UDP transport: spike-grade Noise XX + ARC1 media ingest (#393).
+"""Arc UDP transport: Noise XX + ARC1 media ingest (#393).
 
 Binds `arc_listen_port`, dials the pinned peer (or an outbound ARCR relay),
-completes Noise_XX (spike helper under `spikes/arc_noise_xx.py` — not
-production crypto), then feeds ARC1 datagrams into `ArcPeerSession`.
+completes Noise_XX via `api.arc_noise` (`noiseprotocol`), then feeds ARC1
+datagrams into `ArcPeerSession`.
 
 Never owns GPIO/PTT. After handshake, passes send/recv ciphers to the peer
 session so ENCRYPTED media can mix into LinkAudio and TX can encrypt outbound.
@@ -12,40 +12,23 @@ When `outbound_relay_*` is set, Noise/media bytes are wrapped in opaque ARCR
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import logging
-import sys
-from pathlib import Path
 from typing import Any, Optional
 
 from contracts.arc import ARC_MAGIC
 
+from .arc_noise import HandshakeState, generate_site_key
 from .arc_peer import ArcPeerSession
 from .arc_relay import RELAY_MAGIC, RelayPacket, parse_relay_packet
 from .supervise import LoopGuard
 
 _logger = logging.getLogger("moreopenrepeater.arc")
 
-ROOT = Path(__file__).resolve().parents[2]
 PROLOGUE = b"arc/v1"
 HANDSHAKE_RETRY_SECONDS = 2.0
 WATCHDOG_SECONDS = 0.25
 FRAME_SECONDS = 0.02
 REGISTER_RETRY_SECONDS = 2.0
-
-
-def _load_noise():
-    path = ROOT / "spikes" / "arc_noise_xx.py"
-    mod_name = "arc_noise_xx"
-    if mod_name in sys.modules:
-        return sys.modules[mod_name]
-    spec = importlib.util.spec_from_file_location(mod_name, path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("Arc Noise spike helper missing")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[mod_name] = mod
-    spec.loader.exec_module(mod)
-    return mod
 
 
 class ArcUdpTransport(asyncio.DatagramProtocol):
@@ -93,12 +76,11 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
             return (self.outbound_relay_host, self.outbound_relay_port)
         return (self.peer_host, self.peer_port)
 
-    def _new_handshake(self) -> Any:
-        noise = _load_noise()
-        static = noise.generate_site_key()
+    def _new_handshake(self) -> HandshakeState:
+        static = generate_site_key()
         if self.initiator:
-            return noise.HandshakeState.for_initiator(static, prologue=PROLOGUE)
-        return noise.HandshakeState.for_responder(static, prologue=PROLOGUE)
+            return HandshakeState.for_initiator(static, prologue=PROLOGUE)
+        return HandshakeState.for_responder(static, prologue=PROLOGUE)
 
     async def start(self) -> None:
         self._hs = self._new_handshake()

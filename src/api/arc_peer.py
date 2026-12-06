@@ -35,6 +35,18 @@ from contracts.arc import (
 from contracts.arc_meshtastic import map_meshtastic_telemetry
 
 from .arc_deny import is_denied
+from .arc_observe import (
+    ARC_DENY,
+    ARC_DEGRADED,
+    ARC_LINK_DOWN,
+    ARC_LINK_KEYED,
+    ARC_LINK_UNKEYED,
+    ARC_LINK_UP,
+    ARC_SESSION_DOWN,
+    ARC_SESSION_REJECT,
+    ARC_SESSION_UP,
+    emit_arc,
+)
 from .arc_opus import FRAME_SAMPLES_8K_20MS, FRAME_SAMPLES_16K_20MS, load_opus
 from .arc_rate_limit import SlidingWindowLimiter
 from .service import LINK_ARC_NODE
@@ -144,6 +156,9 @@ class ArcPeerSession:
         self.peer_site_id = 0
         self._deny_site_ids: list[int] = []
         self._deny_pubkey_hashes: list[str] = []
+        self._correlation_id: Optional[str] = None
+        self._degraded_emitted = False
+        self._deny_emitted = False
 
     def configure_peer(self, host: str, port: int) -> None:
         self.peer_host = (host or "").strip()
@@ -188,7 +203,42 @@ class ArcPeerSession:
         )
         if reason:
             self._deny_reason = reason
+            if not self._deny_emitted:
+                self._deny_emitted = True
+                emit_arc(
+                    ARC_DENY,
+                    "arc peer denied",
+                    correlation_id=self._correlation_id,
+                    reason=reason,
+                    **self._observe_ctx(),
+                )
         return reason
+
+    def _observe_ctx(self) -> dict[str, Any]:
+        return {
+            "peer_host": self.peer_host or None,
+            "peer_port": self.peer_port or None,
+            "from_site_id": self.from_site_id or None,
+            "peer_site_id": self.peer_site_id or None,
+            "local_fingerprint": self._local_fingerprint,
+            "peer_pin_fingerprint": self._peer_pin_fingerprint,
+            "noise_pattern": self._noise_pattern,
+            "talkgroup_id": self.talkgroup_id or None,
+        }
+
+    def _emit_degraded_if_needed(self) -> None:
+        if self._degraded_emitted or not self.degraded:
+            return
+        self._degraded_emitted = True
+        loss = self._media_gaps / max(1, self._media_seen) if self._media_seen else 0.0
+        emit_arc(
+            ARC_DEGRADED,
+            "arc link degraded",
+            correlation_id=self._correlation_id,
+            loss_ratio=round(loss, 3),
+            jitter_ms=round(self._jitter_ms, 1),
+            **self._observe_ctx(),
+        )
 
     def allows_dtmf_from_link(self) -> bool:
         """ADR 0011 §20: remote DTMF must not key local macros unless opted in."""
@@ -300,16 +350,36 @@ class ArcPeerSession:
         self._send_cipher = cipher
 
     def mark_session_ready(self, ready: bool = True) -> None:
+        was_ready = self.session_ready
         self.session_ready = ready
         if ready:
+            if not self._correlation_id:
+                self._correlation_id = new_id()
+            if not was_ready:
+                emit_arc(
+                    ARC_SESSION_UP,
+                    "arc session up",
+                    correlation_id=self._correlation_id,
+                    **self._observe_ctx(),
+                )
             self.set_linked(True)
-        else:
-            self.set_keyed(False)
-            self.set_linked(False)
-            self._recv_cipher = None
-            self._send_cipher = None
-            self._tx_keyed = False
-            self._tx_pending = np.zeros(0, dtype=np.float32)
+            return
+        self.set_keyed(False)
+        self.set_linked(False)
+        self._recv_cipher = None
+        self._send_cipher = None
+        self._tx_keyed = False
+        self._tx_pending = np.zeros(0, dtype=np.float32)
+        if was_ready and self._correlation_id:
+            emit_arc(
+                ARC_SESSION_DOWN,
+                "arc session down",
+                correlation_id=self._correlation_id,
+                reason=self._deny_reason,
+                **self._observe_ctx(),
+            )
+            self._correlation_id = None
+            self._degraded_emitted = False
 
     def set_linked(self, linked: bool) -> None:
         if linked == self.linked:
@@ -318,7 +388,12 @@ class ArcPeerSession:
             self.set_keyed(False)
         self.linked = linked
         self._service.handle_link_event(LinkStateChanged(node_id=LINK_ARC_NODE, linked=linked))
-        _logger.info("arc link %s", "up" if linked else "down")
+        emit_arc(
+            ARC_LINK_UP if linked else ARC_LINK_DOWN,
+            "arc link up" if linked else "arc link down",
+            correlation_id=self._correlation_id,
+            **self._observe_ctx(),
+        )
 
     def set_keyed(self, keyed: bool) -> None:
         if keyed == self.keyed:
@@ -327,7 +402,12 @@ class ArcPeerSession:
             self.set_linked(True)
         self.keyed = keyed
         self._service.handle_link_event(RemoteKeyed(node_id=LINK_ARC_NODE, keyed=keyed))
-        _logger.info("arc %s", "keyed" if keyed else "unkeyed")
+        emit_arc(
+            ARC_LINK_KEYED if keyed else ARC_LINK_UNKEYED,
+            "arc link keyed" if keyed else "arc link unkeyed",
+            correlation_id=self._correlation_id,
+            **self._observe_ctx(),
+        )
 
     def accept_source(self, host: str, port: int) -> bool:
         if not self.peer_configured():
@@ -357,6 +437,7 @@ class ArcPeerSession:
             self._jitter_ms = max(0.0, gap_ms - float(FRAME_MS))
         self._last_media_at = now
         self._note_media_seq(packet.seq)
+        self._emit_degraded_if_needed()
         if packet.keyup:
             self.set_keyed(True)
         if packet.end or not packet.keyup:
@@ -375,6 +456,14 @@ class ArcPeerSession:
     def _request_disconnect(self, reason: str) -> None:
         self._deny_reason = reason
         self._disconnect_requested = True
+        if reason == VERSION_UNSUPPORTED or reason.startswith("session.") or reason.startswith("rate."):
+            emit_arc(
+                ARC_SESSION_REJECT,
+                "arc session rejected",
+                correlation_id=self._correlation_id,
+                reason=reason,
+                **self._observe_ctx(),
+            )
         _logger.info("arc peer disconnect requested reason=%s", reason)
 
     def handle_signal_datagram(self, data: bytes, source: tuple[str, int]) -> bool:
@@ -394,9 +483,9 @@ class ArcPeerSession:
         if method == "session.hello":
             return self._on_session_hello(message)
         if method == "session.reject":
-            reason = str(getattr(message, "reason", "") or "")
+            reason = str(getattr(message, "reason", "") or "") or "session.reject"
             self._version_rejected = reason == VERSION_UNSUPPORTED
-            self._request_disconnect(reason or "session.reject")
+            self._request_disconnect(reason)
             return True
         if method == "telemetry.report":
             self._last_remote_telemetry = {
@@ -774,6 +863,7 @@ class ArcPeerSession:
             "accept_dtmf_from_link": self._accept_dtmf_from_link,
             "media_rate_violations": self._media_limiter.violations,
             "jitter_ms": round(self._jitter_ms, 1),
+            "correlation_id": self._correlation_id,
             "telemetry_emitted": self._telemetry_emitted,
             "telemetry_dropped": self._telemetry_dropped,
             "last_remote_telemetry": self._last_remote_telemetry,
@@ -797,8 +887,10 @@ class ArcPeerSession:
         self._owns_opus_wb = False
 
     def reset(self) -> None:
-        was_ready = self.session_ready or self.linked or self.keyed
-        if was_ready:
+        was_session = self.session_ready
+        correlation_id = self._correlation_id
+        was_live = was_session or self.linked or self.keyed
+        if was_live:
             self.set_keyed(False)
             self.set_linked(False)
         self.session_ready = False
@@ -818,3 +910,14 @@ class ArcPeerSession:
         self._jitter_ms = 0.0
         self._disconnect_requested = False
         self._media_limiter.reset()
+        if was_session and correlation_id:
+            emit_arc(
+                ARC_SESSION_DOWN,
+                "arc session down",
+                correlation_id=correlation_id,
+                reason=self._deny_reason,
+                **self._observe_ctx(),
+            )
+        self._correlation_id = None
+        self._degraded_emitted = False
+        self._deny_emitted = False

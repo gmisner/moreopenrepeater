@@ -76,8 +76,31 @@ one localhost peer:
 
 | Host | Role |
 | --- | --- |
-| Local laptop / CI | Peer A (`arc_listen_port`, pinned to B) |
-| Tailscale host **`moreopenrepeater`** | Peer B (MOR install or spike process) |
+| Local laptop / CI | Peer A — `spikes/arc_remote_peer_bench.py` (no radio Docker devices needed) |
+| Tailscale host **`moreopenrepeater`** | Peer B — API Arc module + UDP publish |
+
+### Bind / publish requirements
+
+Arc UDP now binds **`0.0.0.0`** (was loopback-only, which blocked Tailscale).
+On Docker installs, publish the listen port with the optional override:
+
+```bash
+# on moreopenrepeater
+cd docker
+docker compose -f compose.yaml -f compose.arc-udp.yaml up -d api
+# then enable Arc via dashboard/API: listen 4497, peer = laptop Tailscale IP
+```
+
+Laptop side (initiator, XX):
+
+```bash
+PYTHONPATH=src .venv/bin/python spikes/arc_remote_peer_bench.py \
+  --listen 4497 --peer 100.122.199.92 --peer-port 4497 \
+  --site-id 1 --peer-site-id 2 --initiator
+```
+
+Full local **Docker** as peer A needs host sound/PTT devices (core devices);
+on a Mac without those, use the spike above instead of `compose up`.
 
 Notes:
 

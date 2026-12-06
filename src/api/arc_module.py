@@ -430,6 +430,7 @@ class ArcModule:
         self._attach_mixer()
         transport = ArcUdpTransport(
             self._peer,
+            listen_host="0.0.0.0",
             listen_port=self.listen_port,
             peer_host=self.peer_host,
             peer_port=self.peer_port,

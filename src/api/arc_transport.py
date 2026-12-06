@@ -44,7 +44,8 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         self,
         peer: ArcPeerSession,
         *,
-        listen_host: str = "127.0.0.1",
+        # 0.0.0.0 so Tailscale / LAN peers can reach the socket (Arc stays off by default).
+        listen_host: str = "0.0.0.0",
         listen_port: int,
         peer_host: str,
         peer_port: int,

@@ -1,0 +1,11 @@
+# Optional Arc peer UDP publish for a Tailscale / LAN bench (#393).
+#
+#   docker compose -f compose.yaml -f compose.arc-udp.yaml up -d
+#
+# Publishes host UDP ${MOR_ARC_UDP_PORT:-4497} into the API container (where
+# ArcUdpTransport binds 0.0.0.0). Does not change the dashboard TCP bind.
+# Keep Arc disabled until peer pins are set; GMRS refuse still applies.
+services:
+  api:
+    ports:
+      - "${MOR_ARC_UDP_HOST:-0.0.0.0}:${MOR_ARC_UDP_PORT:-4497}:${MOR_ARC_UDP_PORT:-4497}/udp"

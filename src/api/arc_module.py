@@ -48,7 +48,7 @@ class ArcModule:
         self._transport: Optional[ArcUdpTransport] = None
         self._relay: Optional[ArcRelayServer] = None
         self._link: Optional[LinkAudio] = None
-        self._meshtastic = ArcMeshtasticBridge(config)
+        self._meshtastic = ArcMeshtasticBridge(config, on_telemetry=self._on_meshtastic_telemetry)
         if service is not None:
             self._peer = ArcPeerSession(service)
 
@@ -58,6 +58,12 @@ class ArcModule:
         self._peer = ArcPeerSession(service)
         if prev is not None and prev.peer_configured():
             self._peer.configure_peer(prev.peer_host, prev.peer_port)
+
+    def _on_meshtastic_telemetry(self, snapshot: dict[str, Any]) -> None:
+        """Rate-limited peer emit when Arc session is ready (phase 3)."""
+        if self._peer is None:
+            return
+        self._peer.maybe_emit_meshtastic(snapshot, peer_site_id=self.peer_site_id)
 
     def _cfg(self) -> Any:
         return self._config()

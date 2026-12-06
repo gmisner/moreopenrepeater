@@ -1,9 +1,9 @@
-"""Arc Meshtastic telemetry bridge — phase 2 TCP/serial client (#393).
+"""Arc Meshtastic telemetry bridge — phase 2/3 TCP/serial client (#393).
 
 Optional, default-off. Opens a Meshtastic client when enabled + configured.
 TCP is the preferred default transport (LAN node on port 4403); serial remains
-supported. Never owns GPIO/PTT. Last readings land in local status only;
-emitting Arc `telemetry.report` to peers is phase 3.
+supported. Never owns GPIO/PTT. Last readings land in local status; when a
+callback is set, ArcModule/peer may emit rate-limited `telemetry.report` CBOR.
 
 Requires the optional extra: `pip install moreopenrepeater[meshtastic]`.
 Does not import `contracts.arc` (ARC-C-010).
@@ -79,18 +79,20 @@ def snapshot_from_node(node: Mapping[str, Any] | None) -> dict[str, Any]:
 class ArcMeshtasticBridge:
     """Optional Meshtastic telemetry path beside Arc voice linking."""
 
-    PHASE = 2
+    PHASE = 3
 
     def __init__(
         self,
         config: Callable[[], Mapping[str, Any] | Any],
         *,
         interface_factory: Callable[..., Any] | None = None,
+        on_telemetry: Callable[[dict[str, Any]], None] | None = None,
         poll_seconds: float = POLL_SECONDS,
         retry_seconds: float = RETRY_SECONDS,
     ) -> None:
         self._config = config
         self._interface_factory = interface_factory
+        self._on_telemetry = on_telemetry
         self._poll_seconds = max(5.0, float(poll_seconds))
         self._retry_seconds = max(5.0, float(retry_seconds))
         self._stop = threading.Event()
@@ -150,7 +152,7 @@ class ArcMeshtasticBridge:
             hardware_open = self._hardware_open
             error = self._error
             last = dict(self._last_telemetry) if self._last_telemetry else None
-        note = "Phase 2: local status from Meshtastic client. Arc peer emit is phase 3."
+        note = "Phase 3: local status + rate-limited Arc telemetry.report when peer session is up."
         if self.enabled and not package_present and self._interface_factory is None:
             note = "Install optional extra: pip install 'moreopenrepeater[meshtastic]'."
         return {
@@ -253,6 +255,12 @@ class ArcMeshtasticBridge:
                         self._last_telemetry = snap
                         self._connected = True
                         self._error = None
+                    callback = self._on_telemetry
+                    if callback is not None:
+                        try:
+                            callback(snap)
+                        except Exception:  # noqa: BLE001
+                            _logger.debug("arc meshtastic on_telemetry failed", exc_info=True)
                     if self._stop.wait(self._poll_seconds):
                         break
             except Exception as error:  # noqa: BLE001

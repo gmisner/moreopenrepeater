@@ -9,14 +9,23 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Optional, Protocol
+from collections import deque
+from typing import Any, Mapping, Optional, Protocol
 
 import numpy as np
 
 from audio_io.patch import LinkAudio
 from audio_io.resample import StreamResampler
 from controller.events import LinkStateChanged, RemoteKeyed
-from contracts.arc import ArcCodec, ArcMediaPacket, parse_media_packet
+from contracts.arc import (
+    ArcCodec,
+    ArcMediaPacket,
+    ServiceClass,
+    decode_arc_signal_cbor,
+    encode_arc_signal_cbor,
+    parse_media_packet,
+)
+from contracts.arc_meshtastic import map_meshtastic_telemetry
 
 from .arc_opus import FRAME_SAMPLES_8K_20MS, FRAME_SAMPLES_16K_20MS, load_opus
 from .service import LINK_ARC_NODE
@@ -28,6 +37,9 @@ ARC_WIRE_RATE_NB = 8000
 ARC_WIRE_RATE_WB = 16000
 FRAME_MS = 20
 MEDIA_AD = b"arc.media"
+SIGNAL_AD = b"arc.signal"
+TELEMETRY_EMIT_SECONDS = 60.0
+_SIGNAL_QUEUE_MAX = 8
 _AUTO_OPUS = object()
 TX_CODECS = frozenset({"opus_nb", "opus_wb", "lpcm16_8k"})
 
@@ -93,6 +105,12 @@ class ArcPeerSession:
         self.tx_codec = "opus_nb"
         self.rx_gain_db = 0.0
         self.rx_ceiling = 0.95
+        self._out_signals: deque[bytes] = deque(maxlen=_SIGNAL_QUEUE_MAX)
+        self._telemetry_seq = 0
+        self._last_telemetry_emit_at = 0.0
+        self._last_remote_telemetry: Optional[dict[str, Any]] = None
+        self._telemetry_emitted = 0
+        self._telemetry_dropped = 0
 
     def configure_peer(self, host: str, port: int) -> None:
         self.peer_host = (host or "").strip()
@@ -225,6 +243,89 @@ class ArcPeerSession:
             self.set_keyed(False)
         self._push_audio(packet)
         return packet
+
+    def handle_signal_datagram(self, data: bytes, source: tuple[str, int]) -> bool:
+        """Decrypt Noise-wrapped CBOR signaling (telemetry/control). Never affects PTT."""
+        if not self.session_ready or self._recv_cipher is None:
+            return False
+        host, port = source
+        if not self.accept_source(host, port):
+            return False
+        try:
+            plain = self._recv_cipher.decrypt_with_ad(SIGNAL_AD, data)
+            message = decode_arc_signal_cbor(plain)
+        except Exception:
+            _logger.debug("arc signal decrypt/parse failed", exc_info=True)
+            return False
+        method = getattr(message, "method", None)
+        if method == "telemetry.report":
+            self._last_remote_telemetry = {
+                "method": method,
+                "status_text": getattr(message, "status_text", "") or "",
+                "latitude": getattr(message, "latitude", None),
+                "longitude": getattr(message, "longitude", None),
+                "readings": [
+                    {"name": r.name, "value": r.value, "unit": r.unit}
+                    for r in (getattr(message, "readings", None) or [])
+                ],
+                "from_site": getattr(message, "from_site", None),
+                "at": time.time(),
+            }
+            return True
+        return False
+
+    def maybe_emit_meshtastic(
+        self,
+        snapshot: Mapping[str, Any],
+        *,
+        peer_site_id: int = 0,
+        interval_s: float = TELEMETRY_EMIT_SECONDS,
+    ) -> bool:
+        """Rate-limited Meshtastic snapshot → encrypted telemetry.report CBOR."""
+        if not self.session_ready or self._send_cipher is None:
+            return False
+        now = time.monotonic()
+        if self._last_telemetry_emit_at and (now - self._last_telemetry_emit_at) < interval_s:
+            return False
+        if len(self._out_signals) >= _SIGNAL_QUEUE_MAX:
+            self._telemetry_dropped += 1
+            return False
+        from_site = f"site_{self.from_site_id}" if self.from_site_id else "site_local"
+        to_site = f"site_{peer_site_id}" if peer_site_id else "site_peer"
+        self._telemetry_seq = (self._telemetry_seq + 1) & 0xFFFFFFFF
+        report = map_meshtastic_telemetry(
+            device_metrics={
+                "battery_level": snapshot.get("battery_level"),
+                "voltage": snapshot.get("voltage"),
+                "channel_utilization": snapshot.get("channel_utilization"),
+                "air_util_tx": snapshot.get("air_util_tx"),
+                "uptime_seconds": snapshot.get("uptime_seconds"),
+            },
+            latitude=snapshot.get("latitude") if isinstance(snapshot.get("latitude"), (int, float)) else None,
+            longitude=snapshot.get("longitude") if isinstance(snapshot.get("longitude"), (int, float)) else None,
+            status_text=str(snapshot.get("status_text") or ""),
+            from_site=from_site,
+            to_site=to_site,
+            service_class=ServiceClass.AMATEUR,
+            seq=self._telemetry_seq,
+        )
+        try:
+            ciphertext = self._send_cipher.encrypt_with_ad(SIGNAL_AD, encode_arc_signal_cbor(report))
+        except Exception:
+            _logger.debug("arc telemetry encrypt failed", exc_info=True)
+            return False
+        self._out_signals.append(ciphertext)
+        self._last_telemetry_emit_at = now
+        self._telemetry_emitted += 1
+        return True
+
+    def drain_outbound_signals(self) -> list[bytes]:
+        """Encrypted signaling datagrams (telemetry) for the UDP sender."""
+        if not self.session_ready:
+            return []
+        out = list(self._out_signals)
+        self._out_signals.clear()
+        return out
 
     def _payload_pcm(self, packet: ArcMediaPacket, payload: bytes) -> Optional[tuple[bytes, int]]:
         """Return (pcm_le16, wire_rate) or None."""
@@ -371,6 +472,9 @@ class ArcPeerSession:
             "opus_wb": self._opus_wb is not None,
             "tx_codec": self.tx_codec,
             "tx_keyed": self._tx_keyed,
+            "telemetry_emitted": self._telemetry_emitted,
+            "telemetry_dropped": self._telemetry_dropped,
+            "last_remote_telemetry": self._last_remote_telemetry,
         }
 
     def _close_opus(self) -> None:
@@ -400,3 +504,5 @@ class ArcPeerSession:
         self._send_cipher = None
         self._tx_keyed = False
         self._tx_pending = np.zeros(0, dtype=np.float32)
+        self._out_signals.clear()
+        self._last_remote_telemetry = None

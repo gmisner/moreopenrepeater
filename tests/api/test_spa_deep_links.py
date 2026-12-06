@@ -1,6 +1,4 @@
 """SPA page deep links must return index.html (not FastAPI JSON 404)."""
-from pathlib import Path
-
 from fastapi.testclient import TestClient
 
 from api.app import create_app

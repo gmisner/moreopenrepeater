@@ -226,10 +226,14 @@ def test_arc_c_009_opus_cbor_relay_spike():
 
 
 def test_arc_c_010_core_and_non_arc_api_avoid_contracts_arc():
-    """ARC-C-010: core never imports contracts.arc; API only via arc_peer."""
+    """ARC-C-010: core never imports contracts.arc; API only via peer/UDP path."""
     banned = ("contracts.arc", "contracts.arc_cbor")
     # Peer session / UDP path may parse ARC1; keep the surface small.
-    api_allow = {SRC / "api" / "arc_peer.py", SRC / "api" / "arc_transport.py"}
+    api_allow = {
+        SRC / "api" / "arc_peer.py",
+        SRC / "api" / "arc_transport.py",
+        SRC / "api" / "arc_hub.py",
+    }
     offenders: list[str] = []
     paths = list((SRC / "core").rglob("*.py")) + [
         p for p in (SRC / "api").rglob("*.py") if p not in api_allow

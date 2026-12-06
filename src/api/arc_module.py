@@ -1,10 +1,10 @@
 """API-side Arc link module (ADR 0011, issue #393).
 
-Disabled by default. Never owns GPIO/PTT. When enabled with a pinned peer and
+Disabled by default. Never owns GPIO/PTT. When enabled with pinned peer(s) and
 listen port, starts UDP + Noise XX (`api.arc_noise`); after handshake, inbound ARC1
 KEYUP/END feed the core via `link_event`, LPCM/Opus NB mixes through `set_arc`,
-and radio audio is encoded back to the pinned peer. Optional self-hosted ARCR
-relay fans ciphertext to talkgroup members (never decrypts; never owns PTT).
+and radio audio is encoded back to every session-ready peer. Optional self-hosted
+ARCR relay fans ciphertext to talkgroup members (never decrypts; never owns PTT).
 
 Spike loopback remains an admin self-check behind `arc_spike_loopback`.
 """
@@ -14,12 +14,14 @@ import importlib.util
 import logging
 import sys
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional, Union
 
 from audio_io.patch import LinkAudio
 from controller.config.facets.arc import ArcPeerPin, coerce_arc_peers
 
 from .arc_allstar_gateway import ArcAllStarGateway
+from .arc_hub import ArcHubPeerSpec, ArcUdpHub
+from .arc_link_aggregate import ArcAggregateSink
 from .arc_meshtastic_bridge import ArcMeshtasticBridge
 from .arc_peer import ArcPeerSession
 from .arc_relay import ArcRelayServer
@@ -47,26 +49,65 @@ class ArcModule:
         self._service = service
         self._started = False
         self._peer: Optional[ArcPeerSession] = None
-        self._transport: Optional[ArcUdpTransport] = None
+        self._sessions: list[ArcPeerSession] = []
+        self._session_keys: list[str] = []
+        self._aggregate: Optional[ArcAggregateSink] = None
+        self._transport: Optional[Union[ArcUdpTransport, ArcUdpHub]] = None
         self._relay: Optional[ArcRelayServer] = None
         self._link: Optional[LinkAudio] = None
         self._meshtastic = ArcMeshtasticBridge(config, on_telemetry=self._on_meshtastic_telemetry)
         self._allstar_gateway = ArcAllStarGateway(config)
         if service is not None:
-            self._peer = ArcPeerSession(service)
+            self._rebuild_sessions()
 
     def attach_service(self, service: Any) -> None:
         self._service = service
-        prev = self._peer
-        self._peer = ArcPeerSession(service)
-        if prev is not None and prev.peer_configured():
-            self._peer.configure_peer(prev.peer_host, prev.peer_port)
+        prev_host = self._peer.peer_host if self._peer is not None else ""
+        prev_port = self._peer.peer_port if self._peer is not None else 0
+        self._rebuild_sessions()
+        if self._peer is not None and prev_host and prev_port > 0:
+            self._peer.configure_peer(prev_host, prev_port)
+
+    def _rebuild_sessions(self) -> None:
+        """Build one ArcPeerSession per dialable peer (or a single placeholder)."""
+        if self._service is None:
+            self._peer = None
+            self._sessions = []
+            self._session_keys = []
+            self._aggregate = None
+            return
+        dialable = self.dialable_peers()
+        self._aggregate = ArcAggregateSink(self._service)
+        self._sessions = []
+        self._session_keys = []
+        if not dialable:
+            sink = self._aggregate.bind("primary")
+            session = ArcPeerSession(sink)
+            self._sessions = [session]
+            self._session_keys = ["primary"]
+            self._peer = session
+            return
+        for index, pin in enumerate(dialable):
+            key = self._peer_key(pin, index)
+            session = ArcPeerSession(self._aggregate.bind(key))
+            self._sessions.append(session)
+            self._session_keys.append(key)
+        self._peer = self._sessions[0]
+
+    @staticmethod
+    def _peer_key(pin: ArcPeerPin, index: int) -> str:
+        if pin.host and pin.port > 0:
+            return f"{pin.host}:{pin.port}"
+        if pin.site_id > 0:
+            return f"site:{pin.site_id}"
+        return f"peer:{index}"
 
     def _on_meshtastic_telemetry(self, snapshot: dict[str, Any]) -> None:
         """Rate-limited peer emit when Arc session is ready (phase 3)."""
-        if self._peer is None:
-            return
-        self._peer.maybe_emit_meshtastic(snapshot, peer_site_id=self.peer_site_id)
+        dialable = self.dialable_peers()
+        for index, session in enumerate(self._sessions):
+            peer_site = dialable[index].site_id if index < len(dialable) else self.peer_site_id
+            session.maybe_emit_meshtastic(snapshot, peer_site_id=peer_site)
 
     def _cfg(self) -> Any:
         return self._config()
@@ -123,16 +164,27 @@ class ArcModule:
             )
         ]
 
-    def primary_peer(self) -> Optional[ArcPeerPin]:
-        """First enabled peer with a dialable host:port (or site_id for relay)."""
+    def dialable_peers(self) -> list[ArcPeerPin]:
+        """Enabled peers we can open a pairwise session for."""
+        via_relay = (
+            bool(self.outbound_relay_host)
+            and self.outbound_relay_port > 0
+            and self.site_id > 0
+        )
+        out: list[ArcPeerPin] = []
         for peer in self.configured_peers():
             if not peer.enabled:
                 continue
-            if peer.host and peer.port > 0:
-                return peer
-            if peer.site_id > 0:
-                return peer
-        return None
+            if via_relay and peer.site_id > 0:
+                out.append(peer)
+            elif peer.host and peer.port > 0:
+                out.append(peer)
+        return out
+
+    def primary_peer(self) -> Optional[ArcPeerPin]:
+        """First dialable peer (legacy primary)."""
+        dialable = self.dialable_peers()
+        return dialable[0] if dialable else None
 
     @property
     def peer_host(self) -> str:
@@ -263,44 +315,50 @@ class ArcModule:
         return self.blocked_reason() is None
 
     def via_outbound_relay(self) -> bool:
-        return (
+        if not (
             bool(self.outbound_relay_host)
             and self.outbound_relay_port > 0
-            and self.peer_site_id > 0
             and self.site_id > 0
-        )
+        ):
+            return False
+        return any(pin.site_id > 0 for pin in self.dialable_peers()) or self.peer_site_id > 0
 
     def transport_wanted(self) -> bool:
-        if not self.active or self.listen_port <= 0 or self._peer is None:
+        if not self.active or self.listen_port <= 0:
             return False
-        if self.via_outbound_relay():
-            return True
-        return bool(self.peer_host) and self.peer_port > 0
+        return bool(self.dialable_peers())
 
     def relay_wanted(self) -> bool:
         return self.active and self.relay_enabled and self.relay_listen_port > 0
 
+    def _live_by_key(self) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for key, session in zip(self._session_keys, self._sessions):
+            out[key] = session.status()
+        return out
+
     def status(self) -> dict[str, Any]:
         reason = self.blocked_reason()
-        live = self._peer.status() if self._peer else None
+        lives = self._live_by_key()
+        any_linked = any(live.get("linked") for live in lives.values())
+        any_keyed = any(live.get("keyed") for live in lives.values())
+        any_ready = any(live.get("session_ready") for live in lives.values())
         link_state = "down"
-        if live and live.get("linked"):
+        if any_linked or any_ready:
             link_state = "up"
-        if live and live.get("keyed"):
+        if any_keyed:
             link_state = "keyed"
         configured = self.configured_peers()
-        primary_index: Optional[int] = None
-        for index, pin in enumerate(configured):
-            if not pin.enabled:
-                continue
-            if (pin.host and pin.port > 0) or pin.site_id > 0:
-                primary_index = index
-                break
+        dialable = self.dialable_peers()
+        dialable_keys = {self._peer_key(pin, i) for i, pin in enumerate(dialable)}
+        primary_key = self._peer_key(dialable[0], 0) if dialable else None
         peers: list[dict[str, Any]] = []
         for index, pin in enumerate(configured):
-            is_primary = primary_index is not None and index == primary_index
+            key = self._peer_key(pin, index)
+            is_primary = primary_key is not None and key == primary_key
             row: dict[str, Any] = {
                 "index": index,
+                "key": key,
                 "label": pin.label or None,
                 "enabled": pin.enabled,
                 "peer_host": pin.host,
@@ -308,22 +366,22 @@ class ArcModule:
                 "peer_site_id": pin.site_id,
                 "primary": is_primary,
                 "configured": True,
+                "dialable": key in dialable_keys and pin.enabled,
                 "session_ready": False,
                 "linked": False,
                 "keyed": False,
             }
             if pin.static_pubkey:
                 row["peer_pin_configured"] = True
-            is_live = (
-                live
-                and is_primary
-                and (live.get("peer_host") or live.get("linked") or live.get("session_ready"))
-            )
-            if is_live:
-                row = {**row, **live, "index": index, "primary": True, "configured": True}
+            live = lives.get(key)
+            if live and (live.get("peer_host") or live.get("linked") or live.get("session_ready")):
+                row = {**row, **live, "index": index, "key": key, "primary": is_primary, "configured": True}
             peers.append(row)
-        if not peers and live and (live.get("peer_host") or live.get("linked") or live.get("session_ready")):
-            peers = [live]
+        if not peers:
+            live = self._peer.status() if self._peer else None
+            if live and (live.get("peer_host") or live.get("linked") or live.get("session_ready")):
+                peers = [live]
+        primary_live = lives.get(primary_key) if primary_key else (self._peer.status() if self._peer else None)
         out = {
             "enabled": self.enabled,
             "active": reason is None,
@@ -344,6 +402,8 @@ class ArcModule:
             "via_outbound_relay": self.via_outbound_relay(),
             "tx_codec": self.tx_codec,
             "link_state": link_state,
+            "ready_peers": sum(1 for live in lives.values() if live.get("session_ready")),
+            "peer_sessions": len(self._sessions),
             "node_id": LINK_ARC_NODE,
             "started": self._started and reason is None,
             "blocked_reason": reason,
@@ -354,6 +414,16 @@ class ArcModule:
             "meshtastic": self._meshtastic.status(),
             "allstar_gateway": self._allstar_gateway.status(),
         }
+        if primary_live:
+            for field in (
+                "local_fingerprint",
+                "noise_pattern",
+                "opus_nb",
+                "opus_wb",
+                "joined_talkgroup_id",
+            ):
+                if field in primary_live and field not in out:
+                    out[field] = primary_live[field]
         return out
 
     def meshtastic_status(self) -> dict[str, Any]:
@@ -377,72 +447,114 @@ class ArcModule:
         reason = self.blocked_reason()
         if reason == "disabled":
             self._started = False
-            if self._peer:
-                self._peer.reset()
+            for session in self._sessions:
+                session.reset()
             return
         if reason == "gmrs_wireline_forbidden":
             self._started = False
-            if self._peer:
-                self._peer.reset()
+            for session in self._sessions:
+                session.reset()
             _logger.info("arc.refused_gmrs site_id=%s", self.site_id)
             return
         self._started = True
-        if self._peer:
+        self._rebuild_sessions()
+        dialable = self.dialable_peers()
+        for session, pin in zip(self._sessions, dialable):
+            if self.via_outbound_relay() and pin.site_id > 0:
+                session.configure_peer(self.outbound_relay_host, self.outbound_relay_port)
+            elif pin.host and pin.port > 0:
+                session.configure_peer(pin.host, pin.port)
+        if not dialable and self._peer is not None and self.peer_host and self.peer_port > 0:
             self._peer.configure_peer(self.peer_host, self.peer_port)
 
     def stop(self) -> None:
         self._started = False
-        if self._peer:
-            self._peer.reset()
+        for session in self._sessions:
+            session.reset()
 
     def _attach_mixer(self) -> None:
-        if self._peer is None:
+        if not self._sessions:
             return
-        self._peer.rx_gain_db = self.rx_gain_db
-        self._peer.rx_ceiling = self.rx_ceiling
-        self._peer.configure_identity(self.site_id, talkgroup_id=self.talkgroup_id)
-        self._peer.configure_presence(self.presence_enabled)
         rate = self._sample_rate()
         self._link = LinkAudio(rate)
-        self._peer.attach_audio(self._link, rate)
-        self._peer.set_tx_codec(self.tx_codec)
+        for session in self._sessions:
+            session.rx_gain_db = self.rx_gain_db
+            session.rx_ceiling = self.rx_ceiling
+            session.configure_identity(self.site_id, talkgroup_id=self.talkgroup_id)
+            session.configure_presence(self.presence_enabled)
+            session.attach_audio(self._link, rate)
+            session.set_tx_codec(self.tx_codec)
         output = getattr(self._service, "audio_output", None) if self._service is not None else None
         if output is not None and hasattr(output, "set_arc"):
             output.set_arc(self._link)
 
     def _detach_mixer(self) -> None:
-        if self._peer is not None:
-            self._peer.attach_audio(None, self._sample_rate())
+        rate = self._sample_rate()
+        for session in self._sessions:
+            session.attach_audio(None, rate)
         output = getattr(self._service, "audio_output", None) if self._service is not None else None
         if output is not None and hasattr(output, "set_arc"):
             output.set_arc(None)
         self._link = None
 
     async def start_transport(self) -> None:
-        """Bind UDP and begin Noise when enabled with peer + listen port."""
+        """Bind UDP and begin Noise for every dialable peer on one listen port."""
         await self.stop_transport()
-        if not self.transport_wanted() or self._peer is None:
+        if not self.transport_wanted():
             return
-        if self.via_outbound_relay():
-            self._peer.configure_peer(self.outbound_relay_host, self.outbound_relay_port)
-        else:
-            self._peer.configure_peer(self.peer_host, self.peer_port)
+        self._rebuild_sessions()
+        dialable = self.dialable_peers()
+        if not dialable or not self._sessions:
+            return
         self._attach_mixer()
-        transport = ArcUdpTransport(
-            self._peer,
-            listen_host="0.0.0.0",
-            listen_port=self.listen_port,
-            peer_host=self.peer_host,
-            peer_port=self.peer_port,
-            initiator=self.noise_initiator,
-            local_site_id=self.site_id,
-            peer_site_id=self.peer_site_id,
-            outbound_relay_host=self.outbound_relay_host,
-            outbound_relay_port=self.outbound_relay_port,
-            noise_pattern=self.noise_pattern,
-            local_static_key=self.site_static_key or None,
-            peer_static_pubkey=self.peer_static_pubkey or None,
-        )
+        if len(dialable) == 1 and len(self._sessions) == 1:
+            pin = dialable[0]
+            peer = self._sessions[0]
+            if self.via_outbound_relay() and pin.site_id > 0:
+                peer.configure_peer(self.outbound_relay_host, self.outbound_relay_port)
+            else:
+                peer.configure_peer(pin.host, pin.port)
+            transport: Union[ArcUdpTransport, ArcUdpHub] = ArcUdpTransport(
+                peer,
+                listen_host="0.0.0.0",
+                listen_port=self.listen_port,
+                peer_host=pin.host,
+                peer_port=pin.port,
+                initiator=self.noise_initiator,
+                local_site_id=self.site_id,
+                peer_site_id=pin.site_id or self.peer_site_id,
+                outbound_relay_host=self.outbound_relay_host,
+                outbound_relay_port=self.outbound_relay_port,
+                noise_pattern=self.noise_pattern,
+                local_static_key=self.site_static_key or None,
+                peer_static_pubkey=pin.static_pubkey or self.peer_static_pubkey or None,
+            )
+        else:
+            specs = [
+                ArcHubPeerSpec(
+                    key=self._session_keys[index],
+                    host=pin.host,
+                    port=pin.port,
+                    peer_site_id=pin.site_id,
+                    static_pubkey=pin.static_pubkey or None,
+                    label=pin.label,
+                    session=self._sessions[index],
+                )
+                for index, pin in enumerate(dialable)
+                if index < len(self._sessions)
+            ]
+            transport = ArcUdpHub(
+                specs,
+                listen_host="0.0.0.0",
+                listen_port=self.listen_port,
+                initiator=self.noise_initiator,
+                local_site_id=self.site_id,
+                outbound_relay_host=self.outbound_relay_host,
+                outbound_relay_port=self.outbound_relay_port,
+                noise_pattern=self.noise_pattern,
+                local_static_key=self.site_static_key or None,
+                shared_link=self._link,
+            )
         await transport.start()
         self._transport = transport
 
@@ -469,19 +581,32 @@ class ArcModule:
     def mark_session_ready(self, ready: bool = True) -> None:
         if not self.active or self._peer is None:
             raise ArcModuleError("Arc is not active")
-        if ready and not self._peer.peer_configured():
-            raise ArcModuleError("pinned peer host/port not configured")
+        if ready and not self.dialable_peers() and not self._peer.peer_configured():
+            if not (self.peer_host and self.peer_port > 0):
+                raise ArcModuleError("pinned peer host/port not configured")
+        dialable = self.dialable_peers()
+        if dialable and self._sessions:
+            for session, pin in zip(self._sessions, dialable):
+                if self.via_outbound_relay() and pin.site_id > 0:
+                    session.configure_peer(self.outbound_relay_host, self.outbound_relay_port)
+                else:
+                    session.configure_peer(pin.host, pin.port)
+                session.mark_session_ready(ready)
+            return
         self._peer.configure_peer(self.peer_host, self.peer_port)
         self._peer.mark_session_ready(ready)
 
     def ingest_media_datagram(self, data: bytes, source: tuple[str, int]) -> bool:
-        if not self.active or self._peer is None:
+        if not self.active:
             return False
-        return self._peer.handle_datagram(data, source) is not None
+        for session in self._sessions:
+            if session.handle_datagram(data, source) is not None:
+                return True
+        return False
 
     def tick(self) -> None:
-        if self._peer:
-            self._peer.tick_unkey_watchdog()
+        for session in self._sessions:
+            session.tick_unkey_watchdog()
 
     def run_spike_loopback(self) -> str:
         reason = self.blocked_reason()

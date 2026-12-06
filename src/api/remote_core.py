@@ -441,6 +441,10 @@ class RemoteCore:
         else:
             self._queue_link("link_event", sent)
 
+    def handle_link_event(self, event: ControllerEvent) -> None:
+        """Same as ``link_event`` — Arc / DMR / AllStar call this name on the in-process service."""
+        self.link_event(event)
+
     def link_sync(self, nodes: dict[str, bool]) -> None:
         """The whole current picture. Sent only if it differs from what the core already has, so a link
         service that cannot reach app_rpt and says so every few seconds does not repeat itself."""

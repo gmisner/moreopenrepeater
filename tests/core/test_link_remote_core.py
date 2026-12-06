@@ -36,6 +36,17 @@ def run(core, sock_dir, scenario):
     return asyncio.run(go())
 
 
+def test_handle_link_event_aliases_link_event_for_arc(core, sock_dir):
+    """Docker API uses RemoteCore; ArcPeerSession calls handle_link_event (#393 lab)."""
+
+    async def scenario(remote, server):
+        remote.handle_link_event(LinkStateChanged(node_id="arc", linked=True))
+        remote.handle_link_event(RemoteKeyed(node_id="arc", keyed=True))
+        await until(lambda: core.service.controller.remote_keyed_nodes == {"arc"})
+
+    run(core, sock_dir, scenario)
+
+
 def test_events_reach_the_core_in_the_order_they_were_seen(core, sock_dir):
     async def scenario(remote, server):
         remote.link_event(LinkStateChanged(node_id="41520", linked=True))

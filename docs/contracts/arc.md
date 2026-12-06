@@ -69,8 +69,10 @@ wraps Noise/media in opaque ARCR. Production crypto is `noiseprotocol` via
 ## Not done yet
 
 - OpenArc CA / public revoke (club CA + hosted deny-list ownership undecided)
-- Gateway AMI / operator UI (Arc↔AllStar phases 2–3 lab translate is in-tree;
-  AMI mirroring deferred — [arc-allstar-gateway.md](../research/arc-allstar-gateway.md))
+- Arc↔AllStar **production** `LinkAudio` wiring (lab translate + optional AMI
+  mirror + operator UI are in-tree and default off —
+  [arc-allstar-gateway.md](../research/arc-allstar-gateway.md),
+  [allstar.md](../allstar.md#arc--allstar-gateway-optional))
 - OEM kit legal (spec freeze, reference-lib license, OpenArc Certified mark —
   [arc-oem-kit-outline.md](../research/arc-oem-kit-outline.md))
 

@@ -25,6 +25,7 @@ from .arc_noise import (
     public_key_bytes,
 )
 from .arc_peer import ArcPeerSession
+from .arc_rate_limit import SlidingWindowLimiter
 from .arc_relay import RELAY_MAGIC, RelayPacket, parse_relay_packet
 from .supervise import LoopGuard
 
@@ -57,6 +58,7 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         noise_pattern: str = "xx",
         local_static_key: bytes | str | None = None,
         peer_static_pubkey: bytes | str | None = None,
+        handshake_rate_limit: int = 10,
     ) -> None:
         self._peer = peer
         self.listen_host = listen_host
@@ -83,6 +85,10 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         # When Docker publishes UDP, inbound sources may be SNAT'd. Remember that
         # so post-handshake media/signal is attributed to the configured peer.
         self._inbound_source_natted = False
+        self._handshake_limiter = SlidingWindowLimiter(
+            limit=max(1, int(handshake_rate_limit or 10)),
+            window_seconds=60.0,
+        )
 
     @property
     def via_relay(self) -> bool:
@@ -184,6 +190,9 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
             if self.initiator:
                 return
             self._inbound_source_natted = True
+        if not self._handshake_limiter.allow():
+            self.error = "rate.handshake"
+            return
         try:
             self._on_handshake_datagram(data)
         except Exception as exc:
@@ -250,6 +259,8 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
             self._handshake_hash_hex = None
         self._peer.set_recv_cipher(self._recv_cipher)
         self._peer.set_send_cipher(self._send_cipher)
+        if self.peer_site_id > 0:
+            self._peer.peer_site_id = self.peer_site_id
         self._peer.set_noise_identity(
             pattern=self._hs.pattern,
             local_fingerprint=self._hs.local_fingerprint(),
@@ -258,7 +269,16 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
             ),
             handshake_hash_hex=self._handshake_hash_hex,
         )
+        denied = self._peer.check_deny()
+        if denied:
+            self.error = denied
+            self._handshake_complete = False
+            self._peer.reset()
+            self._hs = self._new_handshake()
+            _logger.info("arc session denied reason=%s peer=%s:%s", denied, self.peer_host, self.peer_port)
+            return
         self._peer.mark_session_ready(True)
+        self._peer.maybe_emit_session_hello()
         self._peer.maybe_emit_presence(online=True)
         self._peer.maybe_emit_talkgroup_join()
         self.error = None
@@ -289,6 +309,15 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         while True:
             await asyncio.sleep(WATCHDOG_SECONDS)
             self._peer.tick_unkey_watchdog()
+            if self._peer.disconnect_requested and self._handshake_complete:
+                reason = self._peer.status().get("deny_reason") or "disconnect"
+                self.error = str(reason)
+                self._peer.clear_disconnect_request()
+                self._peer.reset()
+                self._handshake_complete = False
+                self._hs = self._new_handshake()
+                self._inbound_source_natted = False
+                _logger.info("arc session torn down reason=%s", reason)
 
     async def _send_media(self) -> None:
         """Every 20 ms, pack radio→peer ARC1 frames (Opus NB or LPCM)."""

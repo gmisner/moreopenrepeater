@@ -68,7 +68,7 @@ wraps Noise/media in opaque ARCR. Production crypto is `noiseprotocol` via
 
 ## Not done yet
 
-- OpenArc CA / TOFU hardening beyond pins (public CA + revoke still deferred)
+- OpenArc CA / public revoke (club CA + hosted deny-list ownership undecided)
 - Gateway media path (Arc↔AllStar phase 1 = config + status; translate wiring
   deferred — [arc-allstar-gateway.md](../research/arc-allstar-gateway.md))
 - OEM kit legal (spec freeze, reference-lib license, OpenArc Certified mark —
@@ -80,6 +80,15 @@ Enabled rows in `arc_peers` each get a pairwise Noise session on the shared
 `arc_listen_port` (`api.arc_hub.ArcUdpHub`). RX mixes into one `LinkAudio` bus;
 TX fans the same radio blocks to every session-ready peer. Core `link_event`
 is OR across peers (one `LINK_ARC_NODE`).
+
+## Ops hardening (ADR 0011)
+
+- Local deny-list: `arc_deny_site_ids` / `arc_deny_pubkey_hashes` on session setup
+- `session.hello` advertises `arc_version`; major mismatch → `session.reject`
+  `version.unsupported` and tear-down
+- Link state `up` | `degraded` | `down` from loss/jitter thresholds
+- Per-peer handshake / media rate limits
+- `arc_accept_dtmf_from_link` default **false** (remote DTMF must not key macros)
 
 Related research: [arc-threat-model.md](../research/arc-threat-model.md),
 [arc-conformance-v1.md](../research/arc-conformance-v1.md),

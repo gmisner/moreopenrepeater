@@ -51,7 +51,7 @@ FACET_FIELD_NAMES: dict[str, tuple[str, ...]] = {
     'gpio_fan': ('gpio_pins', 'gpio_schedules', 'fan_output', 'fan_cm108_pin', 'fan_gpio_pin', 'fan_polarity', 'fan_run_on_minutes', 'fan_temp_c'),
     'homeassistant': ('homeassistant_url', 'homeassistant_say_result'),
     'linking': ('link_favorites', 'link_schedules', 'dmr_talkgroup_favorites', 'gmrs_mode'),
-    'arc': ('arc_enabled', 'arc_site_id', 'arc_spike_loopback', 'arc_peer_host', 'arc_peer_port', 'arc_listen_port', 'arc_noise_initiator', 'arc_noise_pattern', 'arc_site_static_key', 'arc_peer_static_pubkey', 'arc_rx_gain_db', 'arc_rx_ceiling', 'arc_relay_enabled', 'arc_relay_listen_port', 'arc_outbound_relay_host', 'arc_outbound_relay_port', 'arc_peer_site_id', 'arc_talkgroup_id', 'arc_presence_enabled', 'arc_tx_codec', 'arc_meshtastic_enabled', 'arc_meshtastic_transport', 'arc_meshtastic_host', 'arc_meshtastic_port', 'arc_meshtastic_serial_port', 'arc_peers', 'arc_allstar_gateway_enabled'),
+    'arc': ('arc_enabled', 'arc_site_id', 'arc_spike_loopback', 'arc_peer_host', 'arc_peer_port', 'arc_listen_port', 'arc_noise_initiator', 'arc_noise_pattern', 'arc_site_static_key', 'arc_peer_static_pubkey', 'arc_rx_gain_db', 'arc_rx_ceiling', 'arc_relay_enabled', 'arc_relay_listen_port', 'arc_outbound_relay_host', 'arc_outbound_relay_port', 'arc_peer_site_id', 'arc_talkgroup_id', 'arc_presence_enabled', 'arc_tx_codec', 'arc_meshtastic_enabled', 'arc_meshtastic_transport', 'arc_meshtastic_host', 'arc_meshtastic_port', 'arc_meshtastic_serial_port', 'arc_peers', 'arc_allstar_gateway_enabled', 'arc_deny_site_ids', 'arc_deny_pubkey_hashes', 'arc_degraded_loss_ratio', 'arc_degraded_jitter_ms', 'arc_handshake_rate_limit', 'arc_media_rate_limit', 'arc_accept_dtmf_from_link'),
     'backup': ('backup_enabled', 'backup_interval_hours', 'backup_keep', 'backup_include_recordings'),
     'transcription': ('transcription_engine', 'transcription_url', 'transcription_model'),
     'public_page': ('public_page_mode', 'public_page_text', 'public_page_audio', 'public_page_max_listeners'),
@@ -301,6 +301,13 @@ class RepeaterConfig:
     arc_meshtastic_serial_port: str = ""
     arc_peers: list[ArcPeerPin] = field(default_factory=list)
     arc_allstar_gateway_enabled: bool = False
+    arc_deny_site_ids: list[int] = field(default_factory=list)
+    arc_deny_pubkey_hashes: list[str] = field(default_factory=list)
+    arc_degraded_loss_ratio: float = 0.2
+    arc_degraded_jitter_ms: float = 100.0
+    arc_handshake_rate_limit: int = 10
+    arc_media_rate_limit: int = 75
+    arc_accept_dtmf_from_link: bool = False
     # --- backup ---
     backup_enabled: bool = False
     backup_interval_hours: float = 24.0
@@ -321,11 +328,19 @@ class RepeaterConfig:
     site_sensors: list[SiteSensorDef] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        from controller.config.facets.arc import coerce_arc_peers
+        from controller.config.facets.arc import (
+            coerce_arc_peers,
+            coerce_deny_pubkey_hashes,
+            coerce_deny_site_ids,
+        )
         from controller.config.facets.sensors import coerce_site_sensors
 
         object.__setattr__(self, "site_sensors", coerce_site_sensors(self.site_sensors))
         object.__setattr__(self, "arc_peers", coerce_arc_peers(self.arc_peers))
+        object.__setattr__(self, "arc_deny_site_ids", coerce_deny_site_ids(self.arc_deny_site_ids))
+        object.__setattr__(
+            self, "arc_deny_pubkey_hashes", coerce_deny_pubkey_hashes(self.arc_deny_pubkey_hashes)
+        )
 
     @property
     def identity_timing(self) -> IdentityTimingConfig:
@@ -427,6 +442,13 @@ class RepeaterConfig:
             arc_meshtastic_serial_port=self.arc_meshtastic_serial_port,
             arc_peers=self.arc_peers,
             arc_allstar_gateway_enabled=self.arc_allstar_gateway_enabled,
+            arc_deny_site_ids=self.arc_deny_site_ids,
+            arc_deny_pubkey_hashes=self.arc_deny_pubkey_hashes,
+            arc_degraded_loss_ratio=self.arc_degraded_loss_ratio,
+            arc_degraded_jitter_ms=self.arc_degraded_jitter_ms,
+            arc_handshake_rate_limit=self.arc_handshake_rate_limit,
+            arc_media_rate_limit=self.arc_media_rate_limit,
+            arc_accept_dtmf_from_link=self.arc_accept_dtmf_from_link,
         )
 
     @property

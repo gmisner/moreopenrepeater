@@ -17,7 +17,12 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Union
 
 from audio_io.patch import LinkAudio
-from controller.config.facets.arc import ArcPeerPin, coerce_arc_peers
+from controller.config.facets.arc import (
+    ArcPeerPin,
+    coerce_arc_peers,
+    coerce_deny_pubkey_hashes,
+    coerce_deny_site_ids,
+)
 
 from .arc_allstar_gateway import ArcAllStarGateway
 from .arc_hub import ArcHubPeerSpec, ArcUdpHub
@@ -299,6 +304,52 @@ class ArcModule:
     def gmrs_mode(self) -> bool:
         return bool(self._field("gmrs_mode", False))
 
+    @property
+    def deny_site_ids(self) -> list[int]:
+        try:
+            return coerce_deny_site_ids(self._field("arc_deny_site_ids", []) or [])
+        except TypeError:
+            return []
+
+    @property
+    def deny_pubkey_hashes(self) -> list[str]:
+        try:
+            return coerce_deny_pubkey_hashes(self._field("arc_deny_pubkey_hashes", []) or [])
+        except TypeError:
+            return []
+
+    @property
+    def degraded_loss_ratio(self) -> float:
+        try:
+            return max(0.0, min(1.0, float(self._field("arc_degraded_loss_ratio", 0.2) or 0.2)))
+        except (TypeError, ValueError):
+            return 0.2
+
+    @property
+    def degraded_jitter_ms(self) -> float:
+        try:
+            return max(0.0, float(self._field("arc_degraded_jitter_ms", 100.0) or 100.0))
+        except (TypeError, ValueError):
+            return 100.0
+
+    @property
+    def handshake_rate_limit(self) -> int:
+        try:
+            return max(1, int(self._field("arc_handshake_rate_limit", 10) or 10))
+        except (TypeError, ValueError):
+            return 10
+
+    @property
+    def media_rate_limit(self) -> int:
+        try:
+            return max(1, int(self._field("arc_media_rate_limit", 75) or 75))
+        except (TypeError, ValueError):
+            return 75
+
+    @property
+    def accept_dtmf_from_link(self) -> bool:
+        return bool(self._field("arc_accept_dtmf_from_link", False))
+
     def _sample_rate(self) -> int:
         renderer = getattr(self._service, "renderer", None) if self._service is not None else None
         return getattr(renderer, "sample_rate", None) or 16000
@@ -343,9 +394,10 @@ class ArcModule:
         any_linked = any(live.get("linked") for live in lives.values())
         any_keyed = any(live.get("keyed") for live in lives.values())
         any_ready = any(live.get("session_ready") for live in lives.values())
+        any_degraded = any(live.get("degraded") for live in lives.values())
         link_state = "down"
         if any_linked or any_ready:
-            link_state = "up"
+            link_state = "degraded" if any_degraded else "up"
         if any_keyed:
             link_state = "keyed"
         configured = self.configured_peers()
@@ -404,6 +456,11 @@ class ArcModule:
             "link_state": link_state,
             "ready_peers": sum(1 for live in lives.values() if live.get("session_ready")),
             "peer_sessions": len(self._sessions),
+            "deny_site_ids": self.deny_site_ids,
+            "deny_pubkey_hashes": self.deny_pubkey_hashes,
+            "accept_dtmf_from_link": self.accept_dtmf_from_link,
+            "handshake_rate_limit": self.handshake_rate_limit,
+            "media_rate_limit": self.media_rate_limit,
             "node_id": LINK_ARC_NODE,
             "started": self._started and reason is None,
             "blocked_reason": reason,
@@ -477,11 +534,22 @@ class ArcModule:
             return
         rate = self._sample_rate()
         self._link = LinkAudio(rate)
-        for session in self._sessions:
+        dialable = self.dialable_peers()
+        for index, session in enumerate(self._sessions):
+            pin = dialable[index] if index < len(dialable) else None
             session.rx_gain_db = self.rx_gain_db
             session.rx_ceiling = self.rx_ceiling
             session.configure_identity(self.site_id, talkgroup_id=self.talkgroup_id)
             session.configure_presence(self.presence_enabled)
+            session.configure_policy(
+                accept_dtmf_from_link=self.accept_dtmf_from_link,
+                degraded_loss_ratio=self.degraded_loss_ratio,
+                degraded_jitter_ms=self.degraded_jitter_ms,
+                media_rate_limit=self.media_rate_limit,
+                peer_site_id=pin.site_id if pin is not None else self.peer_site_id,
+                deny_site_ids=self.deny_site_ids,
+                deny_pubkey_hashes=self.deny_pubkey_hashes,
+            )
             session.attach_audio(self._link, rate)
             session.set_tx_codec(self.tx_codec)
         output = getattr(self._service, "audio_output", None) if self._service is not None else None
@@ -528,6 +596,7 @@ class ArcModule:
                 noise_pattern=self.noise_pattern,
                 local_static_key=self.site_static_key or None,
                 peer_static_pubkey=pin.static_pubkey or self.peer_static_pubkey or None,
+                handshake_rate_limit=self.handshake_rate_limit,
             )
         else:
             specs = [
@@ -554,6 +623,7 @@ class ArcModule:
                 noise_pattern=self.noise_pattern,
                 local_static_key=self.site_static_key or None,
                 shared_link=self._link,
+                handshake_rate_limit=self.handshake_rate_limit,
             )
         await transport.start()
         self._transport = transport
@@ -607,6 +677,10 @@ class ArcModule:
     def tick(self) -> None:
         for session in self._sessions:
             session.tick_unkey_watchdog()
+            if session.session_ready:
+                denied = session.check_deny()
+                if denied:
+                    session._request_disconnect(denied)
 
     def run_spike_loopback(self) -> str:
         reason = self.blocked_reason()

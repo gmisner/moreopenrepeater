@@ -61,7 +61,6 @@ Skip cleanly when optional deps are absent, same policy as v0.
 
 ## Next (deferred)
 
-- Version-major reject, degraded thresholds, deny-list disconnect (ADR 0011)
-- DTMF-from-link default-off assertion
-- Deny-list disconnect (ADR 0011 §9)
 - OEM cert freeze (legal gate)
+- OpenArc public CA / hosted deny-list ownership
+- AllStar gateway translate lab (phase 2+)

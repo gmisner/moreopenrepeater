@@ -11,6 +11,7 @@ import {
   Switch,
   Table,
   Text,
+  Textarea,
   TextInput,
   Title,
 } from "@mantine/core";
@@ -184,6 +185,13 @@ type ArcValues = {
   arc_meshtastic_serial_port: string;
   arc_peers: ArcPeerPin[];
   arc_allstar_gateway_enabled: boolean;
+  arc_deny_site_ids: number[];
+  arc_deny_pubkey_hashes: string[];
+  arc_degraded_loss_ratio: number;
+  arc_degraded_jitter_ms: number;
+  arc_handshake_rate_limit: number;
+  arc_media_rate_limit: number;
+  arc_accept_dtmf_from_link: boolean;
 };
 
 const emptyPeerPin = (): ArcPeerPin => ({
@@ -223,6 +231,13 @@ const ARC_KEYS = [
   "arc_meshtastic_serial_port",
   "arc_peers",
   "arc_allstar_gateway_enabled",
+  "arc_deny_site_ids",
+  "arc_deny_pubkey_hashes",
+  "arc_degraded_loss_ratio",
+  "arc_degraded_jitter_ms",
+  "arc_handshake_rate_limit",
+  "arc_media_rate_limit",
+  "arc_accept_dtmf_from_link",
 ] as (keyof ArcValues)[];
 
 const ARC_DEFAULTS: ArcValues = {
@@ -253,6 +268,13 @@ const ARC_DEFAULTS: ArcValues = {
   arc_meshtastic_serial_port: "",
   arc_peers: [],
   arc_allstar_gateway_enabled: false,
+  arc_deny_site_ids: [],
+  arc_deny_pubkey_hashes: [],
+  arc_degraded_loss_ratio: 0.2,
+  arc_degraded_jitter_ms: 100,
+  arc_handshake_rate_limit: 10,
+  arc_media_rate_limit: 75,
+  arc_accept_dtmf_from_link: false,
 };
 
 const MESH_TRANSPORT_OPTIONS = [
@@ -1046,6 +1068,95 @@ export function Arc() {
                 max={65535}
                 onChange={(value) =>
                   slice.setField("arc_outbound_relay_port", typeof value === "number" ? value : 0)
+                }
+              />
+            </SimpleGrid>
+
+            <Title order={3} mt="sm">
+              Path health &amp; revoke
+            </Title>
+            <Text size="sm" c="dimmed">
+              ADR 0011: deny-list on session setup, degraded thresholds, rate limits, and DTMF-from-link
+              (off by default).
+            </Text>
+            <Switch
+              label="Accept DTMF from linked Arc sites (macros)"
+              description="Default off. Remote DTMF must not key local macros unless you opt in."
+              checked={slice.values.arc_accept_dtmf_from_link}
+              onChange={(event) =>
+                slice.setField("arc_accept_dtmf_from_link", event.currentTarget.checked)
+              }
+            />
+            <Textarea
+              label={labeled(
+                "Deny site IDs",
+                "Comma-separated Arc site_ids refused on session setup (local list; ADR 0011 §9).",
+              )}
+              minRows={2}
+              value={(slice.values.arc_deny_site_ids || []).join(", ")}
+              onChange={(event) => {
+                const ids = event.currentTarget.value
+                  .split(/[\s,]+/)
+                  .map((part) => Number.parseInt(part, 10))
+                  .filter((n) => Number.isFinite(n) && n > 0);
+                slice.setField("arc_deny_site_ids", ids);
+              }}
+            />
+            <Textarea
+              label={labeled(
+                "Deny pubkey fingerprints",
+                "Comma-separated SHA-256 hex prefixes of peer static public keys.",
+              )}
+              minRows={2}
+              value={(slice.values.arc_deny_pubkey_hashes || []).join(", ")}
+              onChange={(event) => {
+                const hashes = event.currentTarget.value
+                  .split(/[\s,]+/)
+                  .map((part) => part.trim().toLowerCase())
+                  .filter((part) => part.length >= 8);
+                slice.setField("arc_deny_pubkey_hashes", hashes);
+              }}
+            />
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              <NumberInput
+                label={labeled("Degraded loss ratio", "0–1. Session stays up but status shows degraded.")}
+                value={slice.values.arc_degraded_loss_ratio}
+                min={0}
+                max={1}
+                step={0.05}
+                decimalScale={2}
+                onChange={(value) =>
+                  slice.setField(
+                    "arc_degraded_loss_ratio",
+                    typeof value === "number" ? value : 0.2,
+                  )
+                }
+              />
+              <NumberInput
+                label={labeled("Degraded jitter (ms)", "Inter-frame gap above this marks degraded.")}
+                value={slice.values.arc_degraded_jitter_ms}
+                min={0}
+                max={5000}
+                onChange={(value) =>
+                  slice.setField("arc_degraded_jitter_ms", typeof value === "number" ? value : 100)
+                }
+              />
+              <NumberInput
+                label={labeled("Handshake rate limit", "Max handshake datagrams per peer per 60s.")}
+                value={slice.values.arc_handshake_rate_limit}
+                min={1}
+                max={1000}
+                onChange={(value) =>
+                  slice.setField("arc_handshake_rate_limit", typeof value === "number" ? value : 10)
+                }
+              />
+              <NumberInput
+                label={labeled("Media rate limit", "Max media datagrams per peer per second.")}
+                value={slice.values.arc_media_rate_limit}
+                min={1}
+                max={500}
+                onChange={(value) =>
+                  slice.setField("arc_media_rate_limit", typeof value === "number" ? value : 75)
                 }
               />
             </SimpleGrid>

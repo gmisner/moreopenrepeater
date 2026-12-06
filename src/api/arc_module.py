@@ -17,7 +17,9 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
 from audio_io.patch import LinkAudio
+from controller.config.facets.arc import ArcPeerPin, coerce_arc_peers
 
+from .arc_allstar_gateway import ArcAllStarGateway
 from .arc_meshtastic_bridge import ArcMeshtasticBridge
 from .arc_peer import ArcPeerSession
 from .arc_relay import ArcRelayServer
@@ -49,6 +51,7 @@ class ArcModule:
         self._relay: Optional[ArcRelayServer] = None
         self._link: Optional[LinkAudio] = None
         self._meshtastic = ArcMeshtasticBridge(config, on_telemetry=self._on_meshtastic_telemetry)
+        self._allstar_gateway = ArcAllStarGateway(config)
         if service is not None:
             self._peer = ArcPeerSession(service)
 
@@ -89,12 +92,60 @@ class ArcModule:
     def spike_loopback(self) -> bool:
         return bool(self._field("arc_spike_loopback", False))
 
+    def configured_peers(self) -> list[ArcPeerPin]:
+        """Peer pin table: ``arc_peers`` when set, else a single legacy row."""
+        try:
+            peers = coerce_arc_peers(self._field("arc_peers", []) or [])
+        except TypeError:
+            peers = []
+        if peers:
+            return peers
+        host = str(self._field("arc_peer_host", "") or "").strip()
+        try:
+            port = int(self._field("arc_peer_port", 0) or 0) & 0xFFFF
+        except (TypeError, ValueError):
+            port = 0
+        try:
+            site_id = int(self._field("arc_peer_site_id", 0) or 0) & 0xFFFFFFFF
+        except (TypeError, ValueError):
+            site_id = 0
+        pubkey = str(self._field("arc_peer_static_pubkey", "") or "").strip()
+        if not host and port <= 0 and site_id <= 0 and not pubkey:
+            return []
+        return [
+            ArcPeerPin(
+                host=host,
+                port=port,
+                site_id=site_id,
+                static_pubkey=pubkey,
+                label="",
+                enabled=True,
+            )
+        ]
+
+    def primary_peer(self) -> Optional[ArcPeerPin]:
+        """First enabled peer with a dialable host:port (or site_id for relay)."""
+        for peer in self.configured_peers():
+            if not peer.enabled:
+                continue
+            if peer.host and peer.port > 0:
+                return peer
+            if peer.site_id > 0:
+                return peer
+        return None
+
     @property
     def peer_host(self) -> str:
+        primary = self.primary_peer()
+        if primary is not None and primary.host:
+            return primary.host
         return str(self._field("arc_peer_host", "") or "").strip()
 
     @property
     def peer_port(self) -> int:
+        primary = self.primary_peer()
+        if primary is not None and primary.port > 0:
+            return primary.port
         try:
             return int(self._field("arc_peer_port", 0) or 0) & 0xFFFF
         except (TypeError, ValueError):
@@ -122,6 +173,9 @@ class ArcModule:
 
     @property
     def peer_static_pubkey(self) -> str:
+        primary = self.primary_peer()
+        if primary is not None and primary.static_pubkey:
+            return primary.static_pubkey
         return str(self._field("arc_peer_static_pubkey", "") or "").strip()
 
     @property
@@ -174,6 +228,9 @@ class ArcModule:
 
     @property
     def peer_site_id(self) -> int:
+        primary = self.primary_peer()
+        if primary is not None and primary.site_id > 0:
+            return primary.site_id
         try:
             return int(self._field("arc_peer_site_id", 0) or 0) & 0xFFFFFFFF
         except (TypeError, ValueError):
@@ -225,15 +282,48 @@ class ArcModule:
 
     def status(self) -> dict[str, Any]:
         reason = self.blocked_reason()
-        peer = self._peer.status() if self._peer else None
+        live = self._peer.status() if self._peer else None
         link_state = "down"
-        if peer and peer.get("linked"):
+        if live and live.get("linked"):
             link_state = "up"
-        if peer and peer.get("keyed"):
+        if live and live.get("keyed"):
             link_state = "keyed"
-        peers = []
-        if peer and (peer.get("peer_host") or peer.get("linked") or peer.get("session_ready")):
-            peers = [peer]
+        configured = self.configured_peers()
+        primary_index: Optional[int] = None
+        for index, pin in enumerate(configured):
+            if not pin.enabled:
+                continue
+            if (pin.host and pin.port > 0) or pin.site_id > 0:
+                primary_index = index
+                break
+        peers: list[dict[str, Any]] = []
+        for index, pin in enumerate(configured):
+            is_primary = primary_index is not None and index == primary_index
+            row: dict[str, Any] = {
+                "index": index,
+                "label": pin.label or None,
+                "enabled": pin.enabled,
+                "peer_host": pin.host,
+                "peer_port": pin.port,
+                "peer_site_id": pin.site_id,
+                "primary": is_primary,
+                "configured": True,
+                "session_ready": False,
+                "linked": False,
+                "keyed": False,
+            }
+            if pin.static_pubkey:
+                row["peer_pin_configured"] = True
+            is_live = (
+                live
+                and is_primary
+                and (live.get("peer_host") or live.get("linked") or live.get("session_ready"))
+            )
+            if is_live:
+                row = {**row, **live, "index": index, "primary": True, "configured": True}
+            peers.append(row)
+        if not peers and live and (live.get("peer_host") or live.get("linked") or live.get("session_ready")):
+            peers = [live]
         out = {
             "enabled": self.enabled,
             "active": reason is None,
@@ -257,10 +347,12 @@ class ArcModule:
             "node_id": LINK_ARC_NODE,
             "started": self._started and reason is None,
             "blocked_reason": reason,
+            "site_static_key_set": bool(self.site_static_key),
             "peers": peers,
             "transport": self._transport.status() if self._transport else None,
             "relay": self._relay.status() if self._relay else None,
             "meshtastic": self._meshtastic.status(),
+            "allstar_gateway": self._allstar_gateway.status(),
         }
         return out
 

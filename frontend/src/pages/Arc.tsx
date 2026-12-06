@@ -1,6 +1,7 @@
 import {
   Alert,
   Badge,
+  Button,
   Card,
   Group,
   NumberInput,
@@ -8,16 +9,18 @@ import {
   SimpleGrid,
   Stack,
   Switch,
+  Table,
   Text,
   TextInput,
   Title,
 } from "@mantine/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
+import { ActionsHeader } from "../components/ActionsHeader";
 import { ConfigActions } from "../components/ConfigActions";
 import { labeled } from "../components/FieldHint";
 import { ErrorCard, LoadingBlock } from "../components/StateCards";
-import { useConfigSlice } from "../config";
+import { notifyError, notifySuccess, useConfigSlice } from "../config";
 import { Page } from "../layout/AppShell";
 
 /** Background status refresh — keep light for on-Pi Chromium. */
@@ -67,7 +70,23 @@ type ArcMeshtasticStatus = {
   note?: string;
 };
 
+type ArcPeerPin = {
+  host: string;
+  port: number;
+  site_id: number;
+  static_pubkey: string;
+  label: string;
+  enabled: boolean;
+};
+
 type ArcPeerRow = {
+  index?: number;
+  label?: string | null;
+  enabled?: boolean;
+  primary?: boolean;
+  configured?: boolean;
+  peer_pin_configured?: boolean;
+  peer_site_id?: number;
   node_id?: string;
   linked?: boolean;
   keyed?: boolean;
@@ -122,10 +141,17 @@ type ArcStatus = {
   node_id: string;
   started: boolean;
   blocked_reason: string | null;
+  site_static_key_set?: boolean;
   peers: ArcPeerRow[];
   transport: Record<string, unknown> | null;
   relay: Record<string, unknown> | null;
   meshtastic?: ArcMeshtasticStatus | null;
+  allstar_gateway?: {
+    enabled?: boolean;
+    phase?: number;
+    wired?: boolean;
+    note?: string;
+  } | null;
 };
 
 type ArcValues = {
@@ -154,7 +180,18 @@ type ArcValues = {
   arc_meshtastic_host: string;
   arc_meshtastic_port: number;
   arc_meshtastic_serial_port: string;
+  arc_peers: ArcPeerPin[];
+  arc_allstar_gateway_enabled: boolean;
 };
+
+const emptyPeerPin = (): ArcPeerPin => ({
+  host: "",
+  port: 0,
+  site_id: 0,
+  static_pubkey: "",
+  label: "",
+  enabled: true,
+});
 
 const ARC_KEYS = [
   "arc_enabled",
@@ -182,6 +219,8 @@ const ARC_KEYS = [
   "arc_meshtastic_host",
   "arc_meshtastic_port",
   "arc_meshtastic_serial_port",
+  "arc_peers",
+  "arc_allstar_gateway_enabled",
 ] as (keyof ArcValues)[];
 
 const ARC_DEFAULTS: ArcValues = {
@@ -210,6 +249,8 @@ const ARC_DEFAULTS: ArcValues = {
   arc_meshtastic_host: "",
   arc_meshtastic_port: 4403,
   arc_meshtastic_serial_port: "",
+  arc_peers: [],
+  arc_allstar_gateway_enabled: false,
 };
 
 const MESH_TRANSPORT_OPTIONS = [
@@ -369,12 +410,58 @@ export function Arc() {
   }, [refresh]);
 
   const summary = status ? statusSummary(status) : null;
-  const peer = status?.peers?.[0];
+  const peerRows = status?.peers ?? [];
+  const peer = peerRows.find((row) => row.primary) ?? peerRows[0];
   const mesh = status?.meshtastic ?? null;
   const meshSummary = meshBadge(mesh);
   const localMesh = mesh?.last_telemetry ?? null;
   const remoteMesh = peer?.last_remote_telemetry ?? null;
   const meshTransport = slice.values.arc_meshtastic_transport === "serial" ? "serial" : "tcp";
+  const keySet = Boolean(status?.site_static_key_set);
+  const gateway = status?.allstar_gateway ?? null;
+
+  const peerPins = useMemo(() => {
+    const configured = Array.isArray(slice.values.arc_peers) ? slice.values.arc_peers : [];
+    if (configured.length > 0) return configured;
+    if (
+      slice.values.arc_peer_host ||
+      slice.values.arc_peer_port ||
+      slice.values.arc_peer_site_id ||
+      slice.values.arc_peer_static_pubkey
+    ) {
+      return [
+        {
+          host: slice.values.arc_peer_host,
+          port: slice.values.arc_peer_port,
+          site_id: slice.values.arc_peer_site_id,
+          static_pubkey: slice.values.arc_peer_static_pubkey,
+          label: "",
+          enabled: true,
+        },
+      ];
+    }
+    return [];
+  }, [
+    slice.values.arc_peers,
+    slice.values.arc_peer_host,
+    slice.values.arc_peer_port,
+    slice.values.arc_peer_site_id,
+    slice.values.arc_peer_static_pubkey,
+  ]);
+
+  const setPeerPins = (next: ArcPeerPin[]) => {
+    slice.setField("arc_peers", next);
+    const primary =
+      next.find((row) => row.enabled && ((row.host && row.port > 0) || row.site_id > 0)) ??
+      next.find((row) => row.enabled) ??
+      next[0];
+    if (primary) {
+      slice.setField("arc_peer_host", primary.host);
+      slice.setField("arc_peer_port", primary.port);
+      slice.setField("arc_peer_site_id", primary.site_id);
+      slice.setField("arc_peer_static_pubkey", primary.static_pubkey);
+    }
+  };
 
   return (
     <Page
@@ -431,6 +518,51 @@ export function Arc() {
                     {status.via_outbound_relay ? "yes" : "no"}
                   </Stat>
                 </Stats>
+                {peerRows.length > 0 ? (
+                  <Table.ScrollContainer minWidth={420}>
+                    <Table striped highlightOnHover withTableBorder>
+                      <Table.Thead>
+                        <Table.Tr>
+                          <Table.Th>Peer</Table.Th>
+                          <Table.Th>Role</Table.Th>
+                          <Table.Th>Session</Table.Th>
+                        </Table.Tr>
+                      </Table.Thead>
+                      <Table.Tbody>
+                        {peerRows.map((row, index) => (
+                          <Table.Tr key={`${row.peer_host ?? ""}:${row.peer_port ?? 0}:${index}`}>
+                            <Table.Td>
+                              <Text size="sm" fw={600}>
+                                {row.label || peerLabel(row)}
+                              </Text>
+                              {row.label ? (
+                                <Text size="xs" c="dimmed">
+                                  {peerLabel(row)}
+                                </Text>
+                              ) : null}
+                            </Table.Td>
+                            <Table.Td>
+                              <Text size="sm">
+                                {row.primary ? "Primary" : row.enabled === false ? "Off" : "Pinned"}
+                              </Text>
+                            </Table.Td>
+                            <Table.Td>
+                              <Text size="sm">
+                                {row.session_ready
+                                  ? row.keyed
+                                    ? "Keyed"
+                                    : "Ready"
+                                  : row.linked
+                                    ? "Linked"
+                                    : "Idle"}
+                              </Text>
+                            </Table.Td>
+                          </Table.Tr>
+                        ))}
+                      </Table.Tbody>
+                    </Table>
+                  </Table.ScrollContainer>
+                ) : null}
                 {peer ? (
                   <Text size="sm" c="dimmed">
                     Session {peer.session_ready ? "ready" : "not ready"} · {peerLabel(peer)}
@@ -613,25 +745,6 @@ export function Arc() {
                 max={65535}
                 onChange={(value) => slice.setField("arc_listen_port", typeof value === "number" ? value : 0)}
               />
-              <TextInput
-                label={labeled("Peer host", "Pinned peer hostname or IP. Empty means no direct peer.")}
-                value={slice.values.arc_peer_host}
-                onChange={(event) => slice.setField("arc_peer_host", event.currentTarget.value)}
-              />
-              <NumberInput
-                label={labeled("Peer port", "Pinned peer UDP port. 0 means unset.")}
-                value={slice.values.arc_peer_port}
-                min={0}
-                max={65535}
-                onChange={(value) => slice.setField("arc_peer_port", typeof value === "number" ? value : 0)}
-              />
-              <NumberInput
-                label={labeled("Peer site ID", "Remote site id when dialing through a relay.")}
-                value={slice.values.arc_peer_site_id}
-                min={0}
-                max={0xffffffff}
-                onChange={(value) => slice.setField("arc_peer_site_id", typeof value === "number" ? value : 0)}
-              />
               <Select
                 label={labeled(
                   "TX codec",
@@ -643,6 +756,140 @@ export function Arc() {
                 allowDeselect={false}
               />
             </SimpleGrid>
+            <Title order={3} mt="sm">
+              Peer table
+            </Title>
+            <Text size="sm" c="dimmed">
+              Pin one or more peers. The first enabled row with a host:port (or site id for relay dial)
+              is the active session for now; concurrent N-session mix is next.
+            </Text>
+            <Table.ScrollContainer minWidth={640}>
+              <Table striped highlightOnHover>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Label</Table.Th>
+                    <Table.Th>Host</Table.Th>
+                    <Table.Th>Port</Table.Th>
+                    <Table.Th>Site ID</Table.Th>
+                    <Table.Th>Pubkey</Table.Th>
+                    <Table.Th>On</Table.Th>
+                    <ActionsHeader />
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {peerPins.map((row, index) => (
+                    <Table.Tr key={index}>
+                      <Table.Td>
+                        <TextInput
+                          value={row.label}
+                          maxLength={40}
+                          placeholder="Optional"
+                          onChange={(event) => {
+                            const next = peerPins.map((peer, i) =>
+                              i === index ? { ...peer, label: event.currentTarget.value } : peer,
+                            );
+                            setPeerPins(next);
+                          }}
+                        />
+                      </Table.Td>
+                      <Table.Td>
+                        <TextInput
+                          value={row.host}
+                          placeholder="host or IP"
+                          onChange={(event) => {
+                            const next = peerPins.map((peer, i) =>
+                              i === index ? { ...peer, host: event.currentTarget.value } : peer,
+                            );
+                            setPeerPins(next);
+                          }}
+                        />
+                      </Table.Td>
+                      <Table.Td>
+                        <NumberInput
+                          value={row.port}
+                          min={0}
+                          max={65535}
+                          onChange={(value) => {
+                            const next = peerPins.map((peer, i) =>
+                              i === index
+                                ? { ...peer, port: typeof value === "number" ? value : 0 }
+                                : peer,
+                            );
+                            setPeerPins(next);
+                          }}
+                        />
+                      </Table.Td>
+                      <Table.Td>
+                        <NumberInput
+                          value={row.site_id}
+                          min={0}
+                          max={0xffffffff}
+                          onChange={(value) => {
+                            const next = peerPins.map((peer, i) =>
+                              i === index
+                                ? { ...peer, site_id: typeof value === "number" ? value : 0 }
+                                : peer,
+                            );
+                            setPeerPins(next);
+                          }}
+                        />
+                      </Table.Td>
+                      <Table.Td>
+                        <TextInput
+                          value={row.static_pubkey}
+                          placeholder="64 hex"
+                          onChange={(event) => {
+                            const next = peerPins.map((peer, i) =>
+                              i === index
+                                ? { ...peer, static_pubkey: event.currentTarget.value }
+                                : peer,
+                            );
+                            setPeerPins(next);
+                          }}
+                        />
+                      </Table.Td>
+                      <Table.Td>
+                        <Switch
+                          checked={row.enabled}
+                          onChange={(event) => {
+                            const next = peerPins.map((peer, i) =>
+                              i === index ? { ...peer, enabled: event.currentTarget.checked } : peer,
+                            );
+                            setPeerPins(next);
+                          }}
+                          aria-label={`Enable peer ${index + 1}`}
+                        />
+                      </Table.Td>
+                      <Table.Td>
+                        <Button
+                          size="compact-sm"
+                          color="red"
+                          variant="subtle"
+                          onClick={() => setPeerPins(peerPins.filter((_, i) => i !== index))}
+                        >
+                          Remove
+                        </Button>
+                      </Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+            {peerPins.length === 0 ? (
+              <Text size="sm" c="dimmed">
+                No peers yet. Add a pin or keep using a single legacy host/port.
+              </Text>
+            ) : null}
+            <Group>
+              <Button
+                type="button"
+                variant="subtle"
+                disabled={peerPins.length >= 16}
+                onClick={() => setPeerPins([...peerPins, emptyPeerPin()])}
+              >
+                Add peer
+              </Button>
+            </Group>
             <Switch
               label="Noise initiator (this side starts the handshake)"
               checked={slice.values.arc_noise_initiator}
@@ -673,15 +920,25 @@ export function Arc() {
               <TextInput
                 label={labeled(
                   "Site static key (hex)",
-                  "Optional persistent X25519 private key (64 hex). Empty = ephemeral each start.",
+                  keySet
+                    ? "Write-only. Leave blank to keep the saved key; paste a new 64-hex value to replace."
+                    : "Optional persistent X25519 private key (64 hex). Empty = ephemeral each start.",
                 )}
+                type="password"
+                autoComplete="new-password"
+                placeholder={keySet ? "******" : undefined}
+                description={
+                  keySet
+                    ? "A key is saved on this site. It is never returned by GET /api/config or backups."
+                    : undefined
+                }
                 value={slice.values.arc_site_static_key}
                 onChange={(event) => slice.setField("arc_site_static_key", event.currentTarget.value)}
               />
               <TextInput
                 label={labeled(
                   "Peer static pubkey (hex)",
-                  "Pin for IK / TOFU. 64 hex chars. Never pasted into logs.",
+                  "Pin for IK / TOFU on the primary peer. Prefer the peer table pubkey column.",
                 )}
                 value={slice.values.arc_peer_static_pubkey}
                 onChange={(event) =>
@@ -689,6 +946,30 @@ export function Arc() {
                 }
               />
             </SimpleGrid>
+            {keySet ? (
+              <Button
+                type="button"
+                variant="subtle"
+                color="red"
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      await api("/api/config", {
+                        method: "PUT",
+                        json: { clear_arc_site_static_key: true },
+                      });
+                      slice.setField("arc_site_static_key", "");
+                      notifySuccess("Site static key cleared");
+                      await refresh();
+                    } catch (error) {
+                      notifyError(error);
+                    }
+                  })();
+                }}
+              >
+                Clear saved site static key
+              </Button>
+            ) : null}
             <Switch
               label="Emit private presence.announce after session up"
               checked={slice.values.arc_presence_enabled}
@@ -760,6 +1041,26 @@ export function Arc() {
                 }
               />
             </SimpleGrid>
+
+            <Title order={3} mt="sm">
+              AllStar gateway
+            </Title>
+            <Text size="sm" c="dimmed">
+              {gateway?.note ||
+                "Optional translate-only Arc↔AllStar adapter. Phase 1 is config + status; media path not wired."}
+            </Text>
+            <Switch
+              label="Enable Arc↔AllStar gateway (scaffold)"
+              checked={slice.values.arc_allstar_gateway_enabled}
+              onChange={(event) =>
+                slice.setField("arc_allstar_gateway_enabled", event.currentTarget.checked)
+              }
+            />
+            {gateway ? (
+              <Text size="sm" c="dimmed">
+                Phase {gateway.phase ?? "?"} · wired {gateway.wired ? "yes" : "no"}
+              </Text>
+            ) : null}
 
             <Title order={3} mt="sm">
               Meshtastic bridge

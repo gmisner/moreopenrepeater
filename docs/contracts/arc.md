@@ -68,10 +68,10 @@ wraps Noise/media in opaque ARCR. Production crypto is `noiseprotocol` via
 
 ## Not done yet
 
-- Multi-peer table (N>1 production mesh UI / session table beyond one pinned peer)
+- Concurrent N-peer sessions (config/UI table landed; only primary dials today)
 - OpenArc CA / TOFU hardening beyond pins (public CA + revoke still deferred)
-- Gateway extract (Arc↔AllStar translate-only module — research only:
-  [arc-allstar-gateway.md](../research/arc-allstar-gateway.md))
+- Gateway media path (Arc↔AllStar phase 1 = config + status; translate wiring
+  deferred — [arc-allstar-gateway.md](../research/arc-allstar-gateway.md))
 - OEM kit legal (spec freeze, reference-lib license, OpenArc Certified mark —
   [arc-oem-kit-outline.md](../research/arc-oem-kit-outline.md))
 

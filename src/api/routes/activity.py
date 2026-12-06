@@ -75,9 +75,13 @@ def register(
 
     @app.get("/api/snapshot", response_model=SnapshotModel, dependencies=auth_dependencies)
     def get_snapshot() -> SnapshotModel:
-        return SnapshotModel(**service.export_snapshot())
+        from ..config_privacy import redact_snapshot_secrets
+
+        return SnapshotModel(**redact_snapshot_secrets(service.export_snapshot()))
 
     @app.post("/api/snapshot", response_model=SnapshotModel, dependencies=auth_dependencies)
     async def post_snapshot(snapshot: SnapshotImportRequest) -> SnapshotModel:
+        from ..config_privacy import redact_snapshot_secrets
+
         await service.command("import_snapshot", snapshot=snapshot_to_import(snapshot))
-        return SnapshotModel(**service.export_snapshot())
+        return SnapshotModel(**redact_snapshot_secrets(service.export_snapshot()))

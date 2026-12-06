@@ -125,6 +125,17 @@ class DmrTalkgroupFavorite(BaseModel):
     slot: int = Field(default=2, ge=1, le=2)
 
 
+class ArcPeerPin(BaseModel):
+    """One Arc peer pin in the multi-peer table (#393)."""
+
+    host: str = Field(default="", max_length=255)
+    port: int = Field(default=0, ge=0, le=65535)
+    site_id: int = Field(default=0, ge=0, le=0xFFFFFFFF)
+    static_pubkey: str = Field(default="", max_length=128)
+    label: str = Field(default="", max_length=40)
+    enabled: bool = True
+
+
 class LinkSchedule(BaseModel):
     node: NodeNumber
     name: str = Field(default="", max_length=40)
@@ -434,6 +445,9 @@ class ConfigUpdateRequest(BaseModel):
     arc_meshtastic_host: Optional[str] = Field(default=None, max_length=255)
     arc_meshtastic_port: Optional[int] = Field(default=None, ge=0, le=65535)
     arc_meshtastic_serial_port: Optional[str] = Field(default=None, max_length=255)
+    arc_peers: Optional[list[ArcPeerPin]] = Field(default=None, max_length=16)
+    arc_allstar_gateway_enabled: Optional[bool] = None
+    clear_arc_site_static_key: bool = False
     # --- facet: net ---
     net_name: Optional[str] = Field(default=None, min_length=1, max_length=60)
     net_tot_duration: Optional[float] = Field(default=None, ge=30, le=3600)

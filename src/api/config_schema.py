@@ -46,7 +46,9 @@ def clear_field_names() -> tuple[str, ...]:
 
 
 def config_response_from_repeater(config: RepeaterConfig) -> ConfigResponse:
-    return ConfigResponse.model_validate(config.to_flat_dict())
+    from .config_privacy import redact_config_secrets
+
+    return ConfigResponse.model_validate(redact_config_secrets(config.to_flat_dict()))
 
 
 def repeater_from_config_response(response: ConfigResponse) -> RepeaterConfig:

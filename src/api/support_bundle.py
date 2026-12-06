@@ -273,8 +273,10 @@ def bundle_callsign(service: ApiCoreHandle) -> str:
 def _settings_for_bundle(service: ApiCoreHandle) -> dict:
     """The core's settings, or a short note saying they could not be read. Never an old copy, and never anything
     beyond what `export_snapshot` already gives (the bundle exists to be sent to a helper, so the note carries no detail)."""
+    from .config_privacy import redact_snapshot_secrets
+
     try:
-        return service.export_snapshot()
+        return redact_snapshot_secrets(service.export_snapshot())
     except CoreUnavailable:
         return {"settings": CORE_NOT_REACHABLE}
 

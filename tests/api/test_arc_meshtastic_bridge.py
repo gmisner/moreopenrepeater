@@ -24,7 +24,7 @@ def test_defaults_off_and_not_connected():
     bridge = ArcMeshtasticBridge(lambda: RepeaterConfig())
     status = bridge.status()
     assert status["enabled"] is False
-    assert status["phase"] == 2
+    assert status["phase"] == 3
     assert status["connected"] is False
     assert status["hardware_open"] is False
     assert status["last_telemetry"] is None

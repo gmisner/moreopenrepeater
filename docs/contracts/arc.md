@@ -68,7 +68,5 @@ wraps Noise/media in opaque ARCR. Production crypto is `noiseprotocol` via
 
 ## Not done yet
 
-- Meshtastic phase 3: emit Arc `telemetry.report` when a peer is up —
-  [arc-meshtastic-telemetry-bridge.md](../research/arc-meshtastic-telemetry-bridge.md)
 - Optional IK Noise pattern; OpenArc CA / TOFU hardening beyond current XX
-- Arc dashboard card for Meshtastic readings (UI)
+- Arc dashboard card for Meshtastic / remote telemetry readings (UI)

@@ -142,6 +142,10 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
             if self._handshake_complete:
                 self._peer.handle_datagram(data, (host, port))
             return
+        if self._handshake_complete:
+            # Noise-wrapped CBOR signaling (telemetry); never ARC1 media.
+            self._peer.handle_signal_datagram(data, self.peer_addr if self.via_relay else (host, port))
+            return
         expected_host, _expected_port = self.peer_addr
         if host != expected_host:
             return
@@ -235,6 +239,8 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         while True:
             try:
                 if self._handshake_complete:
+                    for datagram in self._peer.drain_outbound_signals():
+                        self._sendto(datagram)
                     for datagram in self._peer.drain_outbound():
                         self._sendto(datagram)
             except Exception as error:  # noqa: BLE001

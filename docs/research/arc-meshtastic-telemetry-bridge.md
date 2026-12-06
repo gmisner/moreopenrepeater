@@ -1,6 +1,6 @@
 # Arc ↔ Meshtastic telemetry bridge
 
-Status: phase 2 landed (TCP default). Parent
+Status: phase 3 landed (TCP default + peer emit). Parent
 [#393](https://github.com/gmisner/moreopenrepeater/issues/393),
 ADR [0010](../adr/0010-arc-inter-repeater-protocol.md) (Meshtastic is **not** a
 voice path).
@@ -53,7 +53,7 @@ status dict locally; phase 3 will use `contracts.arc_meshtastic` to emit.
 | 0 | Research note + `contracts.arc_meshtastic` mapper |
 | 1 | `arc_meshtastic_*` config + status endpoints |
 | 2 (landed) | Optional `[meshtastic]` extra; **TCP default** (+ serial); local status |
-| 3 | When Arc peer up, emit `telemetry.report` CBOR (rate-limited) |
+| 3 (landed) | When Arc peer session up, emit encrypted `telemetry.report` CBOR (`arc.signal` AD), ~60 s |
 
 ## Maintainer picks
 

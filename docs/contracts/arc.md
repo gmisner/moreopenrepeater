@@ -52,21 +52,21 @@ not an OEM cert suite.
 | `api.arc_module.ArcModule` | Status + optional localhost spike |
 | `api.arc_peer.ArcPeerSession` | KEYUP → `RemoteKeyed`; LPCM/Opus NB RX → `set_arc`; TX via `drain_outbound` |
 | `api.arc_opus` | Optional ctypes libopus binder (None when absent; LPCM still works) |
-| `api.arc_transport.ArcUdpTransport` | UDP bind + spike Noise; optional outbound ARCR wrap; 20 ms TX loop |
+| `api.arc_noise` | Noise_XX via `noiseprotocol` (replaces spike in production) |
+| `api.arc_transport.ArcUdpTransport` | UDP bind + `arc_noise`; optional outbound ARCR wrap; 20 ms TX loop |
 | `api.arc_relay.ArcRelayServer` | Optional self-hosted `ARCR` relay: unicast + talkgroup fanout (ciphertext-opaque) |
 | `GET /api/arc` | Auth status; peer + transport + relay rows when configured |
 | Dashboard `/arc` | Mantine status + config (Integrations → Arc); polls `GET /api/arc` |
 
 Session becomes ready after Noise completes (or test hook). Direct path pins
 peer host/port; outbound-relay path uses `arc_outbound_relay_*` + site ids and
-wraps Noise/media in opaque ARCR. Crypto is still the spike helper.
-Bidirectional media for LPCM 8 kHz, Opus NB, and Opus WB (16 kHz) when
-libopus is present. TX preference is `arc_tx_codec` (`opus_nb` default).
+wraps Noise/media in opaque ARCR. Production crypto is `noiseprotocol` via
+`api.arc_noise`. Bidirectional media for LPCM 8 kHz, Opus NB, and Opus WB
+(16 kHz) when libopus is present. TX preference is `arc_tx_codec` (`opus_nb` default).
 
 ## Not done yet
 
-- Vetted Noise library (replace spike helper) — options + maintainer checklist:
-  [arc-noise-library-options.md](../research/arc-noise-library-options.md)
-- Meshtastic telemetry bridge (non-voice) — discovery + phase-0 mapper:
+- Meshtastic telemetry bridge phase 1+ (config/status / optional hardware) —
   [arc-meshtastic-telemetry-bridge.md](../research/arc-meshtastic-telemetry-bridge.md),
-  `contracts.arc_meshtastic.map_meshtastic_telemetry`
+  phase-0 mapper: `contracts.arc_meshtastic.map_meshtastic_telemetry`
+- Optional IK Noise pattern; OpenArc CA / TOFU hardening beyond current XX

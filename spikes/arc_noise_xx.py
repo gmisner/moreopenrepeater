@@ -1,9 +1,8 @@
-"""Minimal Noise_XX_25519_ChaChaPoly_SHA256 for the Arc LAN spike.
+"""Minimal Noise_XX_25519_ChaChaPoly_SHA256 for Arc lab spikes only.
 
-Spike-only. Not production Arc crypto. Uses the `cryptography` package already
-present in the API image set. A future OpenArc reference library should prefer
-a vetted Noise implementation and interop test vectors; this file exists to
-prove the Arc session → encrypted media path on localhost.
+Lab-only. Not production Arc crypto — production uses `api.arc_noise`
+(`noiseprotocol`). This helper is not wire-compatible with that facade; keep
+it for historical LAN spike scripts and educational reading.
 
 Protocol name (Noise spec): Noise_XX_25519_ChaChaPoly_SHA256
 Pattern XX: -> e; <- e, ee, s, es; -> s, se

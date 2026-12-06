@@ -1,7 +1,7 @@
 """API-side Arc link module (ADR 0011, issue #393).
 
 Disabled by default. Never owns GPIO/PTT. When enabled with a pinned peer and
-listen port, starts UDP + spike-grade Noise XX; after handshake, inbound ARC1
+listen port, starts UDP + Noise XX (`api.arc_noise`); after handshake, inbound ARC1
 KEYUP/END feed the core via `link_event`, LPCM/Opus NB mixes through `set_arc`,
 and radio audio is encoded back to the pinned peer. Optional self-hosted ARCR
 relay fans ciphertext to talkgroup members (never decrypts; never owns PTT).

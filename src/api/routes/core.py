@@ -68,11 +68,15 @@ def register(
 
     @app.put("/api/config", response_model=ConfigResponse, dependencies=auth_dependencies)
     async def put_config(update: ConfigUpdateRequest, request: Request) -> ConfigResponse:
+        from ..config_privacy import keep_write_only_secrets, mirror_arc_primary_peer
+
         clear_fields = {name for name in ConfigUpdateRequest.model_fields if name.startswith("clear_")}
         overrides = update.model_dump(exclude=clear_fields, exclude_none=True)
         for clear_field in clear_fields:
             if getattr(update, clear_field):
                 overrides[clear_field.removeprefix("clear_")] = None
+        overrides = keep_write_only_secrets(overrides)
+        overrides = mirror_arc_primary_peer(overrides)
         saved = service.saved_config
         if saved.board_preset and any(overrides.get(name, getattr(saved, name)) != getattr(saved, name) for name in WIRING_FIELDS):
             overrides["board_preset"] = ""

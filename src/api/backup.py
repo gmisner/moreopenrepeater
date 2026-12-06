@@ -101,7 +101,9 @@ def _hub_sites_payload(sources: BackupSources) -> Optional[dict]:
 
 def write_backup(path: Path, sources: BackupSources, include_recordings: bool, now: float) -> dict:
     """Writes a backup archive to `path` and returns its manifest."""
-    settings = sources.service.export_snapshot()
+    from .config_privacy import redact_snapshot_secrets
+
+    settings = redact_snapshot_secrets(sources.service.export_snapshot())
     users = sources.users.export()
     assets = [a for a in sources.assets.list_assets() if sources.assets.has(a.id)]
     recordings = sources.recordings.paths() if include_recordings else []

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from controller.config.facets import aprs as aprs_facet
+from controller.config.facets import arc as arc_facet
 from controller.config.facets import gpio_fan as gpio_fan_facet
 from controller.config.facets import identity_timing as identity_timing_facet
 from controller.config.facets import link_radio as link_radio_facet
@@ -19,6 +20,7 @@ FACET_CLEAR_FIELDS: dict[str, tuple[str, ...]] = {
     "weather": weather_facet.CLEAR_FIELDS,
     "net": net_facet.CLEAR_FIELDS,
     "gpio_fan": gpio_fan_facet.CLEAR_FIELDS,
+    "arc": arc_facet.CLEAR_FIELDS,
 }
 
 ALL_CLEAR_FIELDS: tuple[str, ...] = tuple(

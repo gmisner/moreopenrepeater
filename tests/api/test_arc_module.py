@@ -21,6 +21,8 @@ def test_default_config_is_disabled():
     assert cfg.arc.arc_outbound_relay_port == 0
     assert cfg.arc.arc_peer_site_id == 0
     assert cfg.arc.arc_tx_codec == "opus_nb"
+    assert cfg.arc.arc_peers == []
+    assert cfg.arc.arc_allstar_gateway_enabled is False
 
 
 def test_status_disabled_by_default():
@@ -33,6 +35,9 @@ def test_status_disabled_by_default():
     assert status["link_state"] == "down"
     assert status["started"] is False
     assert status["peers"] == []
+    assert status["site_static_key_set"] is False
+    assert status["allstar_gateway"]["phase"] == 1
+    assert status["allstar_gateway"]["wired"] is False
 
 
 def test_enabled_without_gmrs_is_active():

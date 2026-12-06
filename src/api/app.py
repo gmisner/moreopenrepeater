@@ -158,7 +158,9 @@ def _status_payload(
 
 
 def _config_response(service: ApiCoreHandle) -> ConfigResponse:
-    return ConfigResponse.model_validate(service.saved_config.to_flat_dict())
+    from .config_privacy import redact_config_secrets
+
+    return ConfigResponse.model_validate(redact_config_secrets(service.saved_config.to_flat_dict()))
 
 
 def _audit_response(entry: AuditEntry) -> AuditEntryResponse:

@@ -94,20 +94,27 @@ describe("Arc", () => {
     expect(screen.getByText(/Waiting for a peer session/i)).toBeInTheDocument();
   });
 
-  it("saves enable and peer settings through config", async () => {
-    const save = vi.fn().mockResolvedValue({ arc_enabled: true, arc_peer_host: "10.0.0.2" });
+  it("saves enable and peer table through config", async () => {
+    const save = vi.fn().mockResolvedValue({
+      arc_enabled: true,
+      arc_peer_host: "10.0.0.2",
+      arc_peers: [{ host: "10.0.0.2", port: 4497, site_id: 0, static_pubkey: "", label: "", enabled: true }],
+    });
     const user = userEvent.setup();
-    renderArc({ arc_enabled: false, arc_peer_host: "" }, save);
+    renderArc({ arc_enabled: false, arc_peer_host: "", arc_peers: [] }, save);
 
     await waitFor(() => expect(screen.getByLabelText(/Enable Arc peer linking/i)).toBeInTheDocument());
     await user.click(screen.getByLabelText(/Enable Arc peer linking/i));
-    await user.type(screen.getByRole("textbox", { name: /Peer host/i }), "10.0.0.2");
+    await user.click(screen.getByRole("button", { name: /Add peer/i }));
+    await user.type(screen.getByPlaceholderText(/host or IP/i), "10.0.0.2");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(save).toHaveBeenCalled());
     const patch = save.mock.calls[0][0] as Config;
     expect(patch.arc_enabled).toBe(true);
     expect(patch.arc_peer_host).toBe("10.0.0.2");
+    expect(Array.isArray(patch.arc_peers)).toBe(true);
+    expect((patch.arc_peers as Array<{ host: string }>)[0].host).toBe("10.0.0.2");
   });
 
   it("surfaces refuse reason for GMRS-style services", async () => {

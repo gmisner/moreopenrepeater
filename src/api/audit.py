@@ -68,5 +68,13 @@ class AuditLog:
 
 
 def describe_config_change(before: dict, after: dict) -> str:
-    changes = [f"{key}: {before.get(key)!r} → {value!r}" for key, value in after.items() if before.get(key) != value]
+    from .config_privacy import redact_change_value
+
+    changes = []
+    for key, value in after.items():
+        if before.get(key) == value:
+            continue
+        prior = redact_change_value(key, before.get(key))
+        shown = redact_change_value(key, value)
+        changes.append(f"{key}: {prior!r} → {shown!r}")
     return "; ".join(changes)

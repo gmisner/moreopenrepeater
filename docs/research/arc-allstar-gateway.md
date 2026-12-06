@@ -75,7 +75,7 @@ today.
 | Phase | Deliverable | State |
 | --- | --- | --- |
 | 0 | This research note | Now |
-| 1 | Config facet stub + status API (`arc_allstar_gateway_*`, default off) | Deferred |
+| 1 | Config facet stub + status API (`arc_allstar_gateway_*`, default off) | Done (config + `GET /api/arc` → `allstar_gateway`) |
 | 2 | Lab: Arc localhost peer ↔ gateway ↔ ASL USRP loop (no RF) | Deferred |
 | 3 | Map KEYUP/media both ways; GMRS refuse; unkey-on-path-death tests | Deferred |
 | 4 | Optional AMI connect/disconnect mirroring (macros audited) | Deferred |

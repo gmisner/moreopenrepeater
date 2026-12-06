@@ -14,7 +14,7 @@ from .net import NetConfig
 from .gpio_fan import GpioFanConfig
 from .homeassistant import HomeassistantConfig
 from .linking import LinkingConfig
-from .arc import ArcConfig
+from .arc import ArcConfig, ArcPeerPin
 from .backup import BackupConfig
 from .transcription import TranscriptionConfig
 from .public_page import PublicPageConfig
@@ -56,6 +56,7 @@ __all__ = [
     'HomeassistantConfig',
     'LinkingConfig',
     'ArcConfig',
+    'ArcPeerPin',
     'BackupConfig',
     'TranscriptionConfig',
     'PublicPageConfig',

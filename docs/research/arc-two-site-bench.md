@@ -93,7 +93,7 @@ Do not treat a Tailscale success as production mesh certification.
 
 ## Non-goals
 
-- Multi-peer table / talkgroup fanout at scale (deferred)
+- Concurrent N-peer sessions / talkgroup fanout at scale (peer table landed; primary dials)
 - OpenArc CA issuance
 - Gateway extract (AllStar) — separate track
 - Claiming OpenArc Certified

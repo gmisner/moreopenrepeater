@@ -13,7 +13,7 @@ Executable coverage (target): `tests/contracts/test_arc_conformance_v1.py`
 | In v1 | Out of v1 |
 | --- | --- |
 | Noise IK round-trip (when peer static known) | Public OpenArc CA / revoke |
-| Peer pin / fingerprint status (no raw keys in logs) | Multi-peer table UI / N>1 production mesh |
+| Peer pin / fingerprint status (no raw keys in logs) | Concurrent N-peer sessions (table/UI landed; primary dials) |
 | `presence.announce` on signal plane | Gateway adapters |
 | Talkgroup join signal | Decrypting SFU |
 | `telemetry.report` on signal plane | Live RF / GPIO |
@@ -62,5 +62,5 @@ Skip cleanly when optional deps are absent, same policy as v0.
 
 - Version-major reject, degraded thresholds, deny-list disconnect (ADR 0011)
 - DTMF-from-link default-off assertion
-- Multi-peer table / N-site fanout claims beyond single pinned peer
+- Concurrent N-peer session claims (config table exists; one active dial)
 - OEM cert freeze (legal gate)

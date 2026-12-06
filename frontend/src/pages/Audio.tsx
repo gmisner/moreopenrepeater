@@ -1,4 +1,4 @@
-import { Anchor, Badge, Card, Group, Stack, Table, Tabs, Text } from "@mantine/core";
+import { Alert, Anchor, Badge, Button, Card, Group, Stack, Table, Tabs, Text } from "@mantine/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import {
@@ -39,6 +39,7 @@ import {
 import { Page } from "../layout/AppShell";
 import { POLL_MS_BY, readPollAggressiveness, silentPollsBeforeHint } from "../prefs";
 import { useSession } from "../session";
+import { DigirigTroubleshootWizard } from "../wizard/DigirigTroubleshootWizard";
 import { useSetupWizard } from "../wizard/SetupWizard";
 import { labeled } from "../components/FieldHint";
 
@@ -87,6 +88,7 @@ export function Audio() {
   >([]);
   const silentPolls = useRef(0);
   const [showSilenceHint, setShowSilenceHint] = useState(false);
+  const [troubleshootOpen, setTroubleshootOpen] = useState(false);
 
   const customParts = useMemo(() => {
     const parsed = parseCustomTone(sounds.values.courtesy_tone_custom);
@@ -299,6 +301,7 @@ export function Audio() {
     ? `${rateText}${PTT_LABELS[engineStatus.hardware_ptt ?? ""] ?? ""}${glitches ? ` · ${glitches}` : ""}`
     : "";
   const unsavedLevels = levels.some((level) => !level.saved);
+  const linkError = link.values.link_radio_enabled ? linkStatus?.error : null;
 
   const sendTestId = async (side: "local" | "link" = "local") => {
     setTestIdBusy(side);
@@ -363,17 +366,37 @@ export function Audio() {
       title="Audio & tones"
       description="Configure radio interfaces, audio devices, linked radios, and station sounds."
     >
-      <Text size="sm" c="dimmed">
-        Looking for a starting recipe? See the{" "}
-        <Anchor
-          href="https://github.com/gmisner/moreopenrepeater/blob/main/docs/known-working-configs.md"
-          target="_blank"
-          rel="noreferrer"
-        >
-          known-working configs
-        </Anchor>{" "}
-        docs for Digirig, CM108, AIOC, and SVXLink board settings.
-      </Text>
+      <Group justify="space-between" align="center" gap="sm">
+        <Text size="sm" c="dimmed">
+          Looking for a starting recipe? See the{" "}
+          <Anchor
+            href="https://github.com/gmisner/moreopenrepeater/blob/main/docs/known-working-configs.md"
+            target="_blank"
+            rel="noreferrer"
+          >
+            known-working configs
+          </Anchor>{" "}
+          docs for Digirig, CM108, AIOC, and SVXLink board settings.
+        </Text>
+        <Button variant="default" size="sm" onClick={() => setTroubleshootOpen(true)}>
+          Troubleshoot link / Digirig
+        </Button>
+      </Group>
+      {showSilenceHint || linkError ? (
+        <Alert color="yellow" title={linkError ? "The linked radio has a problem" : "The receiver input is silent"}>
+          <Stack gap="xs" align="flex-start">
+            <Text size="sm">
+              {linkError
+                ? linkError
+                : "The local radio's input has been digital silence, so nothing from the radio is reaching the sound card."}
+            </Text>
+            <Button size="xs" variant="default" onClick={() => setTroubleshootOpen(true)}>
+              Troubleshoot link / Digirig
+            </Button>
+          </Stack>
+        </Alert>
+      ) : null}
+      <DigirigTroubleshootWizard opened={troubleshootOpen} onClose={() => setTroubleshootOpen(false)} />
       <Tabs className="mor-radio-workspace" value={tab} onChange={changeTab} keepMounted variant="default">
         <Tabs.List style={{ overflowX: "auto", flexWrap: "nowrap" }}>
           <Tabs.Tab value="sounds">Sounds</Tabs.Tab>

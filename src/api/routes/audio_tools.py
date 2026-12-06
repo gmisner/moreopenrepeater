@@ -24,10 +24,15 @@ from ..models import (
     SerialPortResponse,
     TestPttRequest,
     TestPttResponse,
+    TroubleshootSampleRequest,
+    TroubleshootSampleResponse,
+    TroubleshootVerdictRequest,
+    TroubleshootVerdictResponse,
     TTSInfoResponse,
     TTSVoiceOption,
 )
 from ..service import RepeaterService
+from ..troubleshoot_verdict import classify_troubleshoot
 
 MAX_PREVIEW_CLIP_LENGTH = 2000
 MAX_SCORE_WAV_BYTES = 5_000_000
@@ -144,3 +149,28 @@ def register(
             raise HTTPException(status_code=409, detail=str(error)) from None
         request.state.audit_detail = f"{body.side} {body.seconds:g}s"
         return TestPttResponse(ok=True, side=body.side, seconds=body.seconds)
+
+    @app.post(
+        "/api/audio/troubleshoot/sample", response_model=TroubleshootSampleResponse, dependencies=transmit_dependencies
+    )
+    async def troubleshoot_sample(body: TroubleshootSampleRequest, request: Request) -> dict:
+        """Release one side's engine, record its input card for a few seconds, reopen it, and score the clip."""
+        target = live_audio if body.side == "local" else link_radio
+        try:
+            samples, rate = await target.sample_raw_rx(body.seconds)
+        except RuntimeError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from None
+        request.state.audit_detail = f"{body.side} {body.seconds:g}s"
+        engine = target.engine
+        return {
+            **score_clip(samples, rate),
+            "side": body.side,
+            "engine_restored": engine is not None and engine.running,
+        }
+
+    @app.post(
+        "/api/audio/troubleshoot/verdict", response_model=TroubleshootVerdictResponse, dependencies=auth_dependencies
+    )
+    def troubleshoot_verdict(body: TroubleshootVerdictRequest) -> dict:
+        """Name the most likely fault from the troubleshooter's readings."""
+        return classify_troubleshoot(body.model_dump())

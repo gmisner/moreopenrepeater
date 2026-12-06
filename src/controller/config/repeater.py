@@ -50,7 +50,7 @@ FACET_FIELD_NAMES: dict[str, tuple[str, ...]] = {
     'gpio_fan': ('gpio_pins', 'gpio_schedules', 'fan_output', 'fan_cm108_pin', 'fan_gpio_pin', 'fan_polarity', 'fan_run_on_minutes', 'fan_temp_c'),
     'homeassistant': ('homeassistant_url', 'homeassistant_say_result'),
     'linking': ('link_favorites', 'link_schedules', 'dmr_talkgroup_favorites', 'gmrs_mode'),
-    'arc': ('arc_enabled', 'arc_site_id', 'arc_spike_loopback', 'arc_peer_host', 'arc_peer_port', 'arc_listen_port', 'arc_noise_initiator', 'arc_rx_gain_db', 'arc_rx_ceiling', 'arc_relay_enabled', 'arc_relay_listen_port', 'arc_outbound_relay_host', 'arc_outbound_relay_port', 'arc_peer_site_id', 'arc_tx_codec', 'arc_meshtastic_enabled', 'arc_meshtastic_transport', 'arc_meshtastic_host', 'arc_meshtastic_port', 'arc_meshtastic_serial_port'),
+    'arc': ('arc_enabled', 'arc_site_id', 'arc_spike_loopback', 'arc_peer_host', 'arc_peer_port', 'arc_listen_port', 'arc_noise_initiator', 'arc_noise_pattern', 'arc_site_static_key', 'arc_peer_static_pubkey', 'arc_rx_gain_db', 'arc_rx_ceiling', 'arc_relay_enabled', 'arc_relay_listen_port', 'arc_outbound_relay_host', 'arc_outbound_relay_port', 'arc_peer_site_id', 'arc_talkgroup_id', 'arc_presence_enabled', 'arc_tx_codec', 'arc_meshtastic_enabled', 'arc_meshtastic_transport', 'arc_meshtastic_host', 'arc_meshtastic_port', 'arc_meshtastic_serial_port'),
     'backup': ('backup_enabled', 'backup_interval_hours', 'backup_keep', 'backup_include_recordings'),
     'transcription': ('transcription_engine', 'transcription_url', 'transcription_model'),
     'public_page': ('public_page_mode', 'public_page_text', 'public_page_audio', 'public_page_max_listeners'),
@@ -280,6 +280,9 @@ class RepeaterConfig:
     arc_peer_port: int = 0
     arc_listen_port: int = 0
     arc_noise_initiator: bool = True
+    arc_noise_pattern: str = "xx"
+    arc_site_static_key: str = ""
+    arc_peer_static_pubkey: str = ""
     arc_rx_gain_db: float = 0.0
     arc_rx_ceiling: float = 0.95
     arc_relay_enabled: bool = False
@@ -287,6 +290,8 @@ class RepeaterConfig:
     arc_outbound_relay_host: str = ""
     arc_outbound_relay_port: int = 0
     arc_peer_site_id: int = 0
+    arc_talkgroup_id: int = 0
+    arc_presence_enabled: bool = True
     arc_tx_codec: str = "opus_nb"
     arc_meshtastic_enabled: bool = False
     arc_meshtastic_transport: str = "tcp"
@@ -397,6 +402,9 @@ class RepeaterConfig:
             arc_peer_port=self.arc_peer_port,
             arc_listen_port=self.arc_listen_port,
             arc_noise_initiator=self.arc_noise_initiator,
+            arc_noise_pattern=self.arc_noise_pattern,
+            arc_site_static_key=self.arc_site_static_key,
+            arc_peer_static_pubkey=self.arc_peer_static_pubkey,
             arc_rx_gain_db=self.arc_rx_gain_db,
             arc_rx_ceiling=self.arc_rx_ceiling,
             arc_relay_enabled=self.arc_relay_enabled,
@@ -404,6 +412,8 @@ class RepeaterConfig:
             arc_outbound_relay_host=self.arc_outbound_relay_host,
             arc_outbound_relay_port=self.arc_outbound_relay_port,
             arc_peer_site_id=self.arc_peer_site_id,
+            arc_talkgroup_id=self.arc_talkgroup_id,
+            arc_presence_enabled=self.arc_presence_enabled,
             arc_tx_codec=self.arc_tx_codec,
             arc_meshtastic_enabled=self.arc_meshtastic_enabled,
             arc_meshtastic_transport=self.arc_meshtastic_transport,

@@ -19,6 +19,12 @@ class ArcConfig:
     arc_listen_port: int = 0
     # Noise XX role for the pinned peer (one side must be initiator).
     arc_noise_initiator: bool = True
+    # Noise pattern: xx (default) or ik when peer static pubkey is pinned.
+    arc_noise_pattern: str = "xx"
+    # Optional persistent local X25519 static private key (64 hex chars). Empty = ephemeral.
+    arc_site_static_key: str = ""
+    # Optional peer X25519 static public key (64 hex chars). Required for IK initiator.
+    arc_peer_static_pubkey: str = ""
     # Soft limiter on Arc RX before the core mixer (ADR 0011).
     arc_rx_gain_db: float = 0.0
     arc_rx_ceiling: float = 0.95
@@ -30,6 +36,10 @@ class ArcConfig:
     arc_outbound_relay_port: int = 0
     # Remote site id for ARCR to_site_id when dialing via relay.
     arc_peer_site_id: int = 0
+    # Preferred talkgroup id advertised after session up (0 = none).
+    arc_talkgroup_id: int = 0
+    # Emit private presence.announce after Noise completes.
+    arc_presence_enabled: bool = True
     # TX media codec preference: opus_nb (default), opus_wb, or lpcm16_8k.
     arc_tx_codec: str = "opus_nb"
     # Optional Meshtastic telemetry bridge (non-voice). Off by default; phase 1

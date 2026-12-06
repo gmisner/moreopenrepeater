@@ -17,10 +17,13 @@ import numpy as np
 from audio_io.patch import LinkAudio
 from audio_io.resample import StreamResampler
 from controller.events import LinkStateChanged, RemoteKeyed
+from contracts import new_id, utc_now
 from contracts.arc import (
     ArcCodec,
     ArcMediaPacket,
+    PresenceAnnounce,
     ServiceClass,
+    TalkgroupJoin,
     decode_arc_signal_cbor,
     encode_arc_signal_cbor,
     parse_media_packet,
@@ -109,8 +112,15 @@ class ArcPeerSession:
         self._telemetry_seq = 0
         self._last_telemetry_emit_at = 0.0
         self._last_remote_telemetry: Optional[dict[str, Any]] = None
+        self._last_remote_presence: Optional[dict[str, Any]] = None
         self._telemetry_emitted = 0
         self._telemetry_dropped = 0
+        self._presence_enabled = True
+        self._noise_pattern = "xx"
+        self._local_fingerprint: Optional[str] = None
+        self._peer_pin_fingerprint: Optional[str] = None
+        self._handshake_hash_hex: Optional[str] = None
+        self._joined_talkgroup_id = 0
 
     def configure_peer(self, host: str, port: int) -> None:
         self.peer_host = (host or "").strip()
@@ -120,6 +130,22 @@ class ArcPeerSession:
         self.from_site_id = int(site_id) & 0xFFFFFFFF
         self.session_id = int(session_id) & 0xFFFFFFFF
         self.talkgroup_id = int(talkgroup_id) & 0xFFFFFFFF
+
+    def configure_presence(self, enabled: bool) -> None:
+        self._presence_enabled = bool(enabled)
+
+    def set_noise_identity(
+        self,
+        *,
+        pattern: str,
+        local_fingerprint: str | None,
+        peer_pin_fingerprint: str | None,
+        handshake_hash_hex: str | None,
+    ) -> None:
+        self._noise_pattern = pattern if pattern in ("xx", "ik") else "xx"
+        self._local_fingerprint = local_fingerprint
+        self._peer_pin_fingerprint = peer_pin_fingerprint
+        self._handshake_hash_hex = handshake_hash_hex
 
     def peer_configured(self) -> bool:
         return bool(self.peer_host) and self.peer_port > 0
@@ -271,6 +297,87 @@ class ArcPeerSession:
                 "from_site": getattr(message, "from_site", None),
                 "at": time.time(),
             }
+            return True
+        if method == "presence.announce":
+            self._last_remote_presence = {
+                "method": method,
+                "online": bool(getattr(message, "online", True)),
+                "site_id": getattr(message, "site_id", 0),
+                "endpoints": list(getattr(message, "endpoints", None) or []),
+                "capabilities": list(getattr(message, "capabilities", None) or []),
+                "voice_link_allowed": bool(getattr(message, "voice_link_allowed", False)),
+                "from_site": getattr(message, "from_site", None),
+                "at": time.time(),
+            }
+            return True
+        if method == "tg.join":
+            self._joined_talkgroup_id = int(getattr(message, "talkgroup_id", 0) or 0) & 0xFFFFFFFF
+            return True
+        if method == "tg.leave":
+            left = int(getattr(message, "talkgroup_id", 0) or 0) & 0xFFFFFFFF
+            if left and left == self._joined_talkgroup_id:
+                self._joined_talkgroup_id = 0
+            return True
+        return False
+
+    def _queue_signal(self, message: Any) -> bool:
+        if not self.session_ready or self._send_cipher is None:
+            return False
+        if len(self._out_signals) >= _SIGNAL_QUEUE_MAX:
+            return False
+        try:
+            ciphertext = self._send_cipher.encrypt_with_ad(SIGNAL_AD, encode_arc_signal_cbor(message))
+        except Exception:
+            _logger.debug("arc signal encrypt failed", exc_info=True)
+            return False
+        self._out_signals.append(ciphertext)
+        return True
+
+    def maybe_emit_presence(self, *, online: bool = True) -> bool:
+        """Private presence.announce after session up (directory stays local)."""
+        if not self._presence_enabled:
+            return False
+        endpoints: list[str] = []
+        if self.peer_host and self.peer_port:
+            endpoints.append(f"udp://{self.peer_host}:{self.peer_port}")
+        caps = ["arc.media", "arc.signal", f"noise.{self._noise_pattern}"]
+        if self.talkgroup_id:
+            caps.append(f"tg.{self.talkgroup_id}")
+        announce = PresenceAnnounce(
+            schema_version=1,
+            message_id=new_id(),
+            emitted_at=utc_now(),
+            boot_id=new_id(),
+            seq=0,
+            from_site=f"site_{self.from_site_id}" if self.from_site_id else "site_local",
+            to_site="site_peer",
+            service_class=ServiceClass.AMATEUR,
+            online=online,
+            site_id=self.from_site_id,
+            endpoints=endpoints,
+            capabilities=caps,
+            voice_link_allowed=True,
+        )
+        return self._queue_signal(announce)
+
+    def maybe_emit_talkgroup_join(self) -> bool:
+        """Advertise preferred talkgroup after session up when configured."""
+        if self.talkgroup_id <= 0:
+            return False
+        join = TalkgroupJoin(
+            schema_version=1,
+            message_id=new_id(),
+            emitted_at=utc_now(),
+            boot_id=new_id(),
+            seq=0,
+            from_site=f"site_{self.from_site_id}" if self.from_site_id else "site_local",
+            to_site="site_peer",
+            service_class=ServiceClass.AMATEUR,
+            talkgroup_id=self.talkgroup_id,
+            static=True,
+        )
+        if self._queue_signal(join):
+            self._joined_talkgroup_id = self.talkgroup_id
             return True
         return False
 
@@ -472,9 +579,16 @@ class ArcPeerSession:
             "opus_wb": self._opus_wb is not None,
             "tx_codec": self.tx_codec,
             "tx_keyed": self._tx_keyed,
+            "talkgroup_id": self.talkgroup_id,
+            "joined_talkgroup_id": self._joined_talkgroup_id,
+            "noise_pattern": self._noise_pattern,
+            "local_fingerprint": self._local_fingerprint,
+            "peer_pin_fingerprint": self._peer_pin_fingerprint,
+            "handshake_hash": self._handshake_hash_hex,
             "telemetry_emitted": self._telemetry_emitted,
             "telemetry_dropped": self._telemetry_dropped,
             "last_remote_telemetry": self._last_remote_telemetry,
+            "last_remote_presence": self._last_remote_presence,
         }
 
     def _close_opus(self) -> None:
@@ -506,3 +620,6 @@ class ArcPeerSession:
         self._tx_pending = np.zeros(0, dtype=np.float32)
         self._out_signals.clear()
         self._last_remote_telemetry = None
+        self._last_remote_presence = None
+        self._joined_talkgroup_id = 0
+        self._handshake_hash_hex = None

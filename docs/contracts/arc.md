@@ -68,5 +68,14 @@ wraps Noise/media in opaque ARCR. Production crypto is `noiseprotocol` via
 
 ## Not done yet
 
-- Optional IK Noise pattern; OpenArc CA / TOFU hardening beyond current XX
-- Arc dashboard card for Meshtastic / remote telemetry readings (UI)
+- Multi-peer table (N>1 production mesh UI / session table beyond one pinned peer)
+- OpenArc CA / TOFU hardening beyond pins (public CA + revoke still deferred)
+- Gateway extract (Arc↔AllStar translate-only module — research only:
+  [arc-allstar-gateway.md](../research/arc-allstar-gateway.md))
+- OEM kit legal (spec freeze, reference-lib license, OpenArc Certified mark —
+  [arc-oem-kit-outline.md](../research/arc-oem-kit-outline.md))
+
+Related research: [arc-threat-model.md](../research/arc-threat-model.md),
+[arc-conformance-v1.md](../research/arc-conformance-v1.md),
+[arc-two-site-bench.md](../research/arc-two-site-bench.md).
+Meshtastic dashboard telemetry card has landed (#428).

@@ -1,7 +1,7 @@
-"""Arc UDP transport: Noise XX + ARC1 media ingest (#393).
+"""Arc UDP transport: Noise XX/IK + ARC1 media ingest (#393).
 
 Binds `arc_listen_port`, dials the pinned peer (or an outbound ARCR relay),
-completes Noise_XX via `api.arc_noise` (`noiseprotocol`), then feeds ARC1
+completes Noise via `api.arc_noise` (`noiseprotocol`), then feeds ARC1
 datagrams into `ArcPeerSession`.
 
 Never owns GPIO/PTT. After handshake, passes send/recv ciphers to the peer
@@ -17,7 +17,13 @@ from typing import Any, Optional
 
 from contracts.arc import ARC_MAGIC
 
-from .arc_noise import HandshakeState, generate_site_key
+from .arc_noise import (
+    HandshakeState,
+    fingerprint_hex,
+    generate_site_key,
+    parse_key_hex,
+    public_key_bytes,
+)
 from .arc_peer import ArcPeerSession
 from .arc_relay import RELAY_MAGIC, RelayPacket, parse_relay_packet
 from .supervise import LoopGuard
@@ -47,6 +53,9 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         peer_site_id: int = 0,
         outbound_relay_host: str = "",
         outbound_relay_port: int = 0,
+        noise_pattern: str = "xx",
+        local_static_key: bytes | str | None = None,
+        peer_static_pubkey: bytes | str | None = None,
     ) -> None:
         self._peer = peer
         self.listen_host = listen_host
@@ -58,12 +67,17 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         self.peer_site_id = int(peer_site_id) & 0xFFFFFFFF
         self.outbound_relay_host = (outbound_relay_host or "").strip()
         self.outbound_relay_port = int(outbound_relay_port or 0) & 0xFFFF
+        pattern = str(noise_pattern or "xx").strip().lower()
+        self.noise_pattern = "ik" if pattern == "ik" else "xx"
+        self._local_static = parse_key_hex(local_static_key) or generate_site_key()
+        self._peer_static_pub = parse_key_hex(peer_static_pubkey)
         self.error: Optional[str] = None
         self._transport: Optional[asyncio.DatagramTransport] = None
         self._hs: Any = None
         self._send_cipher = None
         self._recv_cipher = None
         self._handshake_complete = False
+        self._handshake_hash_hex: Optional[str] = None
         self._tasks: list[asyncio.Task] = []
 
     @property
@@ -77,10 +91,19 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         return (self.peer_host, self.peer_port)
 
     def _new_handshake(self) -> HandshakeState:
-        static = generate_site_key()
+        pattern = self.noise_pattern
+        if pattern == "ik" and self.initiator and self._peer_static_pub is None:
+            self.error = "arc_peer_static_pubkey required for Noise IK initiator"
+            pattern = "xx"
+        kwargs = {
+            "static": self._local_static,
+            "prologue": PROLOGUE,
+            "remote_static": self._peer_static_pub,
+            "pattern": pattern,
+        }
         if self.initiator:
-            return HandshakeState.for_initiator(static, prologue=PROLOGUE)
-        return HandshakeState.for_responder(static, prologue=PROLOGUE)
+            return HandshakeState.for_initiator(**kwargs)
+        return HandshakeState.for_responder(**kwargs)
 
     async def start(self) -> None:
         self._hs = self._new_handshake()
@@ -193,23 +216,46 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
             self._finish_handshake()
             return
         if self.initiator:
-            # Received msg2 → send msg3 → complete.
+            # XX: received msg2 → send msg3 → complete. IK finishes on msg2 read above.
             self._send_handshake_payload(b"")
             if self._hs.is_complete():
                 self._finish_handshake()
             return
-        # Responder received msg1 → send msg2; wait for msg3.
+        # Responder received msg1 → send msg2.
+        # IK completes after msg2 write; XX waits for msg3.
         self._send_handshake_payload(b"arc.ok")
+        if self._hs.is_complete():
+            self._finish_handshake()
 
     def _finish_handshake(self) -> None:
         assert self._hs is not None
         self._send_cipher, self._recv_cipher = self._hs.split()
         self._handshake_complete = True
+        try:
+            self._handshake_hash_hex = self._hs.handshake_hash().hex()
+        except Exception:
+            self._handshake_hash_hex = None
         self._peer.set_recv_cipher(self._recv_cipher)
         self._peer.set_send_cipher(self._send_cipher)
+        self._peer.set_noise_identity(
+            pattern=self._hs.pattern,
+            local_fingerprint=self._hs.local_fingerprint(),
+            peer_pin_fingerprint=(
+                fingerprint_hex(self._peer_static_pub) if self._peer_static_pub else None
+            ),
+            handshake_hash_hex=self._handshake_hash_hex,
+        )
         self._peer.mark_session_ready(True)
+        self._peer.maybe_emit_presence(online=True)
+        self._peer.maybe_emit_talkgroup_join()
         self.error = None
-        _logger.info("arc noise handshake complete with %s:%s", self.peer_host, self.peer_port)
+        _logger.info(
+            "arc noise %s handshake complete with %s:%s fp=%s",
+            self._hs.pattern,
+            self.peer_host,
+            self.peer_port,
+            self._hs.local_fingerprint(),
+        )
 
     async def _retry_msg1(self) -> None:
         while not self._handshake_complete:
@@ -252,6 +298,7 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
 
     def status(self) -> dict[str, Any]:
         dest_host, dest_port = self.peer_addr
+        local_pub = public_key_bytes(self._local_static)
         return {
             "listen": f"{self.listen_host}:{self.listen_port}",
             "peer": f"{self.peer_host}:{self.peer_port}",
@@ -260,6 +307,12 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
             "local_site_id": self.local_site_id,
             "peer_site_id": self.peer_site_id,
             "initiator": self.initiator,
+            "noise_pattern": self.noise_pattern,
+            "local_fingerprint": fingerprint_hex(local_pub),
+            "peer_pin_fingerprint": (
+                fingerprint_hex(self._peer_static_pub) if self._peer_static_pub else None
+            ),
+            "handshake_hash": self._handshake_hash_hex,
             "handshake_complete": self._handshake_complete,
             "error": self.error,
         }

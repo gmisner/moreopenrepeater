@@ -104,8 +104,9 @@ Operational follow-ups (placement, ids, mixing, DTMF, directory, etc.) are
 accepted in [ADR 0011](0011-arc-operations-and-placement.md).
 
 Still deferred after 0011: public OpenArc CA ownership, multi-path ICE,
-reference-lib license text, conformance suite cases, gateway module order,
-Meshtastic telemetry bridge (non-goal for voice).
+reference-lib license text, conformance suite cases, gateway module order.
+Meshtastic telemetry bridge (non-goal for voice) and vetted Noise library
+picks are tracked in research notes under `docs/research/arc-*-*.md` (#393).
 
 ## Considered options
 

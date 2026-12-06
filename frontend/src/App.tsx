@@ -50,6 +50,7 @@ const AllStar = lazyPage(() => import("./pages/AllStar"), "AllStar");
 const Dmr = lazyPage(() => import("./pages/Dmr"), "Dmr");
 const Winlink = lazyPage(() => import("./pages/Winlink"), "Winlink");
 const Aprs = lazyPage(() => import("./pages/Aprs"), "Aprs");
+const Arc = lazyPage(() => import("./pages/Arc"), "Arc");
 const MapPage = lazyPage(() => import("./pages/MapPage"), "MapPage");
 const PublicListening = lazyPage(() => import("./pages/PublicListening"), "PublicListening");
 const Simulator = lazyPage(() => import("./pages/Simulator"), "Simulator");
@@ -105,6 +106,7 @@ function AuthedApp() {
               <Route path="dmr" element={<Dmr />} />
               <Route path="winlink" element={<Winlink />} />
               <Route path="aprs" element={<Aprs />} />
+              <Route path="arc" element={<Arc />} />
               <Route path="map" element={<MapPage />} />
               <Route path="public" element={<PublicListening />} />
               <Route path="simulator" element={<Simulator />} />

@@ -31,6 +31,7 @@ export const NAV: NavGroup[] = [
       { id: "dmr", label: "DMR", icon: "radio" },
       { id: "winlink", label: "Winlink", icon: "mail" },
       { id: "aprs", label: "APRS", icon: "radio" },
+      { id: "arc", label: "Arc", icon: "radio" },
       { id: "autopatch", label: "Autopatch", icon: "phone" },
       { id: "weather", label: "Weather", icon: "weather" },
       { id: "sensors", label: "Site sensors", icon: "thermometer" },

@@ -179,6 +179,13 @@ def build_server(app_getter: Callable[[], ASGIApp]) -> Optional["MCPServer"]:
         return await api("POST", "/api/audio/test-ptt", json={"side": side, "seconds": seconds})
 
     @server.tool()
+    async def troubleshoot_verdict(snapshot: dict[str, Any]) -> dict:
+        """Name the likely fault on a local or linked radio path from troubleshooter readings
+        (side_under_test, roles_confirmed, unplugged_role, vanished_role, and per-side idle_rx_db,
+        keyed_rx_db, cos_opened, peer_tx, heard_rf). Returns a fixed verdict and the next action."""
+        return await api("POST", "/api/audio/troubleshoot/verdict", json=snapshot)
+
+    @server.tool()
     async def dial_dtmf(digits: str) -> dict:
         """Act as if `digits` (0-9, *, #, A-D) were keyed over the air, which runs any
         matching macro. Most macros transmit, so this needs agents to be allowed to transmit."""

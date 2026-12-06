@@ -190,6 +190,25 @@ describe("Arc", () => {
     expect(screen.getByText("2 / 0")).toBeInTheDocument();
   });
 
+  it("keeps essentials visible and advanced fields collapsed", async () => {
+    renderArc({ arc_enabled: false, arc_peers: [] });
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Enable Arc peer linking/i)).toBeInTheDocument(),
+    );
+    expect(screen.getByRole("textbox", { name: /^Site ID/i })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /^Listen port/i })).toBeInTheDocument();
+    expect(screen.getByText(/No peers yet/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Security$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Optional bridges$/i })).toBeInTheDocument();
+    // Live Meshtastic card stays hidden until the bridge is enabled.
+    expect(screen.queryByText("Meshtastic telemetry")).not.toBeInTheDocument();
+    // Accordion panels stay in the DOM; controls start collapsed (not expanded).
+    expect(screen.getByRole("button", { name: /^Optional bridges$/i })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
   it("saves Meshtastic bridge settings", async () => {
     const save = vi.fn().mockResolvedValue({
       arc_meshtastic_enabled: true,
@@ -207,9 +226,9 @@ describe("Arc", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByText(/Optional bridges/i)).toBeInTheDocument(),
+      expect(screen.getByText(/^Optional bridges$/i)).toBeInTheDocument(),
     );
-    await user.click(screen.getByText(/Optional bridges/i));
+    await user.click(screen.getByText(/^Optional bridges$/i));
     await waitFor(() =>
       expect(screen.getByLabelText(/Enable Meshtastic telemetry bridge/i)).toBeInTheDocument(),
     );
@@ -221,5 +240,28 @@ describe("Arc", () => {
     const patch = save.mock.calls[0][0] as Config;
     expect(patch.arc_meshtastic_enabled).toBe(true);
     expect(patch.arc_meshtastic_host).toBe("10.0.0.9");
+  });
+
+  it("shows AllStar gateway lab status under Optional bridges", async () => {
+    vi.mocked(api).mockResolvedValue({
+      ...STATUS,
+      allstar_gateway: {
+        enabled: true,
+        phase: 3,
+        wired: false,
+        wanted: true,
+        refused: null,
+        running: false,
+        note: "Phase 3: localhost Arc↔USRP translate lab.",
+      },
+    });
+    const user = userEvent.setup();
+    renderArc({ arc_allstar_gateway_enabled: true });
+    await waitFor(() => expect(screen.getByText(/^Optional bridges$/i)).toBeInTheDocument());
+    await user.click(screen.getByText(/^Optional bridges$/i));
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Enable Arc↔AllStar gateway/i)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/Phase 3 · lab idle/i)).toBeInTheDocument();
   });
 });

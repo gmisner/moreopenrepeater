@@ -16,10 +16,12 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { ActionsHeader } from "../components/ActionsHeader";
 import { ConfigActions } from "../components/ConfigActions";
+import { EmptyState } from "../components/EmptyState";
 import { InfoNote, labeled } from "../components/FieldHint";
 import { ErrorCard, LoadingBlock } from "../components/StateCards";
 import { notifyError, notifySuccess, useConfigSlice } from "../config";
@@ -156,6 +158,9 @@ type ArcStatus = {
     enabled?: boolean;
     phase?: number;
     wired?: boolean;
+    wanted?: boolean;
+    refused?: string | null;
+    running?: boolean;
     note?: string;
   } | null;
 };
@@ -506,6 +511,11 @@ export function Arc() {
   };
 
   const showMeshLive = Boolean(mesh?.enabled);
+  const narrowPeers = useMediaQuery("(max-width: 53.75em)");
+
+  const updatePeerPin = (index: number, patch: Partial<ArcPeerPin>) => {
+    setPeerPins(peerPins.map((peer, i) => (i === index ? { ...peer, ...patch } : peer)));
+  };
 
   return (
     <Page
@@ -791,7 +801,10 @@ export function Arc() {
                 allowDeselect={false}
               />
               <Switch
-                label="Noise initiator (this side starts the handshake)"
+                label={labeled(
+                  "Start the handshake",
+                  "This site is the Noise initiator. Leave off when the peer dials you.",
+                )}
                 checked={slice.values.arc_noise_initiator}
                 onChange={(event) => slice.setField("arc_noise_initiator", event.currentTarget.checked)}
               />
@@ -803,104 +816,35 @@ export function Arc() {
               Each enabled row with a host:port (or site id for relay dial) gets its own session on the
               listen port. First enabled dialable row is primary.
             </Text>
-            <Table.ScrollContainer minWidth={640}>
-              <Table striped highlightOnHover>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Label</Table.Th>
-                    <Table.Th>Host</Table.Th>
-                    <Table.Th>Port</Table.Th>
-                    <Table.Th>Site ID</Table.Th>
-                    <Table.Th>Pubkey</Table.Th>
-                    <Table.Th>On</Table.Th>
-                    <ActionsHeader />
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {peerPins.map((row, index) => (
-                    <Table.Tr key={index}>
-                      <Table.Td>
-                        <TextInput
-                          value={row.label}
-                          maxLength={40}
-                          placeholder="Optional"
-                          onChange={(event) => {
-                            const next = peerPins.map((peer, i) =>
-                              i === index ? { ...peer, label: event.currentTarget.value } : peer,
-                            );
-                            setPeerPins(next);
-                          }}
-                        />
-                      </Table.Td>
-                      <Table.Td>
-                        <TextInput
-                          value={row.host}
-                          placeholder="host or IP"
-                          onChange={(event) => {
-                            const next = peerPins.map((peer, i) =>
-                              i === index ? { ...peer, host: event.currentTarget.value } : peer,
-                            );
-                            setPeerPins(next);
-                          }}
-                        />
-                      </Table.Td>
-                      <Table.Td>
-                        <NumberInput
-                          value={row.port}
-                          min={0}
-                          max={65535}
-                          onChange={(value) => {
-                            const next = peerPins.map((peer, i) =>
-                              i === index
-                                ? { ...peer, port: typeof value === "number" ? value : 0 }
-                                : peer,
-                            );
-                            setPeerPins(next);
-                          }}
-                        />
-                      </Table.Td>
-                      <Table.Td>
-                        <NumberInput
-                          value={row.site_id}
-                          min={0}
-                          max={0xffffffff}
-                          onChange={(value) => {
-                            const next = peerPins.map((peer, i) =>
-                              i === index
-                                ? { ...peer, site_id: typeof value === "number" ? value : 0 }
-                                : peer,
-                            );
-                            setPeerPins(next);
-                          }}
-                        />
-                      </Table.Td>
-                      <Table.Td>
-                        <TextInput
-                          value={row.static_pubkey}
-                          placeholder="64 hex"
-                          onChange={(event) => {
-                            const next = peerPins.map((peer, i) =>
-                              i === index
-                                ? { ...peer, static_pubkey: event.currentTarget.value }
-                                : peer,
-                            );
-                            setPeerPins(next);
-                          }}
-                        />
-                      </Table.Td>
-                      <Table.Td>
+            {peerPins.length === 0 ? (
+              <EmptyState
+                action={
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="default"
+                    onClick={() => setPeerPins([emptyPeerPin()])}
+                  >
+                    Add peer
+                  </Button>
+                }
+              >
+                No peers yet. Add a pin with host and port (or site id for relay dial).
+              </EmptyState>
+            ) : narrowPeers ? (
+              <Stack gap="md">
+                {peerPins.map((row, index) => (
+                  <Card key={index} withBorder padding="md" radius="md">
+                    <Stack gap="sm">
+                      <Group justify="space-between" wrap="wrap">
                         <Switch
                           checked={row.enabled}
-                          onChange={(event) => {
-                            const next = peerPins.map((peer, i) =>
-                              i === index ? { ...peer, enabled: event.currentTarget.checked } : peer,
-                            );
-                            setPeerPins(next);
-                          }}
+                          onChange={(event) =>
+                            updatePeerPin(index, { enabled: event.currentTarget.checked })
+                          }
+                          label="On"
                           aria-label={`Enable peer ${index + 1}`}
                         />
-                      </Table.Td>
-                      <Table.Td>
                         <Button
                           size="compact-sm"
                           color="red"
@@ -909,31 +853,168 @@ export function Arc() {
                         >
                           Remove
                         </Button>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
-            {peerPins.length === 0 ? (
-              <Text size="sm" c="dimmed">
-                No peers yet. Add a pin or keep using a single legacy host/port.
-              </Text>
-            ) : null}
-            <Group>
-              <Button
-                type="button"
-                variant="subtle"
-                disabled={peerPins.length >= 16}
-                onClick={() => setPeerPins([...peerPins, emptyPeerPin()])}
-              >
-                Add peer
-              </Button>
-            </Group>
+                      </Group>
+                      <TextInput
+                        label="Label"
+                        value={row.label}
+                        maxLength={40}
+                        placeholder="Optional"
+                        onChange={(event) => updatePeerPin(index, { label: event.currentTarget.value })}
+                      />
+                      <SimpleGrid cols={2} spacing="sm">
+                        <TextInput
+                          label="Host"
+                          value={row.host}
+                          placeholder="host or IP"
+                          onChange={(event) => updatePeerPin(index, { host: event.currentTarget.value })}
+                        />
+                        <NumberInput
+                          label="Port"
+                          value={row.port}
+                          min={0}
+                          max={65535}
+                          onChange={(value) =>
+                            updatePeerPin(index, { port: typeof value === "number" ? value : 0 })
+                          }
+                        />
+                      </SimpleGrid>
+                      <NumberInput
+                        label="Site ID"
+                        value={row.site_id}
+                        min={0}
+                        max={0xffffffff}
+                        onChange={(value) =>
+                          updatePeerPin(index, { site_id: typeof value === "number" ? value : 0 })
+                        }
+                      />
+                      <TextInput
+                        label={labeled("Pubkey", "Optional 64-hex static public key pin for IK / TOFU.")}
+                        value={row.static_pubkey}
+                        placeholder="64 hex"
+                        onChange={(event) =>
+                          updatePeerPin(index, { static_pubkey: event.currentTarget.value })
+                        }
+                      />
+                    </Stack>
+                  </Card>
+                ))}
+                <Button
+                  type="button"
+                  variant="subtle"
+                  disabled={peerPins.length >= 16}
+                  onClick={() => setPeerPins([...peerPins, emptyPeerPin()])}
+                >
+                  Add peer
+                </Button>
+              </Stack>
+            ) : (
+              <>
+                <Table.ScrollContainer minWidth={640}>
+                  <Table striped highlightOnHover>
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th>Label</Table.Th>
+                        <Table.Th>Host</Table.Th>
+                        <Table.Th>Port</Table.Th>
+                        <Table.Th>Site ID</Table.Th>
+                        <Table.Th>Pubkey</Table.Th>
+                        <Table.Th>On</Table.Th>
+                        <ActionsHeader />
+                      </Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {peerPins.map((row, index) => (
+                        <Table.Tr key={index}>
+                          <Table.Td>
+                            <TextInput
+                              value={row.label}
+                              maxLength={40}
+                              placeholder="Optional"
+                              onChange={(event) =>
+                                updatePeerPin(index, { label: event.currentTarget.value })
+                              }
+                            />
+                          </Table.Td>
+                          <Table.Td>
+                            <TextInput
+                              value={row.host}
+                              placeholder="host or IP"
+                              onChange={(event) =>
+                                updatePeerPin(index, { host: event.currentTarget.value })
+                              }
+                            />
+                          </Table.Td>
+                          <Table.Td>
+                            <NumberInput
+                              value={row.port}
+                              min={0}
+                              max={65535}
+                              onChange={(value) =>
+                                updatePeerPin(index, { port: typeof value === "number" ? value : 0 })
+                              }
+                            />
+                          </Table.Td>
+                          <Table.Td>
+                            <NumberInput
+                              value={row.site_id}
+                              min={0}
+                              max={0xffffffff}
+                              onChange={(value) =>
+                                updatePeerPin(index, {
+                                  site_id: typeof value === "number" ? value : 0,
+                                })
+                              }
+                            />
+                          </Table.Td>
+                          <Table.Td>
+                            <TextInput
+                              value={row.static_pubkey}
+                              placeholder="64 hex"
+                              onChange={(event) =>
+                                updatePeerPin(index, { static_pubkey: event.currentTarget.value })
+                              }
+                            />
+                          </Table.Td>
+                          <Table.Td>
+                            <Switch
+                              checked={row.enabled}
+                              onChange={(event) =>
+                                updatePeerPin(index, { enabled: event.currentTarget.checked })
+                              }
+                              aria-label={`Enable peer ${index + 1}`}
+                            />
+                          </Table.Td>
+                          <Table.Td>
+                            <Button
+                              size="compact-sm"
+                              color="red"
+                              variant="subtle"
+                              onClick={() => setPeerPins(peerPins.filter((_, i) => i !== index))}
+                            >
+                              Remove
+                            </Button>
+                          </Table.Td>
+                        </Table.Tr>
+                      ))}
+                    </Table.Tbody>
+                  </Table>
+                </Table.ScrollContainer>
+                <Group>
+                  <Button
+                    type="button"
+                    variant="subtle"
+                    disabled={peerPins.length >= 16}
+                    onClick={() => setPeerPins([...peerPins, emptyPeerPin()])}
+                  >
+                    Add peer
+                  </Button>
+                </Group>
+              </>
+            )}
 
             <Accordion variant="separated" radius="md" multiple>
               <Accordion.Item value="security">
-                <Accordion.Control>Security · Noise keys &amp; talkgroup</Accordion.Control>
+                <Accordion.Control>Security</Accordion.Control>
                 <Accordion.Panel>
                   <Stack gap="md">
                     <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
@@ -1028,7 +1109,7 @@ export function Arc() {
               </Accordion.Item>
 
               <Accordion.Item value="audio">
-                <Accordion.Control>Audio &amp; lab</Accordion.Control>
+                <Accordion.Control>Audio</Accordion.Control>
                 <Accordion.Panel>
                   <Stack gap="md">
                     <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
@@ -1124,7 +1205,7 @@ export function Arc() {
               </Accordion.Item>
 
               <Accordion.Item value="health">
-                <Accordion.Control>Path health &amp; revoke</Accordion.Control>
+                <Accordion.Control>Path health</Accordion.Control>
                 <Accordion.Panel>
                   <Stack gap="md">
                     <Switch
@@ -1234,7 +1315,7 @@ export function Arc() {
               </Accordion.Item>
 
               <Accordion.Item value="bridges">
-                <Accordion.Control>Optional bridges · Meshtastic &amp; AllStar</Accordion.Control>
+                <Accordion.Control>Optional bridges</Accordion.Control>
                 <Accordion.Panel>
                   <Stack gap="md">
                     <Title order={4}>Meshtastic</Title>
@@ -1307,10 +1388,10 @@ export function Arc() {
                     <Title order={4}>AllStar gateway</Title>
                     <Text size="sm" c="dimmed">
                       {gateway?.note ||
-                        "Optional translate-only Arc↔AllStar adapter. Phase 1 is config + status; media path not wired."}
+                        "Optional translate-only Arc↔AllStar adapter. Never owns PTT or GPIO."}
                     </Text>
                     <Switch
-                      label="Enable Arc↔AllStar gateway (scaffold)"
+                      label="Enable Arc↔AllStar gateway"
                       checked={slice.values.arc_allstar_gateway_enabled}
                       onChange={(event) =>
                         slice.setField("arc_allstar_gateway_enabled", event.currentTarget.checked)
@@ -1318,7 +1399,11 @@ export function Arc() {
                     />
                     {gateway ? (
                       <Text size="sm" c="dimmed">
-                        Phase {gateway.phase ?? "?"} · wired {gateway.wired ? "yes" : "no"}
+                        Phase {gateway.phase ?? "?"}
+                        {gateway.refused
+                          ? ` · refused (${gateway.refused})`
+                          : ` · lab ${gateway.running || gateway.wired ? "running" : "idle"}`}
+                        {gateway.wanted === false && !gateway.refused ? " · not wanted" : ""}
                       </Text>
                     ) : null}
                   </Stack>

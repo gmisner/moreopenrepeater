@@ -1,7 +1,6 @@
 """Arc conformance harness v1 (#393) — ARC-C-011…016."""
 from __future__ import annotations
 
-import asyncio
 import subprocess
 import sys
 from pathlib import Path
@@ -59,7 +58,7 @@ def test_arc_c_013_presence_announce_signal_plane():
     """ARC-C-013: presence.announce encrypts over arc.signal."""
     pytest.importorskip("noise")
     from api.arc_noise import HandshakeState, generate_site_key
-    from api.arc_peer import SIGNAL_AD, ArcPeerSession
+    from api.arc_peer import ArcPeerSession
 
     class Sink:
         def handle_link_event(self, event: object) -> None:

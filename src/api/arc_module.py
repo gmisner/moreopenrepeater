@@ -112,6 +112,30 @@ class ArcModule:
         return bool(self._field("arc_noise_initiator", True))
 
     @property
+    def noise_pattern(self) -> str:
+        value = str(self._field("arc_noise_pattern", "xx") or "xx").strip().lower()
+        return "ik" if value == "ik" else "xx"
+
+    @property
+    def site_static_key(self) -> str:
+        return str(self._field("arc_site_static_key", "") or "").strip()
+
+    @property
+    def peer_static_pubkey(self) -> str:
+        return str(self._field("arc_peer_static_pubkey", "") or "").strip()
+
+    @property
+    def talkgroup_id(self) -> int:
+        try:
+            return int(self._field("arc_talkgroup_id", 0) or 0) & 0xFFFFFFFF
+        except (TypeError, ValueError):
+            return 0
+
+    @property
+    def presence_enabled(self) -> bool:
+        return bool(self._field("arc_presence_enabled", True))
+
+    @property
     def rx_gain_db(self) -> float:
         try:
             return float(self._field("arc_rx_gain_db", 0.0) or 0.0)
@@ -219,6 +243,9 @@ class ArcModule:
             "peer_port": self.peer_port,
             "listen_port": self.listen_port,
             "noise_initiator": self.noise_initiator,
+            "noise_pattern": self.noise_pattern,
+            "talkgroup_id": self.talkgroup_id,
+            "presence_enabled": self.presence_enabled,
             "relay_enabled": self.relay_enabled,
             "relay_listen_port": self.relay_listen_port,
             "outbound_relay_host": self.outbound_relay_host,
@@ -281,7 +308,8 @@ class ArcModule:
             return
         self._peer.rx_gain_db = self.rx_gain_db
         self._peer.rx_ceiling = self.rx_ceiling
-        self._peer.configure_identity(self.site_id)
+        self._peer.configure_identity(self.site_id, talkgroup_id=self.talkgroup_id)
+        self._peer.configure_presence(self.presence_enabled)
         rate = self._sample_rate()
         self._link = LinkAudio(rate)
         self._peer.attach_audio(self._link, rate)
@@ -318,6 +346,9 @@ class ArcModule:
             peer_site_id=self.peer_site_id,
             outbound_relay_host=self.outbound_relay_host,
             outbound_relay_port=self.outbound_relay_port,
+            noise_pattern=self.noise_pattern,
+            local_static_key=self.site_static_key or None,
+            peer_static_pubkey=self.peer_static_pubkey or None,
         )
         await transport.start()
         self._transport = transport

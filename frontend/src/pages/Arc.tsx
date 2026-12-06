@@ -80,9 +80,23 @@ type ArcPeerRow = {
   opus_wb?: boolean;
   tx_codec?: string;
   tx_keyed?: boolean;
+  talkgroup_id?: number;
+  joined_talkgroup_id?: number;
+  noise_pattern?: string;
+  local_fingerprint?: string | null;
+  peer_pin_fingerprint?: string | null;
+  handshake_hash?: string | null;
   telemetry_emitted?: number;
   telemetry_dropped?: number;
   last_remote_telemetry?: RemoteMeshTelemetry | null;
+  last_remote_presence?: {
+    online?: boolean;
+    site_id?: number;
+    endpoints?: string[];
+    capabilities?: string[];
+    from_site?: string | null;
+    at?: number;
+  } | null;
 };
 
 type ArcStatus = {
@@ -101,6 +115,9 @@ type ArcStatus = {
   peer_site_id: number;
   via_outbound_relay: boolean;
   tx_codec: string;
+  noise_pattern?: string;
+  talkgroup_id?: number;
+  presence_enabled?: boolean;
   link_state: "down" | "up" | "keyed" | string;
   node_id: string;
   started: boolean;
@@ -127,6 +144,11 @@ type ArcValues = {
   arc_outbound_relay_port: number;
   arc_peer_site_id: number;
   arc_tx_codec: string;
+  arc_noise_pattern: string;
+  arc_site_static_key: string;
+  arc_peer_static_pubkey: string;
+  arc_talkgroup_id: number;
+  arc_presence_enabled: boolean;
   arc_meshtastic_enabled: boolean;
   arc_meshtastic_transport: string;
   arc_meshtastic_host: string;
@@ -150,6 +172,11 @@ const ARC_KEYS = [
   "arc_outbound_relay_port",
   "arc_peer_site_id",
   "arc_tx_codec",
+  "arc_noise_pattern",
+  "arc_site_static_key",
+  "arc_peer_static_pubkey",
+  "arc_talkgroup_id",
+  "arc_presence_enabled",
   "arc_meshtastic_enabled",
   "arc_meshtastic_transport",
   "arc_meshtastic_host",
@@ -173,6 +200,11 @@ const ARC_DEFAULTS: ArcValues = {
   arc_outbound_relay_port: 0,
   arc_peer_site_id: 0,
   arc_tx_codec: "opus_nb",
+  arc_noise_pattern: "xx",
+  arc_site_static_key: "",
+  arc_peer_static_pubkey: "",
+  arc_talkgroup_id: 0,
+  arc_presence_enabled: true,
   arc_meshtastic_enabled: false,
   arc_meshtastic_transport: "tcp",
   arc_meshtastic_host: "",
@@ -183,6 +215,11 @@ const ARC_DEFAULTS: ArcValues = {
 const MESH_TRANSPORT_OPTIONS = [
   { value: "tcp", label: "TCP (LAN node, default)" },
   { value: "serial", label: "USB serial" },
+];
+
+const NOISE_PATTERN_OPTIONS = [
+  { value: "xx", label: "Noise XX (default TOFU)" },
+  { value: "ik", label: "Noise IK (requires peer pubkey pin)" },
 ];
 
 const CODEC_OPTIONS = [
@@ -399,6 +436,37 @@ export function Arc() {
                     Session {peer.session_ready ? "ready" : "not ready"} · {peerLabel(peer)}
                     {peer.keyed ? " · remote keyed" : ""}
                     {peer.opus_wb ? " · Opus WB" : peer.opus_nb ? " · Opus NB" : ""}
+                    {peer.joined_talkgroup_id ? ` · TG ${peer.joined_talkgroup_id}` : ""}
+                  </Text>
+                ) : null}
+                <Stats>
+                  <Stat label="Noise" hint="XX is default; IK needs a peer pubkey pin.">
+                    {status.noise_pattern || peer?.noise_pattern || "xx"}
+                  </Stat>
+                  <Stat label="Local fingerprint" hint="SHA-256 of this site's static public key (short).">
+                    {peer?.local_fingerprint ||
+                      (typeof status.transport?.local_fingerprint === "string"
+                        ? status.transport.local_fingerprint
+                        : "—")}
+                  </Stat>
+                  <Stat label="Peer pin" hint="Configured peer static pubkey fingerprint, if any.">
+                    {peer?.peer_pin_fingerprint || "—"}
+                  </Stat>
+                  <Stat label="Handshake hash" hint="Shared Noise handshake hash after session up.">
+                    {peer?.handshake_hash
+                      ? `${peer.handshake_hash.slice(0, 16)}…`
+                      : "—"}
+                  </Stat>
+                </Stats>
+                {peer?.last_remote_presence ? (
+                  <Text size="sm" c="dimmed">
+                    Presence {peer.last_remote_presence.online ? "online" : "offline"}
+                    {peer.last_remote_presence.from_site
+                      ? ` · ${peer.last_remote_presence.from_site}`
+                      : ""}
+                    {peer.last_remote_presence.at
+                      ? ` · ${formatAge(peer.last_remote_presence.at)}`
+                      : ""}
                   </Text>
                 ) : null}
               </>
@@ -579,6 +647,54 @@ export function Arc() {
               label="Noise initiator (this side starts the handshake)"
               checked={slice.values.arc_noise_initiator}
               onChange={(event) => slice.setField("arc_noise_initiator", event.currentTarget.checked)}
+            />
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              <Select
+                label={labeled(
+                  "Noise pattern",
+                  "XX discovers keys on first connect. IK needs the peer static pubkey pinned.",
+                )}
+                data={NOISE_PATTERN_OPTIONS}
+                value={slice.values.arc_noise_pattern === "ik" ? "ik" : "xx"}
+                onChange={(value) =>
+                  slice.setField("arc_noise_pattern", value === "ik" ? "ik" : "xx")
+                }
+                allowDeselect={false}
+              />
+              <NumberInput
+                label={labeled("Talkgroup ID", "Advertised after session up (0 = none). Relay fanout uses ARCR.")}
+                value={slice.values.arc_talkgroup_id}
+                min={0}
+                max={0xffffffff}
+                onChange={(value) =>
+                  slice.setField("arc_talkgroup_id", typeof value === "number" ? value : 0)
+                }
+              />
+              <TextInput
+                label={labeled(
+                  "Site static key (hex)",
+                  "Optional persistent X25519 private key (64 hex). Empty = ephemeral each start.",
+                )}
+                value={slice.values.arc_site_static_key}
+                onChange={(event) => slice.setField("arc_site_static_key", event.currentTarget.value)}
+              />
+              <TextInput
+                label={labeled(
+                  "Peer static pubkey (hex)",
+                  "Pin for IK / TOFU. 64 hex chars. Never pasted into logs.",
+                )}
+                value={slice.values.arc_peer_static_pubkey}
+                onChange={(event) =>
+                  slice.setField("arc_peer_static_pubkey", event.currentTarget.value)
+                }
+              />
+            </SimpleGrid>
+            <Switch
+              label="Emit private presence.announce after session up"
+              checked={slice.values.arc_presence_enabled}
+              onChange={(event) =>
+                slice.setField("arc_presence_enabled", event.currentTarget.checked)
+              }
             />
             <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
               <NumberInput

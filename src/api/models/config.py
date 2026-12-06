@@ -416,6 +416,9 @@ class ConfigUpdateRequest(BaseModel):
     arc_peer_port: Optional[int] = Field(default=None, ge=0, le=65535)
     arc_listen_port: Optional[int] = Field(default=None, ge=0, le=65535)
     arc_noise_initiator: Optional[bool] = None
+    arc_noise_pattern: Optional[str] = Field(default=None, pattern=r"^(xx|ik)$")
+    arc_site_static_key: Optional[str] = Field(default=None, max_length=128)
+    arc_peer_static_pubkey: Optional[str] = Field(default=None, max_length=128)
     arc_rx_gain_db: Optional[float] = Field(default=None, ge=-24, le=24)
     arc_rx_ceiling: Optional[float] = Field(default=None, gt=0, le=1)
     arc_relay_enabled: Optional[bool] = None
@@ -423,6 +426,8 @@ class ConfigUpdateRequest(BaseModel):
     arc_outbound_relay_host: Optional[str] = Field(default=None, max_length=255)
     arc_outbound_relay_port: Optional[int] = Field(default=None, ge=0, le=65535)
     arc_peer_site_id: Optional[int] = Field(default=None, ge=0, le=0xFFFFFFFF)
+    arc_talkgroup_id: Optional[int] = Field(default=None, ge=0, le=0xFFFFFFFF)
+    arc_presence_enabled: Optional[bool] = None
     arc_tx_codec: Optional[str] = Field(default=None, pattern=r"^(opus_nb|opus_wb|lpcm16_8k)$")
     arc_meshtastic_enabled: Optional[bool] = None
     arc_meshtastic_transport: Optional[str] = Field(default=None, pattern=r"^(tcp|serial)$")

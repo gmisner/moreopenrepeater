@@ -581,7 +581,9 @@ class ArcModule:
         await self.stop_transport()
         if not self.transport_wanted():
             return
-        self._rebuild_sessions()
+        wanted = self._wanted_session_keys()
+        if not (self._sessions and self._session_keys == wanted):
+            self._rebuild_sessions()
         dialable = self.dialable_peers()
         if not dialable or not self._sessions:
             return

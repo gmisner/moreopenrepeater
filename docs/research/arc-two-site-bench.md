@@ -102,6 +102,11 @@ PYTHONPATH=src .venv/bin/python spikes/arc_remote_peer_bench.py \
 Full local **Docker** as peer A needs host sound/PTT devices (core devices);
 on a Mac without those, use the spike above instead of `compose up`.
 
+**Proven (2026-12-06):** laptop spike ↔ MOR host-network spike over Tailscale
+UDP 4499 completed Noise XX (shared handshake hash). API-container Arc on
+published UDP also works after responder accepts Docker-SNAT'd sources
+(replies still use the configured Tailscale peer address).
+
 Notes:
 
 - Use Tailscale IPs / MagicDNS names in `arc_peer_host` — still **IP Arc**, not

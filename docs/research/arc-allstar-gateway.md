@@ -1,8 +1,9 @@
 # Arc ↔ AllStar gateway (research + scaffold plan)
 
-Status: **research / scaffold plan** — stage 6 under
-[#393](https://github.com/gmisner/moreopenrepeater/issues/393). No production
-Arc↔AllStar adapter module exists yet. Parent ADRs:
+Status: **lab through phase 3** — stage 6 under
+[#393](https://github.com/gmisner/moreopenrepeater/issues/393). Localhost
+Arc↔USRP translate lab is in-tree (`api.arc_allstar_gateway`); AMI mirroring
+and operator UI remain deferred. Parent ADRs:
 [0010](../adr/0010-arc-inter-repeater-protocol.md),
 [0011](../adr/0011-arc-operations-and-placement.md).
 
@@ -74,12 +75,21 @@ today.
 
 | Phase | Deliverable | State |
 | --- | --- | --- |
-| 0 | This research note | Now |
+| 0 | This research note | Done |
 | 1 | Config facet stub + status API (`arc_allstar_gateway_*`, default off) | Done (config + `GET /api/arc` → `allstar_gateway`) |
-| 2 | Lab: Arc localhost peer ↔ gateway ↔ ASL USRP loop (no RF) | Deferred |
-| 3 | Map KEYUP/media both ways; GMRS refuse; unkey-on-path-death tests | Deferred |
+| 2 | Lab: Arc localhost peer ↔ gateway ↔ ASL USRP loop (no RF) | Done (`start_lab`, `spikes/arc_allstar_gateway_lab.py`) |
+| 3 | Map KEYUP/media both ways; GMRS refuse; unkey-on-path-death tests | Done (`arc_allstar_translate`, `tests/api/test_arc_allstar_gateway.py`) |
 | 4 | Optional AMI connect/disconnect mirroring (macros audited) | Deferred |
 | 5 | Operator docs + dashboard row | Deferred |
+
+### Lab notes (phases 2–3)
+
+- Translate face uses **LPCM16 @ 8 kHz / 20 ms** so Arc payload size matches
+  USRP `FRAME_BYTES` (Opus on the Arc face stays deferred).
+- `path_death()` emits USRP unkey + Arc `END` when either face was keyed.
+- `gmrs_mode` → `wanted()` false / `start_lab` raises `gmrs_voice_refused`.
+- Still **does not** attach to core `LinkAudio` or GPIO; production ASL voice
+  continues to use the existing AllStar path until phase 4+.
 
 Exit gate for any implementation PR: radio-safety checklist (no GPIO ownership,
 TOT/ID remain local, simulated validation before live RF).

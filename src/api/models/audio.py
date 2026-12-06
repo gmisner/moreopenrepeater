@@ -177,3 +177,48 @@ class AudioScoreResponse(BaseModel):
     strongest_hz: Optional[float]
     tone_share: float
     notes: list[str]
+
+
+class TroubleshootSampleRequest(BaseModel):
+    """Release one side's engine and record its input card directly for a few seconds."""
+
+    side: Literal["local", "link"] = "local"
+    seconds: float = Field(2.0, ge=1.0, le=5.0)
+
+
+class TroubleshootSampleResponse(AudioScoreResponse):
+    side: Literal["local", "link"]
+    engine_restored: bool  # the side's engine was running again when the sample returned
+
+
+class TroubleshootSide(BaseModel):
+    """What the troubleshooter saw on one radio (all optional: steps can be skipped)."""
+
+    running: Optional[bool] = None
+    error: Optional[str] = Field(default=None, max_length=500)
+    idle_rx_db: Optional[float] = None
+    sample_rms_dbfs: Optional[float] = None
+    keyed_rx_db: Optional[float] = None
+    cos_opened: Optional[bool] = None
+    peer_tx: Optional[bool] = None
+    peer_receiving: Optional[bool] = None
+    heard_rf: Optional[bool] = None
+
+
+class TroubleshootVerdictRequest(BaseModel):
+    side_under_test: Literal["local", "link"] = "local"
+    link_enabled: bool = True
+    roles_confirmed: Optional[bool] = None
+    unplugged_role: Optional[Literal["local", "link"]] = None
+    vanished_role: Optional[Literal["local", "link", "none"]] = None
+    local: TroubleshootSide = TroubleshootSide()
+    link: TroubleshootSide = TroubleshootSide()
+
+
+class TroubleshootVerdictResponse(BaseModel):
+    verdict: Literal["dead_digirig_rx", "rx_ok_cos_closed", "cos_ok_no_peer_tx", "roles_swapped", "healthy", "inconclusive"]
+    side: Literal["local", "link"]
+    title: str
+    action: str
+    reasons: list[str]
+    idle: dict[str, Literal["dead", "quiet", "noise", "hot", "unknown"]]

@@ -23,6 +23,9 @@ import os
 import time
 from typing import Callable, Optional
 
+import numpy as np
+
+from audio_io.capture import capture_input
 from audio_io.cm108 import CM108Interface
 from audio_io.engine import AudioEngine
 from audio_io.patch import LinkAudio
@@ -126,11 +129,15 @@ class LinkRadio:
         monotonic: Callable[[], float] = time.monotonic,
         open_serial: Callable[..., GpioLine] = open_serial_line,
         run_mixer: Callable[..., object] = run_amixer,
+        capture_input: Callable[..., tuple[np.ndarray, int]] = capture_input,
     ) -> None:
         """`sending()`: the repeater is repeating a local user right now.
         `attach_port` hands the repeater's half of the audio crossing to
         its engine (`LiveAudio.set_port`)."""
         self._service = service
+        self._capture_input = capture_input
+        self._sampling = False
+        self._closed = False
         self._renderer = renderer
         self._sending = sending
         self._attach_port = attach_port
@@ -162,6 +169,7 @@ class LinkRadio:
         self.apply_config(self._service.config)
 
     def shutdown(self) -> None:
+        self._closed = True
         self._stop()
 
     def progress(self) -> Optional[float]:
@@ -278,6 +286,42 @@ class LinkRadio:
         if engine is None or not engine.running:
             raise RuntimeError(self.error or "Linked radio audio isn't running")
         engine.pulse_ptt(seconds)
+
+    async def sample_raw_rx(self, seconds: float) -> tuple[np.ndarray, int]:
+        """Release the linked radio's engine, record `seconds` straight from its input card, then reopen it.
+
+        The link is down while it runs, so it refuses while the linked radio is transmitting.
+        """
+        config = self._applied
+        if config is None or not self._service.config.link_radio_enabled:
+            raise RuntimeError("Turn on the linked radio first")
+        engine = self.engine
+        if engine is None or not engine.running:
+            raise RuntimeError(self.error or "Linked radio audio isn't running")
+        if self._sampling:
+            raise RuntimeError("A receive sample is already running")
+        if engine.transmitting:
+            raise RuntimeError("The linked radio is transmitting; try again when it's idle")
+        self._sampling = True
+        try:
+            engine.release_ptt()
+            self._stop()
+            device = resolve_audio_device(config.link_radio_input_device or None) or None
+            future = asyncio.get_running_loop().run_in_executor(
+                None, self._capture_input, device, seconds, self._renderer.sample_rate
+            )
+            try:
+                return await asyncio.shield(future)
+            except Exception as error:  # PortAudio raises its own error types
+                raise RuntimeError(f"couldn't record from the linked radio's input: {error}") from error
+            finally:
+                if not future.done():
+                    await asyncio.wait({future})  # the card must be free before the engine reopens
+        finally:
+            self._sampling = False
+            if not self._closed and self.engine is None and self._applied is not None and self._applied.link_radio_enabled:
+                self._start(self._applied)
+            self._maybe_notify()
 
     def play_clip(self, clip: str) -> None:
         """Play `clip` on the Linked Radio TX (announcements marked on_linked_radio).

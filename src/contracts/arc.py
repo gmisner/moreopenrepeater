@@ -230,6 +230,8 @@ class SessionHello(ArcSignalBase):
     plane: Literal["control"] = "control"
     method: Literal["session.hello"] = "session.hello"
     site_id: int = Field(ge=0, le=0xFFFFFFFF)
+    # Wire major (ADR 0011 §11). Differing majors → session.reject version.unsupported.
+    arc_version: int = Field(default=ARC_SCHEMA_VERSION, ge=1, le=255)
     media_offer: MediaOffer
     capabilities: list[str] = Field(default_factory=list, max_length=32)
 

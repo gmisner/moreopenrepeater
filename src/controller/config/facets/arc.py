@@ -8,6 +8,49 @@ from typing import Mapping, Sequence
 MAX_ARC_PEERS = 16
 
 
+def coerce_deny_site_ids(value: object) -> list[int]:
+    if value is None:
+        return []
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        raise TypeError(f"arc_deny_site_ids must be a sequence, got {type(value)!r}")
+    out: list[int] = []
+    seen: set[int] = set()
+    for entry in value:
+        try:
+            site_id = int(entry or 0) & 0xFFFFFFFF
+        except (TypeError, ValueError):
+            continue
+        if site_id <= 0 or site_id in seen:
+            continue
+        seen.add(site_id)
+        out.append(site_id)
+        if len(out) >= 256:
+            break
+    return out
+
+
+def _normalize_fp(value: object) -> str:
+    return "".join(ch for ch in str(value or "").lower() if ch in "0123456789abcdef")
+
+
+def coerce_deny_pubkey_hashes(value: object) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        raise TypeError(f"arc_deny_pubkey_hashes must be a sequence, got {type(value)!r}")
+    out: list[str] = []
+    seen: set[str] = set()
+    for entry in value:
+        fp = _normalize_fp(entry)
+        if len(fp) < 8 or fp in seen:
+            continue
+        seen.add(fp)
+        out.append(fp)
+        if len(out) >= 256:
+            break
+    return out
+
+
 @dataclass(frozen=True)
 class ArcPeerPin:
     """One dialable Arc peer pin (multi-peer table; #393)."""
@@ -130,9 +173,24 @@ class ArcConfig:
     arc_peers: list[ArcPeerPin] = field(default_factory=list)
     # Arc↔AllStar translate-only gateway (phase 1: config + status; default off).
     arc_allstar_gateway_enabled: bool = False
+    # Local deny-list (ADR 0011 §9). Checked on session setup / while up.
+    arc_deny_site_ids: list[int] = field(default_factory=list)
+    arc_deny_pubkey_hashes: list[str] = field(default_factory=list)
+    # Path health (ADR 0011 §13). Loss ratio 0–1; jitter in ms.
+    arc_degraded_loss_ratio: float = 0.2
+    arc_degraded_jitter_ms: float = 100.0
+    # Abuse bounds (ADR 0011 §23).
+    arc_handshake_rate_limit: int = 10  # per 60s per peer
+    arc_media_rate_limit: int = 75  # per 1s per peer (~20 ms frames + headroom)
+    # Remote DTMF → local macros (ADR 0011 §20). Off by default.
+    arc_accept_dtmf_from_link: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "arc_peers", coerce_arc_peers(self.arc_peers))
+        object.__setattr__(self, "arc_deny_site_ids", coerce_deny_site_ids(self.arc_deny_site_ids))
+        object.__setattr__(
+            self, "arc_deny_pubkey_hashes", coerce_deny_pubkey_hashes(self.arc_deny_pubkey_hashes)
+        )
 
 
 CLEAR_FIELDS = ("arc_site_static_key",)

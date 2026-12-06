@@ -25,6 +25,7 @@ from .arc_noise import (
     public_key_bytes,
 )
 from .arc_peer import ArcPeerSession
+from .arc_rate_limit import SlidingWindowLimiter
 from .arc_relay import RELAY_MAGIC, RelayPacket, parse_relay_packet
 from .supervise import LoopGuard
 
@@ -81,6 +82,7 @@ class _Endpoint:
         self._handshake_complete = False
         self._handshake_hash_hex: Optional[str] = None
         self._inbound_source_natted = False
+        self._handshake_limiter = SlidingWindowLimiter(limit=10, window_seconds=60.0)
 
     @property
     def key(self) -> str:
@@ -154,6 +156,7 @@ class ArcUdpHub(asyncio.DatagramProtocol):
         noise_pattern: str = "xx",
         local_static_key: bytes | str | None = None,
         shared_link: Optional[LinkAudio] = None,
+        handshake_rate_limit: int = 10,
     ) -> None:
         if not peers:
             raise ValueError("ArcUdpHub requires at least one peer")
@@ -170,6 +173,7 @@ class ArcUdpHub(asyncio.DatagramProtocol):
         self.error: Optional[str] = None
         self._transport: Optional[asyncio.DatagramTransport] = None
         self._tasks: list[asyncio.Task] = []
+        self._handshake_limit = max(1, int(handshake_rate_limit or 10))
         self._endpoints: list[_Endpoint] = [
             _Endpoint(
                 spec,
@@ -182,6 +186,10 @@ class ArcUdpHub(asyncio.DatagramProtocol):
             )
             for spec in peers
         ]
+        for ep in self._endpoints:
+            ep._handshake_limiter = SlidingWindowLimiter(
+                limit=self._handshake_limit, window_seconds=60.0
+            )
         self._by_key = {ep.key: ep for ep in self._endpoints}
 
     @property
@@ -285,6 +293,10 @@ class ArcUdpHub(asyncio.DatagramProtocol):
             return
         if self.initiator and not ep.matches_addr(host, port) and not ep.via_relay:
             return
+        if not ep._handshake_limiter.allow():
+            ep.error = "rate.handshake"
+            self.error = "rate.handshake"
+            return
         try:
             self._on_handshake_datagram(ep, data)
         except Exception as exc:
@@ -349,6 +361,8 @@ class ArcUdpHub(asyncio.DatagramProtocol):
             ep._handshake_hash_hex = None
         ep.peer.set_recv_cipher(ep._recv_cipher)
         ep.peer.set_send_cipher(ep._send_cipher)
+        if ep.peer_site_id > 0:
+            ep.peer.peer_site_id = ep.peer_site_id
         ep.peer.set_noise_identity(
             pattern=ep._hs.pattern,
             local_fingerprint=ep._hs.local_fingerprint(),
@@ -357,7 +371,16 @@ class ArcUdpHub(asyncio.DatagramProtocol):
             ),
             handshake_hash_hex=ep._handshake_hash_hex,
         )
+        denied = ep.peer.check_deny()
+        if denied:
+            ep.error = denied
+            self.error = denied
+            ep._handshake_complete = False
+            ep.reset_crypto()
+            _logger.info("arc hub session denied peer=%s reason=%s", ep.key, denied)
+            return
         ep.peer.mark_session_ready(True)
+        ep.peer.maybe_emit_session_hello()
         ep.peer.maybe_emit_presence(online=True)
         ep.peer.maybe_emit_talkgroup_join()
         ep.error = None
@@ -396,6 +419,13 @@ class ArcUdpHub(asyncio.DatagramProtocol):
             await asyncio.sleep(WATCHDOG_SECONDS)
             for ep in self._endpoints:
                 ep.peer.tick_unkey_watchdog()
+                if ep.peer.disconnect_requested and ep._handshake_complete:
+                    reason = ep.peer.status().get("deny_reason") or "disconnect"
+                    ep.error = str(reason)
+                    self.error = str(reason)
+                    ep.peer.clear_disconnect_request()
+                    ep.reset_crypto()
+                    _logger.info("arc hub peer=%s torn down reason=%s", ep.key, reason)
 
     async def _send_media(self) -> None:
         loop = asyncio.get_running_loop()

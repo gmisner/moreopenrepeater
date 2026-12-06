@@ -447,6 +447,13 @@ class ConfigUpdateRequest(BaseModel):
     arc_meshtastic_serial_port: Optional[str] = Field(default=None, max_length=255)
     arc_peers: Optional[list[ArcPeerPin]] = Field(default=None, max_length=16)
     arc_allstar_gateway_enabled: Optional[bool] = None
+    arc_deny_site_ids: Optional[list[int]] = Field(default=None, max_length=256)
+    arc_deny_pubkey_hashes: Optional[list[str]] = Field(default=None, max_length=256)
+    arc_degraded_loss_ratio: Optional[float] = Field(default=None, ge=0, le=1)
+    arc_degraded_jitter_ms: Optional[float] = Field(default=None, ge=0, le=5000)
+    arc_handshake_rate_limit: Optional[int] = Field(default=None, ge=1, le=1000)
+    arc_media_rate_limit: Optional[int] = Field(default=None, ge=1, le=500)
+    arc_accept_dtmf_from_link: Optional[bool] = None
     clear_arc_site_static_key: bool = False
     # --- facet: net ---
     net_name: Optional[str] = Field(default=None, min_length=1, max_length=60)

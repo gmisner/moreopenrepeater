@@ -19,10 +19,14 @@ from audio_io.resample import StreamResampler
 from controller.events import LinkStateChanged, RemoteKeyed
 from contracts import new_id, utc_now
 from contracts.arc import (
+    ARC_SCHEMA_VERSION,
     ArcCodec,
     ArcMediaPacket,
+    MediaOffer,
     PresenceAnnounce,
     ServiceClass,
+    SessionHello,
+    SessionReject,
     TalkgroupJoin,
     decode_arc_signal_cbor,
     encode_arc_signal_cbor,
@@ -30,7 +34,9 @@ from contracts.arc import (
 )
 from contracts.arc_meshtastic import map_meshtastic_telemetry
 
+from .arc_deny import is_denied
 from .arc_opus import FRAME_SAMPLES_8K_20MS, FRAME_SAMPLES_16K_20MS, load_opus
+from .arc_rate_limit import SlidingWindowLimiter
 from .service import LINK_ARC_NODE
 
 _logger = logging.getLogger("moreopenrepeater.arc")
@@ -45,6 +51,8 @@ TELEMETRY_EMIT_SECONDS = 60.0
 _SIGNAL_QUEUE_MAX = 8
 _AUTO_OPUS = object()
 TX_CODECS = frozenset({"opus_nb", "opus_wb", "lpcm16_8k"})
+_LOSS_WINDOW = 50
+VERSION_UNSUPPORTED = "version.unsupported"
 
 
 class _LinkEventSink(Protocol):
@@ -121,6 +129,21 @@ class ArcPeerSession:
         self._peer_pin_fingerprint: Optional[str] = None
         self._handshake_hash_hex: Optional[str] = None
         self._joined_talkgroup_id = 0
+        self._accept_dtmf_from_link = False
+        self._arc_version = ARC_SCHEMA_VERSION
+        self._version_rejected = False
+        self._deny_reason: Optional[str] = None
+        self._last_rx_seq: Optional[int] = None
+        self._media_seen = 0
+        self._media_gaps = 0
+        self._jitter_ms = 0.0
+        self._degraded_loss_ratio = 0.2
+        self._degraded_jitter_ms = 100.0
+        self._media_limiter = SlidingWindowLimiter(limit=75, window_seconds=1.0)
+        self._disconnect_requested = False
+        self.peer_site_id = 0
+        self._deny_site_ids: list[int] = []
+        self._deny_pubkey_hashes: list[str] = []
 
     def configure_peer(self, host: str, port: int) -> None:
         self.peer_host = (host or "").strip()
@@ -133,6 +156,67 @@ class ArcPeerSession:
 
     def configure_presence(self, enabled: bool) -> None:
         self._presence_enabled = bool(enabled)
+
+    def configure_policy(
+        self,
+        *,
+        accept_dtmf_from_link: bool = False,
+        degraded_loss_ratio: float = 0.2,
+        degraded_jitter_ms: float = 100.0,
+        media_rate_limit: int = 75,
+        peer_site_id: int = 0,
+        arc_version: int = ARC_SCHEMA_VERSION,
+        deny_site_ids: Optional[list[int]] = None,
+        deny_pubkey_hashes: Optional[list[str]] = None,
+    ) -> None:
+        self._accept_dtmf_from_link = bool(accept_dtmf_from_link)
+        self._degraded_loss_ratio = max(0.0, min(1.0, float(degraded_loss_ratio)))
+        self._degraded_jitter_ms = max(0.0, float(degraded_jitter_ms))
+        self._media_limiter = SlidingWindowLimiter(limit=max(1, int(media_rate_limit)), window_seconds=1.0)
+        self.peer_site_id = int(peer_site_id or 0) & 0xFFFFFFFF
+        self._arc_version = int(arc_version or ARC_SCHEMA_VERSION) & 0xFF
+        self._deny_site_ids = list(deny_site_ids or [])
+        self._deny_pubkey_hashes = list(deny_pubkey_hashes or [])
+
+    def check_deny(self) -> Optional[str]:
+        """ADR 0011 §9: refuse session when site_id / pubkey fingerprint is listed."""
+        reason = is_denied(
+            site_id=self.peer_site_id,
+            fingerprint=self._peer_pin_fingerprint,
+            deny_site_ids=self._deny_site_ids,
+            deny_pubkey_hashes=self._deny_pubkey_hashes,
+        )
+        if reason:
+            self._deny_reason = reason
+        return reason
+
+    def allows_dtmf_from_link(self) -> bool:
+        """ADR 0011 §20: remote DTMF must not key local macros unless opted in."""
+        return bool(self._accept_dtmf_from_link)
+
+    def inject_remote_dtmf(self, digit: str) -> bool:
+        """Future path for decoded link DTMF. Default-off; never reaches macros."""
+        if not self.allows_dtmf_from_link():
+            return False
+        _ = digit
+        return False
+
+    @property
+    def degraded(self) -> bool:
+        if not self.session_ready:
+            return False
+        if self._media_seen >= 10:
+            loss = self._media_gaps / max(1, self._media_seen)
+            if loss >= self._degraded_loss_ratio > 0:
+                return True
+        return self._jitter_ms >= self._degraded_jitter_ms > 0
+
+    @property
+    def disconnect_requested(self) -> bool:
+        return self._disconnect_requested
+
+    def clear_disconnect_request(self) -> None:
+        self._disconnect_requested = False
 
     def set_noise_identity(
         self,
@@ -259,16 +343,39 @@ class ArcPeerSession:
         host, port = source
         if not self.accept_source(host, port):
             return None
+        if not self._media_limiter.allow():
+            if self._media_limiter.violations >= 5:
+                self._request_disconnect("rate.media")
+            return None
         packet = parse_media_packet(data)
         if packet is None:
             return None
-        self._last_media_at = time.monotonic()
+        now = time.monotonic()
+        if self._last_media_at:
+            gap_ms = (now - self._last_media_at) * 1000.0
+            # Expected ~20 ms; excess beyond frame is treated as jitter sample.
+            self._jitter_ms = max(0.0, gap_ms - float(FRAME_MS))
+        self._last_media_at = now
+        self._note_media_seq(packet.seq)
         if packet.keyup:
             self.set_keyed(True)
         if packet.end or not packet.keyup:
             self.set_keyed(False)
         self._push_audio(packet)
         return packet
+
+    def _note_media_seq(self, seq: int) -> None:
+        self._media_seen = min(_LOSS_WINDOW, self._media_seen + 1)
+        if self._last_rx_seq is not None:
+            expected = (self._last_rx_seq + 1) & 0xFFFFFFFF
+            if seq != expected:
+                self._media_gaps = min(_LOSS_WINDOW, self._media_gaps + 1)
+        self._last_rx_seq = int(seq) & 0xFFFFFFFF
+
+    def _request_disconnect(self, reason: str) -> None:
+        self._deny_reason = reason
+        self._disconnect_requested = True
+        _logger.info("arc peer disconnect requested reason=%s", reason)
 
     def handle_signal_datagram(self, data: bytes, source: tuple[str, int]) -> bool:
         """Decrypt Noise-wrapped CBOR signaling (telemetry/control). Never affects PTT."""
@@ -284,6 +391,13 @@ class ArcPeerSession:
             _logger.debug("arc signal decrypt/parse failed", exc_info=True)
             return False
         method = getattr(message, "method", None)
+        if method == "session.hello":
+            return self._on_session_hello(message)
+        if method == "session.reject":
+            reason = str(getattr(message, "reason", "") or "")
+            self._version_rejected = reason == VERSION_UNSUPPORTED
+            self._request_disconnect(reason or "session.reject")
+            return True
         if method == "telemetry.report":
             self._last_remote_telemetry = {
                 "method": method,
@@ -320,6 +434,30 @@ class ArcPeerSession:
             return True
         return False
 
+    def _on_session_hello(self, message: Any) -> bool:
+        remote_version = int(getattr(message, "arc_version", ARC_SCHEMA_VERSION) or ARC_SCHEMA_VERSION)
+        remote_site = int(getattr(message, "site_id", 0) or 0) & 0xFFFFFFFF
+        if remote_site > 0:
+            self.peer_site_id = remote_site
+        if remote_version != self._arc_version:
+            self._version_rejected = True
+            reject = SessionReject(
+                schema_version=ARC_SCHEMA_VERSION,
+                message_id=new_id(),
+                emitted_at=utc_now(),
+                boot_id=new_id(),
+                seq=0,
+                from_site=f"site_{self.from_site_id}" if self.from_site_id else "site_local",
+                to_site="site_peer",
+                service_class=ServiceClass.AMATEUR,
+                reason=VERSION_UNSUPPORTED,
+                request_id=str(getattr(message, "message_id", "") or new_id()),
+            )
+            self._queue_signal(reject)
+            self._request_disconnect(VERSION_UNSUPPORTED)
+            return True
+        return True
+
     def _queue_signal(self, message: Any) -> bool:
         if not self.session_ready or self._send_cipher is None:
             return False
@@ -332,6 +470,33 @@ class ArcPeerSession:
             return False
         self._out_signals.append(ciphertext)
         return True
+
+    def maybe_emit_session_hello(self) -> bool:
+        """Advertise wire major + media offer after Noise completes (ADR 0011 §11)."""
+        codecs: list[str] = []
+        if self.tx_codec in ("opus_nb", "opus_wb", "lpcm16_8k"):
+            codecs.append(self.tx_codec)
+        for name in ("opus_nb", "opus_wb", "lpcm16_8k"):
+            if name not in codecs:
+                codecs.append(name)
+        caps = ["arc.media", "arc.signal", f"noise.{self._noise_pattern}", f"arc_version.{self._arc_version}"]
+        if self.talkgroup_id:
+            caps.append(f"tg.{self.talkgroup_id}")
+        hello = SessionHello(
+            schema_version=ARC_SCHEMA_VERSION,
+            message_id=new_id(),
+            emitted_at=utc_now(),
+            boot_id=new_id(),
+            seq=0,
+            from_site=f"site_{self.from_site_id}" if self.from_site_id else "site_local",
+            to_site="site_peer",
+            service_class=ServiceClass.AMATEUR,
+            site_id=self.from_site_id,
+            arc_version=self._arc_version,
+            media_offer=MediaOffer(codecs=codecs[:8], frame_ms=FRAME_MS),  # type: ignore[arg-type]
+            capabilities=caps,
+        )
+        return self._queue_signal(hello)
 
     def maybe_emit_presence(self, *, online: bool = True) -> bool:
         """Private presence.announce after session up (directory stays local)."""
@@ -587,9 +752,11 @@ class ArcPeerSession:
             "linked": self.linked,
             "keyed": self.keyed,
             "session_ready": self.session_ready,
+            "degraded": self.degraded,
             "peer_host": self.peer_host,
             "peer_port": self.peer_port,
             "from_site_id": self.from_site_id,
+            "peer_site_id": self.peer_site_id,
             "audio_attached": self._link is not None,
             "opus_nb": self._opus_nb is not None,
             "opus_wb": self._opus_wb is not None,
@@ -601,6 +768,12 @@ class ArcPeerSession:
             "local_fingerprint": self._local_fingerprint,
             "peer_pin_fingerprint": self._peer_pin_fingerprint,
             "handshake_hash": self._handshake_hash_hex,
+            "arc_version": self._arc_version,
+            "version_rejected": self._version_rejected,
+            "deny_reason": self._deny_reason,
+            "accept_dtmf_from_link": self._accept_dtmf_from_link,
+            "media_rate_violations": self._media_limiter.violations,
+            "jitter_ms": round(self._jitter_ms, 1),
             "telemetry_emitted": self._telemetry_emitted,
             "telemetry_dropped": self._telemetry_dropped,
             "last_remote_telemetry": self._last_remote_telemetry,
@@ -639,3 +812,9 @@ class ArcPeerSession:
         self._last_remote_presence = None
         self._joined_talkgroup_id = 0
         self._handshake_hash_hex = None
+        self._last_rx_seq = None
+        self._media_seen = 0
+        self._media_gaps = 0
+        self._jitter_ms = 0.0
+        self._disconnect_requested = False
+        self._media_limiter.reset()

@@ -366,7 +366,10 @@ Still open after 0011:
 2. **OEM commercial bands / encryption profile** — beyond Part 97/95; related #220.
 3. **License of the reference library** vs the rest of MOR.
 4. **Multi-path ICE**, OEM conformance beyond v0, gateway module order.
-5. **Meshtastic telemetry bridge** (optional; not voice).
+5. **Meshtastic telemetry bridge** (optional; not voice) — discovery note +
+   phase-0 mapper: [arc-meshtastic-telemetry-bridge.md](arc-meshtastic-telemetry-bridge.md).
+6. **Vetted Noise library** (replace spike) — maintainer pick:
+   [arc-noise-library-options.md](arc-noise-library-options.md).
 
 ## 8. Recommendation
 

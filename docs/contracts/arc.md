@@ -65,4 +65,8 @@ libopus is present. TX preference is `arc_tx_codec` (`opus_nb` default).
 
 ## Not done yet
 
-Vetted Noise library (replace spike helper), Meshtastic telemetry bridge.
+- Vetted Noise library (replace spike helper) — options + maintainer checklist:
+  [arc-noise-library-options.md](../research/arc-noise-library-options.md)
+- Meshtastic telemetry bridge (non-voice) — discovery + phase-0 mapper:
+  [arc-meshtastic-telemetry-bridge.md](../research/arc-meshtastic-telemetry-bridge.md),
+  `contracts.arc_meshtastic.map_meshtastic_telemetry`

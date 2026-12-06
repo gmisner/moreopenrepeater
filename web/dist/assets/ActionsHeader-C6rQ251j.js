@@ -1,0 +1,1 @@
+import{t as e}from"./Table-CZqj05H6.js";import{tt as t}from"./AppShell-B5q5CY3C.js";import{w as n}from"./BrandMark-DWPALHPL.js";var r=n();function i(){return(0,r.jsx)(e.Th,{children:(0,r.jsx)(t,{children:`Actions`})})}export{i as t};

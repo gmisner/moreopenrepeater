@@ -207,6 +207,10 @@ describe("Arc", () => {
     );
 
     await waitFor(() =>
+      expect(screen.getByText(/Optional bridges/i)).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText(/Optional bridges/i));
+    await waitFor(() =>
       expect(screen.getByLabelText(/Enable Meshtastic telemetry bridge/i)).toBeInTheDocument(),
     );
     await user.click(screen.getByLabelText(/Enable Meshtastic telemetry bridge/i));

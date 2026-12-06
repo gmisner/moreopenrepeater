@@ -447,6 +447,8 @@ class ConfigUpdateRequest(BaseModel):
     arc_meshtastic_serial_port: Optional[str] = Field(default=None, max_length=255)
     arc_peers: Optional[list[ArcPeerPin]] = Field(default=None, max_length=16)
     arc_allstar_gateway_enabled: Optional[bool] = None
+    arc_allstar_ami_mirror: Optional[bool] = None
+    arc_allstar_ami_allow_disconnect_all: Optional[bool] = None
     arc_deny_site_ids: Optional[list[int]] = Field(default=None, max_length=256)
     arc_deny_pubkey_hashes: Optional[list[str]] = Field(default=None, max_length=256)
     arc_degraded_loss_ratio: Optional[float] = Field(default=None, ge=0, le=1)

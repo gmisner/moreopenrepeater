@@ -79,7 +79,7 @@ async def wait_until(condition, timeout=3.0):
 
 def test_status_phase3_defaults():
     status = gateway_status({"arc_allstar_gateway_enabled": True})
-    assert status["phase"] == 3
+    assert status["phase"] == 4
     assert status["enabled"] is True
     assert status["wired"] is False
     assert status["wanted"] is True

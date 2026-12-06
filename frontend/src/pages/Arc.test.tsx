@@ -247,12 +247,13 @@ describe("Arc", () => {
       ...STATUS,
       allstar_gateway: {
         enabled: true,
-        phase: 3,
+        phase: 4,
         wired: false,
         wanted: true,
         refused: null,
         running: false,
-        note: "Phase 3: localhost Arc↔USRP translate lab.",
+        note: "Phase 4: USRP lab + optional AMI ilink mirror.",
+        ami: { enabled: false, attached: false },
       },
     });
     const user = userEvent.setup();
@@ -262,6 +263,6 @@ describe("Arc", () => {
     await waitFor(() =>
       expect(screen.getByLabelText(/Enable Arc↔AllStar gateway/i)).toBeInTheDocument(),
     );
-    expect(screen.getByText(/Phase 3 · lab idle/i)).toBeInTheDocument();
+    expect(screen.getByText(/Phase 4 · lab idle · AMI mirror off/i)).toBeInTheDocument();
   });
 });

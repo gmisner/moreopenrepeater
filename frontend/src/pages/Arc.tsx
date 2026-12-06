@@ -162,6 +162,12 @@ type ArcStatus = {
     refused?: string | null;
     running?: boolean;
     note?: string;
+    ami?: {
+      enabled?: boolean;
+      attached?: boolean;
+      allow_disconnect_all?: boolean;
+      note?: string;
+    };
   } | null;
 };
 
@@ -193,6 +199,8 @@ type ArcValues = {
   arc_meshtastic_serial_port: string;
   arc_peers: ArcPeerPin[];
   arc_allstar_gateway_enabled: boolean;
+  arc_allstar_ami_mirror: boolean;
+  arc_allstar_ami_allow_disconnect_all: boolean;
   arc_deny_site_ids: number[];
   arc_deny_pubkey_hashes: string[];
   arc_degraded_loss_ratio: number;
@@ -239,6 +247,8 @@ const ARC_KEYS = [
   "arc_meshtastic_serial_port",
   "arc_peers",
   "arc_allstar_gateway_enabled",
+  "arc_allstar_ami_mirror",
+  "arc_allstar_ami_allow_disconnect_all",
   "arc_deny_site_ids",
   "arc_deny_pubkey_hashes",
   "arc_degraded_loss_ratio",
@@ -276,6 +286,8 @@ const ARC_DEFAULTS: ArcValues = {
   arc_meshtastic_serial_port: "",
   arc_peers: [],
   arc_allstar_gateway_enabled: false,
+  arc_allstar_ami_mirror: false,
+  arc_allstar_ami_allow_disconnect_all: false,
   arc_deny_site_ids: [],
   arc_deny_pubkey_hashes: [],
   arc_degraded_loss_ratio: 0.2,
@@ -1397,12 +1409,38 @@ export function Arc() {
                         slice.setField("arc_allstar_gateway_enabled", event.currentTarget.checked)
                       }
                     />
+                    <Switch
+                      label={labeled(
+                        "Mirror Arc link commands over AMI",
+                        "Maps link.connect/disconnect to AllStar ilink. Never runs DTMF macros (rpt fun).",
+                      )}
+                      checked={slice.values.arc_allstar_ami_mirror}
+                      onChange={(event) =>
+                        slice.setField("arc_allstar_ami_mirror", event.currentTarget.checked)
+                      }
+                    />
+                    <Switch
+                      label={labeled(
+                        "Allow AMI disconnect-all",
+                        "Off by default. When on, Arc link.disconnect_all may clear every AllStar link.",
+                      )}
+                      checked={slice.values.arc_allstar_ami_allow_disconnect_all}
+                      onChange={(event) =>
+                        slice.setField(
+                          "arc_allstar_ami_allow_disconnect_all",
+                          event.currentTarget.checked,
+                        )
+                      }
+                    />
                     {gateway ? (
                       <Text size="sm" c="dimmed">
                         Phase {gateway.phase ?? "?"}
                         {gateway.refused
                           ? ` · refused (${gateway.refused})`
                           : ` · lab ${gateway.running || gateway.wired ? "running" : "idle"}`}
+                        {gateway.ami?.enabled
+                          ? ` · AMI mirror ${gateway.ami.attached ? "attached" : "on (no client)"}`
+                          : " · AMI mirror off"}
                         {gateway.wanted === false && !gateway.refused ? " · not wanted" : ""}
                       </Text>
                     ) : null}

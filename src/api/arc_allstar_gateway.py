@@ -5,6 +5,7 @@ Separate optional module — translates only. Never owns GPIO/PTT.
 Phase 1: config flag + status API.
 Phase 2: localhost Arc ↔ USRP lab bridge (no RF).
 Phase 3: KEYUP/media both ways, GMRS refuse, unkey-on-path-death.
+Phase 4: Optional AMI ilink connect/disconnect mirror (audited; default off).
 
 See docs/research/arc-allstar-gateway.md.
 """
@@ -16,6 +17,7 @@ from typing import Any, Callable, Mapping, Optional
 from contracts.arc import ArcMediaPacket, parse_media_packet
 from link.usrp import decode as decode_usrp
 
+from .arc_allstar_ami import AmiLinkCommands, AmiMirrorPolicy, ArcAllStarAmiMirror
 from .arc_allstar_translate import (
     TranslateState,
     arc_media_to_usrp,
@@ -48,9 +50,9 @@ class _Face(asyncio.DatagramProtocol):
 
 
 class ArcAllStarGateway:
-    """Optional Arc↔AllStar adapter: status + localhost translate lab."""
+    """Optional Arc↔AllStar adapter: status + localhost translate lab + AMI mirror."""
 
-    PHASE = 3  # KEYUP/media both ways; GMRS refuse; path-death unkey
+    PHASE = 4  # AMI ilink mirror (audited); media lab still phase 2–3
 
     def __init__(
         self,
@@ -70,12 +72,42 @@ class ArcAllStarGateway:
         self._usrp_node: Optional[tuple[str, int]] = None
         self._running = False
         self._error: Optional[str] = None
+        self._ami_client: Optional[AmiLinkCommands] = None
+        self._ami = ArcAllStarAmiMirror(policy=self._ami_policy())
 
     def _field(self, name: str, default: Any = None) -> Any:
         cfg = self._config()
         if isinstance(cfg, Mapping):
             return cfg.get(name, default)
         return getattr(cfg, name, default)
+
+    def _ami_policy(self) -> AmiMirrorPolicy:
+        raw_map = self._field("arc_allstar_ami_talkgroup_map", {}) or {}
+        talkgroup_to_node: dict[int, str] = {}
+        if isinstance(raw_map, Mapping):
+            for key, value in raw_map.items():
+                try:
+                    talkgroup_to_node[int(key)] = str(value).strip()
+                except (TypeError, ValueError):
+                    continue
+        return AmiMirrorPolicy(
+            enabled=bool(self._field("arc_allstar_ami_mirror", False)),
+            allow_disconnect_all=bool(self._field("arc_allstar_ami_allow_disconnect_all", False)),
+            talkgroup_to_node=talkgroup_to_node,
+        )
+
+    def refresh_ami_policy(self) -> None:
+        """Reload mirror policy from config (keeps any attached AMI client)."""
+        self._ami = ArcAllStarAmiMirror(policy=self._ami_policy(), client=self._ami_client)
+
+    def attach_ami(self, client: AmiLinkCommands | None) -> None:
+        """Inject NodeLinkClient (or lab fake). Never opens AMI by itself."""
+        self._ami_client = client
+        self.refresh_ami_policy()
+
+    @property
+    def ami(self) -> ArcAllStarAmiMirror:
+        return self._ami
 
     @property
     def enabled(self) -> bool:
@@ -96,6 +128,7 @@ class ArcAllStarGateway:
 
     def status(self) -> dict[str, Any]:
         refused = self.refuse_reason()
+        self.refresh_ami_policy()
         return {
             "enabled": self.enabled,
             "phase": self.PHASE,
@@ -106,10 +139,10 @@ class ArcAllStarGateway:
             "error": self._error,
             "arc_keyed": self._state.arc_keyed,
             "usrp_keyed": self._state.usrp_keyed,
+            "ami": self._ami.status(),
             "note": (
-                "Phase 3: localhost Arc↔USRP translate lab. KEYUP/media both "
-                "ways; GMRS refuses voice; path death unkeys both faces. "
-                "Never owns PTT/GPIO."
+                "Phase 4: USRP lab + optional AMI ilink mirror (default off; "
+                "no rpt fun/DTMF). Never owns PTT/GPIO."
                 if refused is None
                 else "GMRS mode refuses Arc↔AllStar voice gateway (ADR 0010)."
             ),

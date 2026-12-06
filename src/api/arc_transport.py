@@ -44,7 +44,8 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         self,
         peer: ArcPeerSession,
         *,
-        listen_host: str = "127.0.0.1",
+        # 0.0.0.0 so Tailscale / LAN peers can reach the socket (Arc stays off by default).
+        listen_host: str = "0.0.0.0",
         listen_port: int,
         peer_host: str,
         peer_port: int,
@@ -79,6 +80,9 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
         self._handshake_complete = False
         self._handshake_hash_hex: Optional[str] = None
         self._tasks: list[asyncio.Task] = []
+        # When Docker publishes UDP, inbound sources may be SNAT'd. Remember that
+        # so post-handshake media/signal is attributed to the configured peer.
+        self._inbound_source_natted = False
 
     @property
     def via_relay(self) -> bool:
@@ -143,6 +147,7 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
             self._transport = None
         self._peer.reset()
         self._handshake_complete = False
+        self._inbound_source_natted = False
         self._hs = None
         self._send_cipher = None
         self._recv_cipher = None
@@ -163,15 +168,22 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
                 return
         if data.startswith(ARC_MAGIC):
             if self._handshake_complete:
-                self._peer.handle_datagram(data, (host, port))
+                src = self.peer_addr if (self.via_relay or self._inbound_source_natted) else (host, port)
+                self._peer.handle_datagram(data, src)
             return
         if self._handshake_complete:
             # Noise-wrapped CBOR signaling (telemetry); never ARC1 media.
-            self._peer.handle_signal_datagram(data, self.peer_addr if self.via_relay else (host, port))
+            src = self.peer_addr if (self.via_relay or self._inbound_source_natted) else (host, port)
+            self._peer.handle_signal_datagram(data, src)
             return
         expected_host, _expected_port = self.peer_addr
+        # Initiators only accept from the pinned peer. Responders also accept
+        # Docker-published UDP, which can SNAT the source away from the
+        # Tailscale/LAN peer address; replies still go to configured peer_addr.
         if host != expected_host:
-            return
+            if self.initiator:
+                return
+            self._inbound_source_natted = True
         try:
             self._on_handshake_datagram(data)
         except Exception as exc:
@@ -180,6 +192,7 @@ class ArcUdpTransport(asyncio.DatagramProtocol):
             self._peer.reset()
             self._handshake_complete = False
             self._hs = self._new_handshake()
+            self._inbound_source_natted = False
 
     def error_received(self, exc: Exception) -> None:
         _logger.debug("arc udp: %r", exc)

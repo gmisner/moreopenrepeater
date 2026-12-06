@@ -260,16 +260,15 @@ describe("Arc", () => {
     });
     const user = userEvent.setup();
     renderArc({ arc_allstar_gateway_enabled: true });
-    await waitFor(() =>
-      expect(screen.getByRole("region", { name: /AllStar gateway/i })).toBeInTheDocument(),
-    );
-    expect(screen.getByText(/^Idle$/i)).toBeInTheDocument();
-    expect(screen.getByText(/Arc down · USRP down/i)).toBeInTheDocument();
+    const card = await screen.findByRole("region", { name: /AllStar gateway/i });
+    expect(card).toHaveTextContent("Idle");
+    expect(card).toHaveTextContent("stopped");
+    expect(card).toHaveTextContent("Arc down · USRP down");
     await waitFor(() => expect(screen.getByText(/^Optional bridges$/i)).toBeInTheDocument());
     await user.click(screen.getByText(/^Optional bridges$/i));
     await waitFor(() =>
       expect(screen.getByLabelText(/Enable Arc↔AllStar gateway/i)).toBeInTheDocument(),
     );
-    expect(screen.getByText(/Phase 5 · lab idle · AMI mirror off/i)).toBeInTheDocument();
+    expect(screen.getByText(/Phase 5 · lab stopped · AMI mirror off/i)).toBeInTheDocument();
   });
 });

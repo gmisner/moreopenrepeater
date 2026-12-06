@@ -816,7 +816,7 @@ export function Arc() {
                   {gateway?.phase ?? "—"}
                 </Stat>
                 <Stat label="Lab" hint="Localhost Arc↔USRP translate loop (no RF).">
-                  {gateway?.running || gateway?.wired ? "running" : "idle"}
+                  {gateway?.running || gateway?.wired ? "running" : "stopped"}
                 </Stat>
                 <Stat
                   label="AMI mirror"
@@ -1522,7 +1522,7 @@ export function Arc() {
                         Phase {gateway.phase ?? "?"}
                         {gateway.refused
                           ? ` · refused (${gateway.refused})`
-                          : ` · lab ${gateway.running || gateway.wired ? "running" : "idle"}`}
+                          : ` · lab ${gateway.running || gateway.wired ? "running" : "stopped"}`}
                         {gateway.ami?.enabled
                           ? ` · AMI mirror ${gateway.ami.attached ? "attached" : "on (no client)"}`
                           : " · AMI mirror off"}

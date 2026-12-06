@@ -1,1 +1,0 @@
-import{t as e}from"./Table-CHEE-nu5.js";import{pt as t,qt as n}from"./index-Cfm2e47L.js";var r=n();function i(){return(0,r.jsx)(e.Th,{children:(0,r.jsx)(t,{children:`Actions`})})}export{i as t};

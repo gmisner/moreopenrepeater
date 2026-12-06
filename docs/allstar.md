@@ -283,6 +283,33 @@ window, it links the node again, or, if the link is still up, still drops it
 at the end. A 0-minute schedule is only started within 5 minutes of its
 start time.
 
+## Arc ↔ AllStar gateway (optional)
+
+A separate, **default-off** adapter can translate Arc media/control toward
+AllStar for research and lab use
+([#393](https://github.com/gmisner/moreopenrepeater/issues/393),
+[research note](research/arc-allstar-gateway.md)). It does **not** replace the
+normal AllStar radio path above, and it **never** owns PTT or GPIO.
+
+On the Arc page:
+
+- A live **AllStar gateway** card appears when the gateway is enabled
+  (lab idle/running, AMI mirror state, translate-face keyup).
+- Settings live under **Optional bridges**:
+  - **Enable Arc↔AllStar gateway** — status + localhost USRP lab only until a
+    later `LinkAudio` wiring decision.
+  - **Mirror Arc link commands over AMI** — maps Arc `link.connect` /
+    `link.disconnect` to AllStar `ilink` (connect / monitor / disconnect).
+    Never runs `rpt fun` / DTMF macros from Arc.
+  - **Allow AMI disconnect-all** — off by default; when on, Arc
+    `link.disconnect_all` may clear every AllStar link.
+
+GMRS mode refuses the voice gateway. The AMI mirror stays inject-only: the
+gateway does not open AMI by itself; a `NodeLinkClient` (or lab fake) must be
+attached. For a session that stays up so you can watch KEYUP counters, use
+`spikes/arc_remote_peer_hold.py`. Localhost translate lab:
+`spikes/arc_allstar_gateway_lab.py`.
+
 ## Checking it
 
 `spikes/usrp_controller_check.py` runs the controller as node 1999's radio

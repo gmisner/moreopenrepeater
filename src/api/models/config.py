@@ -424,6 +424,11 @@ class ConfigUpdateRequest(BaseModel):
     arc_outbound_relay_port: Optional[int] = Field(default=None, ge=0, le=65535)
     arc_peer_site_id: Optional[int] = Field(default=None, ge=0, le=0xFFFFFFFF)
     arc_tx_codec: Optional[str] = Field(default=None, pattern=r"^(opus_nb|opus_wb|lpcm16_8k)$")
+    arc_meshtastic_enabled: Optional[bool] = None
+    arc_meshtastic_transport: Optional[str] = Field(default=None, pattern=r"^(tcp|serial)$")
+    arc_meshtastic_host: Optional[str] = Field(default=None, max_length=255)
+    arc_meshtastic_port: Optional[int] = Field(default=None, ge=0, le=65535)
+    arc_meshtastic_serial_port: Optional[str] = Field(default=None, max_length=255)
     # --- facet: net ---
     net_name: Optional[str] = Field(default=None, min_length=1, max_length=60)
     net_tot_duration: Optional[float] = Field(default=None, ge=30, le=3600)

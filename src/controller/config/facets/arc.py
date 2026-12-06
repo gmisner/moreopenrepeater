@@ -32,3 +32,11 @@ class ArcConfig:
     arc_peer_site_id: int = 0
     # TX media codec preference: opus_nb (default), opus_wb, or lpcm16_8k.
     arc_tx_codec: str = "opus_nb"
+    # Optional Meshtastic telemetry bridge (non-voice). Off by default; phase 1
+    # is config + status only — no serial/TCP open until a later phase.
+    arc_meshtastic_enabled: bool = False
+    # Preferred client transport when phase 2 opens a radio: tcp | serial.
+    arc_meshtastic_transport: str = "tcp"
+    arc_meshtastic_host: str = ""
+    arc_meshtastic_port: int = 4403
+    arc_meshtastic_serial_port: str = ""

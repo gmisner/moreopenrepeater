@@ -18,6 +18,7 @@ from typing import Any, Callable, Mapping, Optional
 
 from audio_io.patch import LinkAudio
 
+from .arc_meshtastic_bridge import ArcMeshtasticBridge
 from .arc_peer import ArcPeerSession
 from .arc_relay import ArcRelayServer
 from .arc_transport import ArcUdpTransport
@@ -47,6 +48,7 @@ class ArcModule:
         self._transport: Optional[ArcUdpTransport] = None
         self._relay: Optional[ArcRelayServer] = None
         self._link: Optional[LinkAudio] = None
+        self._meshtastic = ArcMeshtasticBridge(config)
         if service is not None:
             self._peer = ArcPeerSession(service)
 
@@ -225,8 +227,13 @@ class ArcModule:
             "peers": peers,
             "transport": self._transport.status() if self._transport else None,
             "relay": self._relay.status() if self._relay else None,
+            "meshtastic": self._meshtastic.status(),
         }
         return out
+
+    def meshtastic_status(self) -> dict[str, Any]:
+        """Phase-1 Meshtastic bridge status (also nested under GET /api/arc)."""
+        return self._meshtastic.status()
 
     def start(self) -> None:
         reason = self.blocked_reason()

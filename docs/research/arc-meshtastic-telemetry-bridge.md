@@ -63,8 +63,8 @@ Mirror ADR 0011 Arc placement:
 
 | Phase | Deliverable |
 | --- | --- |
-| 0 (this PR) | Research note + `contracts.arc_meshtastic` mapper → `TelemetryReport` (no hardware / no API import of `contracts.arc`) |
-| 1 | Config flag + status endpoint; no radio open |
+| 0 | Research note + `contracts.arc_meshtastic` mapper → `TelemetryReport` (no hardware / no API import of `contracts.arc`) |
+| 1 (landed) | `arc_meshtastic_*` config + `GET /api/arc/meshtastic` / nested under `GET /api/arc`; no radio open |
 | 2 | Optional `meshtastic` extra; TCP/serial connect; map into local status only |
 | 3 | When Arc peer up, emit `telemetry.report` CBOR (rate-limited) |
 

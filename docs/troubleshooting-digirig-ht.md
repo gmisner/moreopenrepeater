@@ -8,6 +8,14 @@ and GitHub [#119](https://github.com/gmisner/moreopenrepeater/issues/119).
 This page is the longer walkthrough: symptoms, what was *not* broken, and
 what actually fixed each stage.
 
+> **Try the in-app wizard first:** **Audio → Troubleshoot link / Digirig**
+> walks through which radio is which (including an unplug-one-Digirig test),
+> idle levels, Key TX / Test ID, and an RF key-up into each radio. It ends with
+> a verdict (dead Digirig RX, carrier detect closed, other side never keys,
+> roles swapped, healthy) and a **Copy report** for issues. No SSH or `curl`
+> needed. For mobiles where receive comes from EXT SP (Yaesu FTM-7250), see
+> [Digirig receive audio: HTs and the FTM-7250 EXT SP jack](digirig-ext-sp-mobile-rx.md).
+
 ## Setup under test
 
 | Role | Radio | Interface | ALSA (typical) |

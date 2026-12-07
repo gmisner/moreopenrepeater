@@ -31,6 +31,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
+from audio_io.capture import capture_input
 from audio_io.cm108 import CM108Interface, LinuxHidrawDevice, find_interfaces
 from audio_io.engine import GLITCH_COUNTERS, AudioEngine
 from audio_io.openings import ReceiverOpening
@@ -179,9 +180,12 @@ class LiveAudio:
         open_pin: Callable[..., GpioLine] = open_header_pin,
         open_serial: Callable[..., GpioLine] = open_serial_line,
         run_mixer: Callable[[list[str]], subprocess.CompletedProcess] = run_amixer,
+        capture_input: Callable[..., tuple[np.ndarray, int]] = capture_input,
     ) -> None:
         self._service = service
         self._run_mixer = run_mixer
+        self._capture_input = capture_input
+        self._sampling = False
         self._renderer = renderer
         self._cm108 = cm108
         self._engine_factory = engine_factory
@@ -421,6 +425,42 @@ class LiveAudio:
             processor.stop_capture()
             raise
         return samples, rate
+
+    async def sample_raw_rx(self, seconds: float) -> tuple[np.ndarray, int]:
+        """Release the engine, record `seconds` straight from the input card, then reopen the engine.
+
+        The raw check behind the troubleshooter (#440): it hears what `arecord` would, before VOX, CTCSS or
+        the processor. The repeater is off the air while it runs, so it refuses while transmitting.
+        """
+        config = self._applied
+        if not self._service.config.audio_enabled or config is None:
+            raise RuntimeError("Turn on live audio first")
+        engine = self.engine
+        if engine is None or not engine.running:
+            raise RuntimeError(self.error or "Live audio isn't running")
+        if self._sampling:
+            raise RuntimeError("A receive sample is already running")
+        if engine.transmitting or self._service.ptt_active:
+            raise RuntimeError("The repeater is transmitting; try again when it's idle")
+        self._sampling = True
+        try:
+            engine.release_ptt()
+            self._stop_engine()
+            device = resolve_audio_device(config.audio_input_device or None) or None
+            future = asyncio.get_running_loop().run_in_executor(
+                None, self._capture_input, device, seconds, self._renderer.sample_rate
+            )
+            try:
+                return await asyncio.shield(future)
+            except Exception as error:  # PortAudio raises its own error types
+                raise RuntimeError(f"couldn't record from the input: {error}") from error
+            finally:
+                if not future.done():
+                    await asyncio.wait({future})  # the card must be free before the engine reopens
+        finally:
+            self._sampling = False
+            if not self._closed and self.engine is None and self._applied is not None and self._applied.audio_enabled:
+                self._start_engine(self._applied)
 
     def play(self, clip: str) -> None:
         engine = self.engine

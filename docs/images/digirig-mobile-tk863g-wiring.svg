@@ -1,0 +1,290 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 860" role="img" aria-labelledby="title desc">
+  <title id="title">MOR-WIRING-001 Rev D — Digirig Mobile to TK-863G Y-cable</title>
+  <desc id="desc">Digirig TRRS aligned so Cable A wires are straight; wire list below the diagram.</desc>
+  <defs>
+    <style type="text/css"><![CDATA[
+      .bg { fill: #ffffff; }
+      .title { font: 700 18px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #0f172a; }
+      .sub { font: 12px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #475569; }
+      .h { font: 700 13px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #0f172a; }
+      .sig { font: 700 12px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #1e3a8a; }
+      .pin { font: 700 11px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #0f172a; }
+      .tiny { font: 11px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #334155; }
+      .warn { font: 700 12px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #b91c1c; }
+      .fill { fill: #f7e7a1; stroke: #7f1d1d; stroke-width: 2.2; }
+      .jack { fill: #f7e7a1; stroke: #7f1d1d; stroke-width: 2; }
+      .box { fill: #fafafa; stroke: #2563eb; stroke-width: 1.7; stroke-dasharray: 6 4; }
+      .jacket { fill: #eef2ff; stroke: #334155; stroke-width: 1.7; }
+      .x { stroke: #2563eb; stroke-width: 2.3; stroke-linecap: round; }
+      .w1 { stroke: #15803d; stroke-width: 3.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .w2 { stroke: #1d4ed8; stroke-width: 3.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .w3 { stroke: #c2410c; stroke-width: 3.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .w4 { stroke: #475569; stroke-width: 2.8; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 7 4; }
+      .tag { font: 700 12px "Helvetica Neue", Helvetica, Arial, sans-serif; }
+      .pill { fill: #ffffff; stroke-width: 1.5; }
+      .tblh { font: 700 11px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #0f172a; }
+      .tbl { font: 12px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #0f172a; }
+      .cell { fill: #fff; stroke: #94a3b8; stroke-width: 1; }
+      .head { fill: #f1f5f9; stroke: #94a3b8; stroke-width: 1; }
+    ]]></style>
+  </defs>
+
+  <rect class="bg" width="1180" height="860"/>
+
+  <text class="title" x="36" y="34">DIGIRIG MOBILE → KENWOOD TK-863G · Y-cable (mic + speaker)</text>
+  <text class="sub" x="36" y="54">MOR-WIRING-001 Rev D · One AUDIO TRRS → Cable A (front mic J501) + Cable B (rear speaker)</text>
+
+  <!--
+    Cable A rows: 180 / 230 / 280
+    Cable B rows: 500 / 550
+    Digirig group at y=100, plug at +40:
+      contacts local cy 40/80/130/180 → abs 180/220/270/320 — wait need R1=180,R2=230,S=280
+      So local: T=40→140 abs if group y=G: G+40+40 = G+80
+      Want R1 abs 180: G+40+cy_r1 = 180 → cy_r1 = 140-G
+    Set G=70: then T cy=40 → abs 150; R1 cy=70 → 180; R2 cy=120 → 230; S cy=170 → 280
+  -->
+
+  <g transform="translate(36, 70)">
+    <text class="h" x="0" y="0">DIGIRIG-AUDIO 3.5 mm TRRS</text>
+    <text class="sub" x="0" y="18">Black molding · AUDIO jack</text>
+
+    <!-- labels at contact centers (abs 130/180/230/280 → local +60/+110/+160/+210) -->
+    <text class="sig" x="118" y="64" text-anchor="end">T · RIG_AFOUT</text>
+    <text class="sig" x="118" y="114" text-anchor="end">R1 · RIG_AFIN</text>
+    <text class="sig" x="118" y="164" text-anchor="end">R2 · PTT</text>
+    <text class="sig" x="118" y="214" text-anchor="end">S · GND</text>
+
+    <g transform="translate(140, 40)">
+      <!-- taller plug with 50px contact pitch for R1/R2/S -->
+      <path class="fill" d="M10,0 h32 a5,5 0 0 1 5,5
+        v30 h-5 v8 h5
+        v34 h-5 v8 h5
+        v34 h-5 v8 h5
+        v48 a8,8 0 0 1 -8,8 h-18 a8,8 0 0 1 -8,-8
+        v-48 h5 v-8 h-5
+        v-34 h5 v-8 h-5
+        v-34 h5 v-8 h-5
+        v-30 a5,5 0 0 1 5,-5 z"/>
+      <line x1="10" y1="35" x2="42" y2="35" stroke="#7f1d1d" stroke-width="1.3"/>
+      <line x1="10" y1="77" x2="42" y2="77" stroke="#7f1d1d" stroke-width="1.3"/>
+      <line x1="10" y1="119" x2="42" y2="119" stroke="#7f1d1d" stroke-width="1.3"/>
+      <line x1="10" y1="161" x2="42" y2="161" stroke="#7f1d1d" stroke-width="1.3"/>
+      <!-- local cy: T=20, R1=70, R2=120, S=170 → abs with group 70+40 = 130/180/230/280 -->
+      <circle cx="47" cy="20" r="5" fill="#15803d"/>
+      <circle cx="47" cy="70" r="5" fill="#1d4ed8"/>
+      <circle cx="47" cy="120" r="5" fill="#c2410c"/>
+      <circle cx="47" cy="170" r="5" fill="#475569"/>
+    </g>
+  </g>
+
+  <!-- Digirig exit x = 36+140+47 = 223
+       T=130, R1=180, R2=230, S=280  (70+40+20/70/120/170) -->
+
+  <!-- Continuous wires -->
+  <path class="w1" d="M223,130 H310 V500 H380 H540 H760 V512"/>
+  <circle cx="760" cy="512" r="5" fill="#15803d"/>
+
+  <path class="w2" d="M223,180 H380 H540 H932 V235"/>
+  <circle cx="932" cy="235" r="5" fill="#1d4ed8"/>
+
+  <path class="w3" d="M223,230 H380 H540 H860 V235"/>
+  <circle cx="860" cy="235" r="5" fill="#c2410c"/>
+
+  <path class="w4" d="M223,280 H340"/>
+  <circle cx="340" cy="280" r="5.5" fill="#ffffff" stroke="#475569" stroke-width="2.2"/>
+  <path class="w4" d="M340,280 H380 H540 H824 V235 H896"/>
+  <circle cx="824" cy="235" r="5" fill="#475569"/>
+  <circle cx="896" cy="235" r="5" fill="#475569"/>
+  <path class="w4" d="M340,280 V550 H380 H540 H842 V512"/>
+  <circle cx="842" cy="512" r="5" fill="#475569"/>
+
+  <!-- Labels left of the green W1 drop (x=310), and BELOW each horizontal -->
+  <rect class="pill" x="228" y="186" width="66" height="18" rx="4" stroke="#1d4ed8"/>
+  <text class="tag" x="261" y="199" text-anchor="middle" fill="#1d4ed8">W2 TX</text>
+
+  <rect class="pill" x="228" y="236" width="66" height="18" rx="4" stroke="#c2410c"/>
+  <text class="tag" x="261" y="249" text-anchor="middle" fill="#c2410c">W3 PTT</text>
+
+  <rect class="pill" x="228" y="288" width="66" height="18" rx="4" stroke="#475569"/>
+  <text class="tag" x="261" y="301" text-anchor="middle" fill="#475569">W4 GND</text>
+
+  <!-- Cable B: just above each run (W1 @500, W4 @550) -->
+  <rect class="pill" x="228" y="478" width="66" height="18" rx="4" stroke="#15803d"/>
+  <text class="tag" x="261" y="491" text-anchor="middle" fill="#15803d">W1 RX</text>
+
+  <rect class="pill" x="228" y="528" width="66" height="18" rx="4" stroke="#475569"/>
+  <text class="tag" x="261" y="541" text-anchor="middle" fill="#475569">W4 GND</text>
+
+  <!-- Cable jackets -->
+  <g transform="translate(380, 145)">
+    <rect class="jacket" x="0" y="0" width="160" height="170" rx="14"/>
+    <text class="h" x="80" y="36" text-anchor="middle">CABLE A</text>
+    <text class="tiny" x="80" y="58" text-anchor="middle">MIC · separate plug</text>
+    <text class="tiny" x="80" y="78" text-anchor="middle">→ front J501</text>
+    <circle cx="0" cy="35" r="5" fill="#1d4ed8"/>
+    <circle cx="0" cy="85" r="5" fill="#c2410c"/>
+    <circle cx="0" cy="135" r="5" fill="#475569"/>
+    <circle cx="160" cy="35" r="5" fill="#1d4ed8"/>
+    <circle cx="160" cy="85" r="5" fill="#c2410c"/>
+    <circle cx="160" cy="135" r="5" fill="#475569"/>
+    <text class="tiny" x="50" y="155" text-anchor="middle" fill="#1d4ed8">W2</text>
+    <text class="tiny" x="80" y="155" text-anchor="middle" fill="#c2410c">W3</text>
+    <text class="tiny" x="110" y="155" text-anchor="middle" fill="#475569">W4</text>
+  </g>
+
+  <g transform="translate(380, 465)">
+    <rect class="jacket" x="0" y="0" width="160" height="120" rx="14"/>
+    <text class="h" x="80" y="36" text-anchor="middle">CABLE B</text>
+    <text class="tiny" x="80" y="58" text-anchor="middle">SPEAKER · separate plug</text>
+    <text class="tiny" x="80" y="78" text-anchor="middle">→ rear SP jack</text>
+    <circle cx="0" cy="35" r="5" fill="#15803d"/>
+    <circle cx="0" cy="85" r="5" fill="#475569"/>
+    <circle cx="160" cy="35" r="5" fill="#15803d"/>
+    <circle cx="160" cy="85" r="5" fill="#475569"/>
+    <text class="tiny" x="60" y="108" text-anchor="middle" fill="#15803d">W1</text>
+    <text class="tiny" x="100" y="108" text-anchor="middle" fill="#475569">W4</text>
+  </g>
+
+  <!-- Kenwood Cable A -->
+  <g transform="translate(600, 80)">
+    <rect class="box" x="0" y="0" width="540" height="300" rx="10"/>
+    <text class="h" x="20" y="28">KENWOOD — CABLE A</text>
+    <text class="sub" x="20" y="48">Front mic jack J501 (looking into radio)</text>
+
+    <rect class="jack" x="120" y="70" width="320" height="150" rx="8"/>
+    <path d="M220 70 L220 94 L340 94 L340 70" fill="none" stroke="#7f1d1d" stroke-width="2"/>
+    <text class="tiny" x="280" y="64" text-anchor="middle">latch</text>
+
+    <g transform="translate(140, 95)">
+      <rect x="0" y="0" width="24" height="52" fill="#e5e7eb" stroke="#7f1d1d"/>
+      <text class="pin" x="12" y="72" text-anchor="middle">1</text>
+      <text class="tiny" x="12" y="88" text-anchor="middle">MBL</text>
+      <g transform="translate(5, 96)"><line class="x" x1="0" y1="0" x2="14" y2="14"/><line class="x" x1="14" y1="0" x2="0" y2="14"/></g>
+
+      <rect x="36" y="0" width="24" height="52" fill="#fecaca" stroke="#7f1d1d"/>
+      <text class="warn" x="48" y="72" text-anchor="middle">2</text>
+      <text class="warn" x="48" y="88" text-anchor="middle">PSB</text>
+      <g transform="translate(41, 96)"><line class="x" x1="0" y1="0" x2="14" y2="14"/><line class="x" x1="14" y1="0" x2="0" y2="14"/></g>
+
+      <rect x="72" y="0" width="24" height="52" fill="#7f1d1d"/>
+      <circle cx="84" cy="60" r="6" fill="#475569"/>
+      <text class="pin" x="84" y="88" text-anchor="middle">3</text>
+      <text class="tiny" x="84" y="104" text-anchor="middle">GND</text>
+
+      <rect x="108" y="0" width="24" height="52" fill="#7f1d1d"/>
+      <circle cx="120" cy="60" r="6" fill="#c2410c"/>
+      <text class="pin" x="120" y="88" text-anchor="middle">4</text>
+      <text class="tiny" x="120" y="104" text-anchor="middle">PTT</text>
+
+      <rect x="144" y="0" width="24" height="52" fill="#7f1d1d"/>
+      <circle cx="156" cy="60" r="6" fill="#475569"/>
+      <text class="pin" x="156" y="88" text-anchor="middle">5</text>
+      <text class="tiny" x="156" y="104" text-anchor="middle">ME</text>
+
+      <rect x="180" y="0" width="24" height="52" fill="#7f1d1d"/>
+      <circle cx="192" cy="60" r="6" fill="#1d4ed8"/>
+      <text class="pin" x="192" y="88" text-anchor="middle">6</text>
+      <text class="tiny" x="192" y="104" text-anchor="middle">MIC</text>
+
+      <rect x="216" y="0" width="24" height="52" fill="#e5e7eb" stroke="#7f1d1d"/>
+      <text class="pin" x="228" y="72" text-anchor="middle">7</text>
+      <text class="tiny" x="228" y="88" text-anchor="middle">HOOK</text>
+      <g transform="translate(221, 96)"><line class="x" x1="0" y1="0" x2="14" y2="14"/><line class="x" x1="14" y1="0" x2="0" y2="14"/></g>
+
+      <rect x="252" y="0" width="24" height="52" fill="#e5e7eb" stroke="#7f1d1d"/>
+      <text class="pin" x="264" y="72" text-anchor="middle">8</text>
+      <text class="tiny" x="264" y="88" text-anchor="middle">CM</text>
+      <g transform="translate(257, 96)"><line class="x" x1="0" y1="0" x2="14" y2="14"/><line class="x" x1="14" y1="0" x2="0" y2="14"/></g>
+    </g>
+
+    <text class="warn" x="20" y="270">Pin 2 PSB = +13.6 V — DO NOT CONNECT</text>
+    <text class="tiny" x="20" y="290">W4 bonds pin 3 GND + pin 5 ME. Pins 1, 7, 8 open.</text>
+  </g>
+
+  <!-- Kenwood Cable B -->
+  <g transform="translate(600, 420)">
+    <rect class="box" x="0" y="0" width="540" height="170" rx="10"/>
+    <text class="h" x="20" y="28">KENWOOD — CABLE B</text>
+    <text class="sub" x="20" y="48">Rear speaker jack · separate cable from mic</text>
+
+    <g transform="translate(160, 80)">
+      <rect x="0" y="0" width="36" height="24" fill="#15803d"/>
+      <rect x="36" y="2" width="8" height="20" fill="#fff" stroke="#7f1d1d"/>
+      <rect x="44" y="0" width="30" height="24" fill="#cbd5e1"/>
+      <rect x="74" y="2" width="8" height="20" fill="#fff" stroke="#7f1d1d"/>
+      <rect x="82" y="-4" width="90" height="32" rx="4" fill="#475569"/>
+      <text class="pin" x="18" y="50" text-anchor="middle">TIP</text>
+      <text class="tiny" x="18" y="66" text-anchor="middle">SP</text>
+      <text class="pin" x="59" y="50" text-anchor="middle">R</text>
+      <g transform="translate(52, 54)"><line class="x" x1="0" y1="0" x2="14" y2="14"/><line class="x" x1="14" y1="0" x2="0" y2="14"/></g>
+      <text class="pin" x="127" y="50" text-anchor="middle">SLEEVE</text>
+      <text class="tiny" x="127" y="66" text-anchor="middle">GND</text>
+      <circle cx="0" cy="12" r="5" fill="#15803d"/>
+      <circle cx="82" cy="12" r="5" fill="#475569"/>
+    </g>
+  </g>
+
+  <!-- Wire list BELOW the diagram (no overlap) -->
+  <g transform="translate(36, 620)">
+    <text class="h" x="0" y="0">WIRE LIST</text>
+    <rect class="head" x="0" y="14" width="56" height="24"/>
+    <rect class="head" x="56" y="14" width="160" height="24"/>
+    <rect class="head" x="216" y="14" width="80" height="24"/>
+    <rect class="head" x="296" y="14" width="200" height="24"/>
+    <rect class="head" x="496" y="14" width="160" height="24"/>
+    <text class="tblh" x="12" y="30">WIRE</text>
+    <text class="tblh" x="64" y="30">DIGIRIG</text>
+    <text class="tblh" x="224" y="30">CABLE</text>
+    <text class="tblh" x="304" y="30">KENWOOD</text>
+    <text class="tblh" x="504" y="30">FUNCTION</text>
+
+    <rect class="cell" x="0" y="38" width="56" height="24"/>
+    <rect class="cell" x="56" y="38" width="160" height="24"/>
+    <rect class="cell" x="216" y="38" width="80" height="24"/>
+    <rect class="cell" x="296" y="38" width="200" height="24"/>
+    <rect class="cell" x="496" y="38" width="160" height="24"/>
+    <text class="tbl" x="12" y="54" fill="#15803d">W1</text>
+    <text class="tbl" x="64" y="54">TIP · RIG_AFOUT</text>
+    <text class="tbl" x="224" y="54">B speaker</text>
+    <text class="tbl" x="304" y="54">SP tip (rear)</text>
+    <text class="tbl" x="504" y="54">RX audio</text>
+
+    <rect class="cell" x="0" y="62" width="56" height="24"/>
+    <rect class="cell" x="56" y="62" width="160" height="24"/>
+    <rect class="cell" x="216" y="62" width="80" height="24"/>
+    <rect class="cell" x="296" y="62" width="200" height="24"/>
+    <rect class="cell" x="496" y="62" width="160" height="24"/>
+    <text class="tbl" x="12" y="78" fill="#1d4ed8">W2</text>
+    <text class="tbl" x="64" y="78">R1 · RIG_AFIN</text>
+    <text class="tbl" x="224" y="78">A mic</text>
+    <text class="tbl" x="304" y="78">J501 pin 6 MIC</text>
+    <text class="tbl" x="504" y="78">TX audio</text>
+
+    <rect class="cell" x="0" y="86" width="56" height="24"/>
+    <rect class="cell" x="56" y="86" width="160" height="24"/>
+    <rect class="cell" x="216" y="86" width="80" height="24"/>
+    <rect class="cell" x="296" y="86" width="200" height="24"/>
+    <rect class="cell" x="496" y="86" width="160" height="24"/>
+    <text class="tbl" x="12" y="102" fill="#c2410c">W3</text>
+    <text class="tbl" x="64" y="102">R2 · RIG_PTT</text>
+    <text class="tbl" x="224" y="102">A mic</text>
+    <text class="tbl" x="304" y="102">J501 pin 4 PTT</text>
+    <text class="tbl" x="504" y="102">PTT (active low)</text>
+
+    <rect class="cell" x="0" y="110" width="56" height="24"/>
+    <rect class="cell" x="56" y="110" width="160" height="24"/>
+    <rect class="cell" x="216" y="110" width="80" height="24"/>
+    <rect class="cell" x="296" y="110" width="200" height="24"/>
+    <rect class="cell" x="496" y="110" width="160" height="24"/>
+    <text class="tbl" x="12" y="126" fill="#475569">W4</text>
+    <text class="tbl" x="64" y="126">SLEEVE · GND</text>
+    <text class="tbl" x="224" y="126">A + B</text>
+    <text class="tbl" x="304" y="126">J501 pins 3+5 + SP sleeve</text>
+    <text class="tbl" x="504" y="126">Common ground</text>
+  </g>
+
+  <text class="tiny" x="36" y="780">Build as a Y-cable. Share ground (W4) across Cable A and Cable B. No official wire colors — meter every conductor.</text>
+  <text class="tiny" x="36" y="800">MOR: Digirig Mobile PTT = serial RTS on that Digirig’s CP2102 (not CM108). Zero continuity from Digirig to J501 pin 2.</text>
+  <text class="tiny" x="36" y="820">Sources: Kenwood TK-863G SM J501 · Digirig Mobile AUDIO TRRS · Digirig TK-780/880 family · MOR-WIRING-001 Rev D</text>
+  <text class="tiny" x="36" y="840">Green W1 drops from Digirig tip to Cable B; blue / orange / gray into Cable A are straight.</text>
+</svg>

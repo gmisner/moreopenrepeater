@@ -441,6 +441,10 @@ kind:
   away.
 - **overruns and underruns:** reported by the sound card driver itself.
 
+With a linked radio, **Audio → Diagnostics** puts the same counters for both
+radios side by side (see
+[Digirig Lite + HT: USB drops on TX](#digirig-lite--ht-usb-drops-on-tx)).
+
 Three settings shape the audio around each transmission:
 
 - **Mute DTMF tones** (Transmit audio, on by default): commands are still
@@ -607,6 +611,21 @@ PTT asserts — use **Timing → Simplex node** for a single-HT local radio, or
 separate RX and TX radios for a live local repeater. Longer bring-up notes
 (Mic levels, simplex poll commands, RFI checklist, Digirig guidance):
 [troubleshooting Digirig + HT](troubleshooting-digirig-ht.md).
+
+**Clear the repeater first with Audio → Diagnostics.** The tab (or
+`GET /api/audio/diagnostics`, also saved as `audio-diagnostics.json` in the
+support bundle) shows the repeater and the linked radio side by side about
+once a second: receive level, receiving/transmitting, sample rate, and the
+four glitch counters for each, plus how full the audio crossing between them
+is. Key a local user so the link radio transmits and watch both columns. If
+the **repeater's** counters stay flat while the **linked radio's** receive
+level swings from hot to near silence (or its overrun/underrun counters
+climb, or it reports a stream restart), the repeater's software audio path is
+fine: the problem is RF getting into the link side's USB interface or the
+USB bus itself, so work the hardware list above. Counters that climb on
+**both** sides together point at the Pi itself (CPU load, a shared hub). Use
+**Copy JSON** to paste a snapshot into an issue, and **Troubleshoot link /
+Digirig** on the same page to walk the wiring.
 
 When the bus still dies mid-key, software can soften the failure:
 [#96](https://github.com/gmisner/moreopenrepeater/issues/96) recovers

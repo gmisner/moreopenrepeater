@@ -1,3 +1,4 @@
+export { AudioDiagnosticsCard } from "./AudioDiagnosticsCard";
 export { LinkRadioCard } from "./LinkRadioCard";
 export { RadioInterfaceCard } from "./RadioInterfaceCard";
 export { RemoteBaseCard } from "./RemoteBaseCard";
@@ -22,6 +23,7 @@ export { engineState, parseCustomTone, playPreview, serializeCustomTone } from "
 export type {
   Asset,
   AudioDevice,
+  AudioDiagnostics,
   AudioScore,
   EngineStatus,
   EngineValues,

@@ -95,6 +95,7 @@ def test_write_support_bundle_holds_logs_and_settings_without_secrets(tmp_path, 
         now=1_700_000_000.0,
         receiver_openings=[{"duration": 1.2, "peak_db": -5.0, "dtmf_digits": "*11"}],
         audio_glitches=[{"counter": "output_underflows", "count": 1}],
+        audio_diagnostics={"version": 1, "linked_radio": {"input_overflows": 4}},
         last_unexpected_stop={"watchdog": "audio engine"},
         audio_devices=[{"name": "USB Audio (hw:2,0)", "inputs": 1, "outputs": 1}],
         serial_ports=[{"path": "/dev/serial/by-id/usb-Digirig", "target": "/dev/ttyUSB0"}],
@@ -114,6 +115,7 @@ def test_write_support_bundle_holds_logs_and_settings_without_secrets(tmp_path, 
             "devices.json",
             "openings.json",
             "glitches.json",
+            "audio-diagnostics.json",
             "health.json",
             "system.json",
             "usb.txt",
@@ -132,6 +134,7 @@ def test_write_support_bundle_holds_logs_and_settings_without_secrets(tmp_path, 
         assert json.loads(archive.read("system.json"))["temperature_c"] == 42.0
         assert json.loads(archive.read("openings.json"))[0]["dtmf_digits"] == "*11"
         assert json.loads(archive.read("glitches.json"))[0]["counter"] == "output_underflows"
+        assert json.loads(archive.read("audio-diagnostics.json"))["linked_radio"]["input_overflows"] == 4
         assert json.loads(archive.read("health.json"))["last_unexpected_stop"]["watchdog"] == "audio engine"
         devices = json.loads(archive.read("devices.json"))
         assert devices["cm108_path"] == "/dev/hidraw4"
@@ -158,6 +161,9 @@ def test_support_bundle_download_is_admin_only_and_audited():
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         assert "moreopenrepeater.log" in archive.namelist()
         assert "ERROR hard" in archive.read("moreopenrepeater.log").decode()
+        diagnostics = json.loads(archive.read("audio-diagnostics.json"))
+        assert diagnostics["version"] == 1 and diagnostics["repeater"]["enabled"] is False
+        assert diagnostics["linked_radio"]["enabled"] is False and diagnostics["crossing"] is None
 
     assert r.audit.recent()[0].action == "download support bundle"
 

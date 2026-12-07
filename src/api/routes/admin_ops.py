@@ -18,6 +18,7 @@ from audio_io.cm108 import find_interfaces
 from audio_io.serial_lines import find_serial_ports
 
 from ..split import safe_status
+from ..audio_diagnostics import collect_audio_diagnostics
 from ..audit import AuditLog
 from ..backup import BackupFolder, BackupSources, backup_name, write_backup
 from ..health import HealthMonitor
@@ -143,6 +144,7 @@ def register(
     time_sync: Optional[TimeSync] = None,
     winlink: Optional[WinlinkStatus] = None,
     allstar_node: Optional[object] = None,
+    link_radio: Optional[object] = None,
 ) -> None:
     @app.get("/api/backup", dependencies=admin_dependencies)
     def download_backup(request: Request, recordings: bool = False) -> FileResponse:
@@ -183,6 +185,7 @@ def register(
                 now=now,
                 receiver_openings=list(reversed(live_audio.openings)),
                 audio_glitches=list(reversed(live_audio.glitches)),
+                audio_diagnostics=collect_audio_diagnostics(service, live_audio, link_radio, now=now),
                 last_unexpected_stop=health.last_unexpected_stop,
                 audio_devices=_audio_devices_for_bundle(audio_devices or list_audio_devices),
                 serial_ports=find_serial_ports(),

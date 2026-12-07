@@ -36,12 +36,25 @@ class PatchAudio:
         self._added = 0
         self._dropped = 0
         self._consumed = 0
+        # Radio blocks pushed out of the full _to_phone FIFO before the phone side took them (audio thread only).
+        self._overwritten = 0
         self._pending = np.zeros(0, dtype=np.float32)
         self._primed = False
 
     @property
     def _queued(self) -> int:
         return self._added - self._dropped - self._consumed
+
+    def stats(self) -> dict:
+        """How full each direction is and what it threw away, for diagnostics. Read from any thread: the numbers
+        can be a block apart from each other, never blocking either side."""
+        rate = self.sample_rate
+        return {
+            "radio_blocks_waiting": len(self._to_phone),
+            "radio_blocks_overwritten": self._overwritten,
+            "phone_ms_queued": round(1000 * max(0, self._queued) / rate, 1),
+            "phone_ms_dropped": round(1000 * self._dropped / rate, 1),
+        }
 
     # -- event loop side ----------------------------------------------------
 
@@ -89,7 +102,13 @@ class PatchAudio:
         return out
 
     def _offer(self, radio: np.ndarray, carrier: bool) -> None:
-        self._to_phone.append(radio.copy() if carrier else np.zeros_like(radio))
+        self._push_radio(radio.copy() if carrier else np.zeros_like(radio))
+
+    def _push_radio(self, block: np.ndarray) -> None:
+        # Counts one too many if the event loop takes a block between the check and the append.
+        if len(self._to_phone) >= MAX_RADIO_BLOCKS:
+            self._overwritten += 1
+        self._to_phone.append(block)
 
 
 class LinkAudio(PatchAudio):
@@ -99,4 +118,4 @@ class LinkAudio(PatchAudio):
 
     def _offer(self, radio: np.ndarray, carrier: bool) -> None:
         if carrier:
-            self._to_phone.append(radio.copy())
+            self._push_radio(radio.copy())

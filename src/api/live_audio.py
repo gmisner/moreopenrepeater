@@ -325,13 +325,14 @@ class LiveAudio:
         config = self._service.config
         engine = self.engine
         processor = engine.processor if engine else None
-        retry_at = self._retry_at
+        retry_at, lost_at = self._retry_at, self._lost_at
         return {
             "enabled": config.audio_enabled,
             "running": engine is not None and engine.running,
             "error": self.error,
             "ptt_error": (engine.ptt_error if engine else None) or self._stopped_ptt_error,
             "retry_in_seconds": max(0.0, retry_at - self._monotonic()) if retry_at is not None else None,
+            "lost_for_seconds": self._monotonic() - lost_at if lost_at is not None else None,
             "input_device": config.audio_input_device,
             "output_device": config.audio_output_device,
             "sample_rate": self._renderer.sample_rate,

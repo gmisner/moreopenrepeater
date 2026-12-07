@@ -246,10 +246,7 @@ class LinkRadio:
         config = self._applied
         if config is None or not config.link_radio_enabled or self.engine is not None:
             return
-        log_event(
-            _logger, logging.INFO, "audio.restarting", "trying the linked radio audio again after it would not open",
-            target="link_radio", facts_in_text=False,
-        )
+        _logger.info("trying the linked radio audio again after it would not open")
         self._start(config)
 
     def update(self, now: float) -> None:

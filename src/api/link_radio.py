@@ -52,6 +52,9 @@ _logger = logging.getLogger("moreopenrepeater.link_radio")
 
 BLOCK_SECONDS = 0.02
 UPDATE_SECONDS = 0.05
+# The pump above runs on the event loop, which can stall for 100 ms or more on a small Pi. This many 20 ms blocks
+# (200 ms) ride out a stall; the default of 3 threw away speech whenever the loop ran late.
+BRIDGE_RADIO_BLOCKS = 10
 STREAM_RECOVER_COOLDOWN = 5.0  # match live_audio: avoid restart thrash while USB is still gone
 _RESTART_FIELDS = (
     "link_radio_enabled", "link_radio_input_device", "link_radio_output_device", "link_radio_cos",
@@ -495,7 +498,8 @@ class LinkRadio:
                 local_repeat=False,
             )
         )
-        self._link_side, self._repeater_side = LinkAudio(rate), LinkAudio(rate)
+        self._link_side = LinkAudio(rate, BRIDGE_RADIO_BLOCKS)
+        self._repeater_side = LinkAudio(rate, BRIDGE_RADIO_BLOCKS)
         # Always "repeating", so the far end goes to the repeater whenever its COS is open.
         processor.set_repeating(True)
         processor.set_link(self._link_side)

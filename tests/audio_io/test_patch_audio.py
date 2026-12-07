@@ -105,3 +105,23 @@ def test_processor_transmits_node_audio_only_with_ptt():
     assert not processor.process(np.zeros(BLOCK)).out.any()
     processor.set_ptt(True)
     assert np.allclose(processor.process(np.zeros(BLOCK)).out, 0.25)
+
+
+def test_a_deeper_radio_queue_rides_out_a_late_pump():
+    patch = PatchAudio(RATE, max_radio_blocks=10)
+    for i in range(10):
+        patch.exchange(block(i / 10), carrier=True)
+    sent = []
+    while (b := patch.take_radio()) is not None:
+        sent.append(round(float(b[0]), 1))
+    assert sent == [i / 10 for i in range(10)]
+    assert patch.stats()["radio_blocks_overwritten"] == 0
+
+
+def test_stats_count_radio_blocks_thrown_away():
+    patch = PatchAudio(RATE)
+    for i in range(MAX_RADIO_BLOCKS + 4):
+        patch.exchange(block(0.5), carrier=True)
+    stats = patch.stats()
+    assert stats["radio_blocks_waiting"] == MAX_RADIO_BLOCKS
+    assert stats["radio_blocks_overwritten"] == 4

@@ -23,6 +23,8 @@ def test_default_config_is_disabled():
     assert cfg.arc.arc_tx_codec == "opus_nb"
     assert cfg.arc.arc_peers == []
     assert cfg.arc.arc_allstar_gateway_enabled is False
+    assert cfg.arc.arc_dmr_gateway_enabled is False
+    assert cfg.arc.arc_echolink_gateway_enabled is False
 
 
 def test_status_disabled_by_default():
@@ -39,6 +41,10 @@ def test_status_disabled_by_default():
     assert status["allstar_gateway"]["phase"] == 5
     assert status["allstar_gateway"]["wired"] is False
     assert status["allstar_gateway"]["ami"]["enabled"] is False
+    assert status["dmr_gateway"]["phase"] == 1
+    assert status["dmr_gateway"]["wired"] is False
+    assert status["echolink_gateway"]["phase"] == 1
+    assert status["echolink_gateway"]["via"] == "asl_chan_echolink"
 
 
 def test_enabled_without_gmrs_is_active():

@@ -29,7 +29,8 @@ spec + suite + mark face when outsiders need Arc without the full MOR tree.
 9. Relays: `ARCR` ciphertext-opaque; talkgroup fanout
 10. Addressing: issued `u32` site / talkgroup ids
 11. Versioning, degraded state, rate limits, observability
-12. Gateway adapters (informative): translate only
+12. Gateway adapters (informative OpenArc profiles): translate only; dedicated
+    LinkAudio per legacy net (ADR 0012) — AllStar / DMR / EchoLink
 13. Conformance claim surface and certification process
 14. Threat model summary → [arc-threat-model.md](arc-threat-model.md)
 

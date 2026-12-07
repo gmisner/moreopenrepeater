@@ -1,0 +1,57 @@
+# Arc ↔ EchoLink gateway (research + scaffold plan)
+
+Status: **phase 1 stub** under
+[#393](https://github.com/gmisner/moreopenrepeater/issues/393) /
+[ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md). Config + status only;
+**default off**. Background: [echolink.md](echolink.md).
+
+## Why
+
+EchoLink remains widely used. Arc should reach it through a **translate-only
+OpenArc profile**, without copying GPL `chan_echolink` / SvxLink into the
+OpenArc reference, and without letting EchoLink own local PTT.
+
+## Placement (v1 preference)
+
+Prefer the path already recommended in [echolink.md](echolink.md): enable
+`chan_echolink` in the ASL sidecar MOR already runs, and treat EchoLink as
+another app_rpt link for reach. The Arc gateway is the **OpenArc face** that
+maps Arc media/control toward that world — not a second full EchoLink stack.
+
+```text
+  Arc peer/session  <-->  gateway adapter  <-->  ASL EchoLink / USRP+AMI path
+       Noise/media              translate              dedicated LinkAudio slot
+                                                         |
+                                                       core
+```
+
+- Optional API-side module; **disabled by default**
+- **Dedicated `LinkAudio` bus** when wired (ADR 0012)
+- GMRS refuse; DTMF-from-foreign-net **off** by default (ADR 0011)
+- Translate only; **never own PTT or GPIO**
+- Native Python EchoLink client remains a **non-goal for v1** (weeks of GSM/RTP
+  work; only revisit if ASL sidecar is unavailable)
+
+## Phased delivery
+
+| Phase | Deliverable | State |
+| --- | --- | --- |
+| 0 | This research note | Done |
+| 1 | Config flag + status API (`arc_echolink_gateway_*`, default off) | Done |
+| 2 | Lab translate against localhost faces (no RF) | Deferred |
+| 3 | KEYUP/media; GMRS refuse; path-death unkey | Deferred |
+| 4 | Connect/disconnect mapping (audited; no blind DTMF macros) | Deferred |
+| 5 | Operator docs + dashboard row | Deferred |
+
+## Non-goals
+
+- Normative GSM 06.10 on the Arc face
+- Shipping EchoLink directory credentials in Arc contracts
+- SvxLink as a second repeater controller
+- Shipping enabled by default
+
+## Cross-links
+
+- AllStar twin: [arc-allstar-gateway.md](arc-allstar-gateway.md)
+- DMR twin: [arc-dmr-gateway.md](arc-dmr-gateway.md)
+- Threat model: [arc-threat-model.md](arc-threat-model.md)

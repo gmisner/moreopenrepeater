@@ -173,6 +173,29 @@ type ArcStatus = {
       note?: string;
     };
   } | null;
+  dmr_gateway?: {
+    enabled?: boolean;
+    phase?: number;
+    wired?: boolean;
+    wanted?: boolean;
+    refused?: string | null;
+    running?: boolean;
+    profile?: string;
+    link_audio?: string;
+    note?: string;
+  } | null;
+  echolink_gateway?: {
+    enabled?: boolean;
+    phase?: number;
+    wired?: boolean;
+    wanted?: boolean;
+    refused?: string | null;
+    running?: boolean;
+    profile?: string;
+    link_audio?: string;
+    via?: string;
+    note?: string;
+  } | null;
 };
 
 type ArcValues = {
@@ -205,6 +228,8 @@ type ArcValues = {
   arc_allstar_gateway_enabled: boolean;
   arc_allstar_ami_mirror: boolean;
   arc_allstar_ami_allow_disconnect_all: boolean;
+  arc_dmr_gateway_enabled: boolean;
+  arc_echolink_gateway_enabled: boolean;
   arc_deny_site_ids: number[];
   arc_deny_pubkey_hashes: string[];
   arc_degraded_loss_ratio: number;
@@ -253,6 +278,8 @@ const ARC_KEYS = [
   "arc_allstar_gateway_enabled",
   "arc_allstar_ami_mirror",
   "arc_allstar_ami_allow_disconnect_all",
+  "arc_dmr_gateway_enabled",
+  "arc_echolink_gateway_enabled",
   "arc_deny_site_ids",
   "arc_deny_pubkey_hashes",
   "arc_degraded_loss_ratio",
@@ -292,6 +319,8 @@ const ARC_DEFAULTS: ArcValues = {
   arc_allstar_gateway_enabled: false,
   arc_allstar_ami_mirror: false,
   arc_allstar_ami_allow_disconnect_all: false,
+  arc_dmr_gateway_enabled: false,
+  arc_echolink_gateway_enabled: false,
   arc_deny_site_ids: [],
   arc_deny_pubkey_hashes: [],
   arc_degraded_loss_ratio: 0.2,
@@ -494,6 +523,8 @@ export function Arc() {
   const meshTransport = slice.values.arc_meshtastic_transport === "serial" ? "serial" : "tcp";
   const keySet = Boolean(status?.site_static_key_set);
   const gateway = status?.allstar_gateway ?? null;
+  const dmrGateway = status?.dmr_gateway ?? null;
+  const echolinkGateway = status?.echolink_gateway ?? null;
   const gatewaySummary = gatewayBadge(gateway);
   const showGatewayLive = Boolean(gateway?.enabled);
 
@@ -1483,9 +1514,10 @@ export function Arc() {
 
                     <Title order={4}>AllStar gateway</Title>
                     <InfoNote>
-                      Optional translate-only Arc↔AllStar adapter for lab and audited AMI link
-                      commands. It never owns PTT or GPIO. Production ASL voice still uses the
-                      normal AllStar path until a later LinkAudio wiring decision.
+                      Optional translate-only Arc↔AllStar adapter (OpenArc profile) for lab and
+                      audited AMI link commands. It never owns PTT or GPIO. When production
+                      wiring lands it gets a dedicated LinkAudio bus (ADR 0012), not the shared
+                      Arc peer mixer.
                     </InfoNote>
                     <Switch
                       label="Enable Arc↔AllStar gateway"
@@ -1527,6 +1559,51 @@ export function Arc() {
                           ? ` · AMI mirror ${gateway.ami.attached ? "attached" : "on (no client)"}`
                           : " · AMI mirror off"}
                         {gateway.wanted === false && !gateway.refused ? " · not wanted" : ""}
+                      </Text>
+                    ) : null}
+
+                    <Title order={4}>DMR gateway</Title>
+                    <InfoNote>
+                      OpenArc DMR profile stub. Reuses DVSwitch USRP when later phases land;
+                      dedicated LinkAudio bus; never owns PTT or GPIO.
+                    </InfoNote>
+                    <Switch
+                      label="Enable Arc↔DMR gateway"
+                      checked={slice.values.arc_dmr_gateway_enabled}
+                      onChange={(event) =>
+                        slice.setField("arc_dmr_gateway_enabled", event.currentTarget.checked)
+                      }
+                    />
+                    {dmrGateway ? (
+                      <Text size="sm" c="dimmed">
+                        Phase {dmrGateway.phase ?? "?"}
+                        {dmrGateway.refused
+                          ? ` · refused (${dmrGateway.refused})`
+                          : " · status only"}
+                        {dmrGateway.profile ? ` · ${dmrGateway.profile}` : ""}
+                      </Text>
+                    ) : null}
+
+                    <Title order={4}>EchoLink gateway</Title>
+                    <InfoNote>
+                      OpenArc EchoLink profile stub. Prefer ASL chan_echolink for reach;
+                      dedicated LinkAudio bus when wired; never owns PTT or GPIO.
+                    </InfoNote>
+                    <Switch
+                      label="Enable Arc↔EchoLink gateway"
+                      checked={slice.values.arc_echolink_gateway_enabled}
+                      onChange={(event) =>
+                        slice.setField("arc_echolink_gateway_enabled", event.currentTarget.checked)
+                      }
+                    />
+                    {echolinkGateway ? (
+                      <Text size="sm" c="dimmed">
+                        Phase {echolinkGateway.phase ?? "?"}
+                        {echolinkGateway.refused
+                          ? ` · refused (${echolinkGateway.refused})`
+                          : " · status only"}
+                        {echolinkGateway.via ? ` · via ${echolinkGateway.via}` : ""}
+                        {echolinkGateway.profile ? ` · ${echolinkGateway.profile}` : ""}
                       </Text>
                     ) : null}
                   </Stack>

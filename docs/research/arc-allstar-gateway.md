@@ -4,10 +4,11 @@ Status: **phases 0–5 complete** (lab + optional AMI mirror + operator UI/docs)
 stage 6 under [#393](https://github.com/gmisner/moreopenrepeater/issues/393).
 Localhost Arc↔USRP translate and audited AMI `ilink` mirroring are in-tree
 (`api.arc_allstar_gateway`, `api.arc_allstar_ami`), **default off**. Production
-ASL voice still uses the existing AllStar path until a maintainer decides
-`LinkAudio` wiring. Parent ADRs:
-[0010](../adr/0010-arc-inter-repeater-protocol.md),
-[0011](../adr/0011-arc-operations-and-placement.md). Operator notes:
+ASL voice still uses the existing AllStar path until a **dedicated**
+`LinkAudio` wiring PR ([ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md)).
+Parent ADRs: [0010](../adr/0010-arc-inter-repeater-protocol.md),
+[0011](../adr/0011-arc-operations-and-placement.md),
+[0012](../adr/0012-arc-legacy-gateway-profiles.md). Operator notes:
 [allstar.md](../allstar.md#arc--allstar-gateway-optional).
 
 ## Why
@@ -101,7 +102,8 @@ today.
 - `path_death()` emits USRP unkey + Arc `END` when either face was keyed.
 - `gmrs_mode` → `wanted()` false / `start_lab` raises `gmrs_voice_refused`.
 - Still **does not** attach to core `LinkAudio` or GPIO; production ASL voice
-  continues to use the existing AllStar path until a later wiring decision.
+  continues to use the existing AllStar path until a dedicated-bus wiring PR
+  ([ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md)).
 
 ### Operator notes (phase 5)
 
@@ -115,14 +117,19 @@ today.
 Exit gate for any implementation PR: radio-safety checklist (no GPIO ownership,
 TOT/ID remain local, simulated validation before live RF).
 
-## Open questions (maintainer)
+## Maintainer decisions (2026-12-06 → ADR 0012)
 
-1. One shared `LinkAudio` bus vs a dedicated gateway bus mixed in the core?
-2. Should the gateway be in-tree MOR-only, or an OpenArc “profile” others reimplement?
-3. Priority vs Arc↔DMR / Arc↔EchoLink adapters (same translate-only pattern)?
+1. **Dedicated `LinkAudio` bus** for this gateway when production wiring lands
+   (not the shared Arc peer mixer).
+2. **OpenArc gateway profile** — informative translate-only profile others may
+   reimplement; MOR implements first.
+3. **Next adapters:** Arc↔DMR and Arc↔EchoLink scaffolds in parallel
+   ([arc-dmr-gateway.md](arc-dmr-gateway.md),
+   [arc-echolink-gateway.md](arc-echolink-gateway.md)).
 
 ## Cross-links
 
+- ADR: [0012-arc-legacy-gateway-profiles.md](../adr/0012-arc-legacy-gateway-profiles.md)
 - AllStar ops: [allstar.md](../allstar.md)
 - Arc contracts: [arc.md](../contracts/arc.md)
 - OEM kit: [arc-oem-kit-outline.md](arc-oem-kit-outline.md)

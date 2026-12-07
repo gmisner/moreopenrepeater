@@ -25,6 +25,8 @@ from controller.config.facets.arc import (
 )
 
 from .arc_allstar_gateway import ArcAllStarGateway
+from .arc_dmr_gateway import ArcDmrGateway
+from .arc_echolink_gateway import ArcEchoLinkGateway
 from .arc_hub import ArcHubPeerSpec, ArcUdpHub
 from .arc_link_aggregate import ArcAggregateSink
 from .arc_meshtastic_bridge import ArcMeshtasticBridge
@@ -62,6 +64,8 @@ class ArcModule:
         self._link: Optional[LinkAudio] = None
         self._meshtastic = ArcMeshtasticBridge(config, on_telemetry=self._on_meshtastic_telemetry)
         self._allstar_gateway = ArcAllStarGateway(config)
+        self._dmr_gateway = ArcDmrGateway(config)
+        self._echolink_gateway = ArcEchoLinkGateway(config)
         if service is not None:
             self._rebuild_sessions()
 
@@ -470,6 +474,8 @@ class ArcModule:
             "relay": self._relay.status() if self._relay else None,
             "meshtastic": self._meshtastic.status(),
             "allstar_gateway": self._allstar_gateway.status(),
+            "dmr_gateway": self._dmr_gateway.status(),
+            "echolink_gateway": self._echolink_gateway.status(),
         }
         if primary_live:
             for field in (

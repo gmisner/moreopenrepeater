@@ -1564,8 +1564,9 @@ export function Arc() {
 
                     <Title order={4}>DMR gateway</Title>
                     <InfoNote>
-                      OpenArc DMR profile stub. Reuses DVSwitch USRP when later phases land;
-                      dedicated LinkAudio bus; never owns PTT or GPIO.
+                      OpenArc DMR profile. Localhost Arc↔USRP lab toward a DVSwitch-shaped
+                      face; dedicated LinkAudio when production wiring lands; never owns PTT
+                      or GPIO.
                     </InfoNote>
                     <Switch
                       label="Enable Arc↔DMR gateway"
@@ -1579,15 +1580,16 @@ export function Arc() {
                         Phase {dmrGateway.phase ?? "?"}
                         {dmrGateway.refused
                           ? ` · refused (${dmrGateway.refused})`
-                          : " · status only"}
+                          : ` · lab ${dmrGateway.running || dmrGateway.wired ? "running" : "stopped"}`}
                         {dmrGateway.profile ? ` · ${dmrGateway.profile}` : ""}
                       </Text>
                     ) : null}
 
                     <Title order={4}>EchoLink gateway</Title>
                     <InfoNote>
-                      OpenArc EchoLink profile stub. Prefer ASL chan_echolink for reach;
-                      dedicated LinkAudio bus when wired; never owns PTT or GPIO.
+                      OpenArc EchoLink profile. Localhost Arc↔USRP lab (ASL-shaped face);
+                      prefer chan_echolink for reach; dedicated LinkAudio when wired; never
+                      owns PTT or GPIO.
                     </InfoNote>
                     <Switch
                       label="Enable Arc↔EchoLink gateway"
@@ -1601,7 +1603,11 @@ export function Arc() {
                         Phase {echolinkGateway.phase ?? "?"}
                         {echolinkGateway.refused
                           ? ` · refused (${echolinkGateway.refused})`
-                          : " · status only"}
+                          : ` · lab ${
+                              echolinkGateway.running || echolinkGateway.wired
+                                ? "running"
+                                : "stopped"
+                            }`}
                         {echolinkGateway.via ? ` · via ${echolinkGateway.via}` : ""}
                         {echolinkGateway.profile ? ` · ${echolinkGateway.profile}` : ""}
                       </Text>

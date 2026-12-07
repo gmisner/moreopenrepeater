@@ -272,23 +272,23 @@ describe("Arc", () => {
     expect(screen.getByText(/Phase 5 · lab stopped · AMI mirror off/i)).toBeInTheDocument();
   });
 
-  it("shows DMR and EchoLink gateway stubs under Optional bridges", async () => {
+  it("shows DMR and EchoLink gateway lab status under Optional bridges", async () => {
     vi.mocked(api).mockResolvedValue({
       ...STATUS,
       dmr_gateway: {
         enabled: false,
-        phase: 1,
+        phase: 3,
         wired: false,
         wanted: false,
         refused: null,
         running: false,
         profile: "openarc.dmr.v0",
         link_audio: "dedicated",
-        note: "Phase 1",
+        note: "Phase 3",
       },
       echolink_gateway: {
         enabled: false,
-        phase: 1,
+        phase: 3,
         wired: false,
         wanted: false,
         refused: null,
@@ -296,7 +296,7 @@ describe("Arc", () => {
         profile: "openarc.echolink.v0",
         link_audio: "dedicated",
         via: "asl_chan_echolink",
-        note: "Phase 1",
+        note: "Phase 3",
       },
     });
     const user = userEvent.setup();
@@ -307,9 +307,9 @@ describe("Arc", () => {
       expect(screen.getByLabelText(/Enable Arc↔DMR gateway/i)).toBeInTheDocument(),
     );
     expect(screen.getByLabelText(/Enable Arc↔EchoLink gateway/i)).toBeInTheDocument();
-    expect(screen.getByText(/Phase 1 · status only · openarc\.dmr\.v0/i)).toBeInTheDocument();
+    expect(screen.getByText(/Phase 3 · lab stopped · openarc\.dmr\.v0/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/Phase 1 · status only · via asl_chan_echolink · openarc\.echolink\.v0/i),
+      screen.getByText(/Phase 3 · lab stopped · via asl_chan_echolink · openarc\.echolink\.v0/i),
     ).toBeInTheDocument();
   });
 });

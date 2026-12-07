@@ -236,6 +236,9 @@ def test_arc_c_010_core_and_non_arc_api_avoid_contracts_arc():
         SRC / "api" / "arc_allstar_gateway.py",
         SRC / "api" / "arc_allstar_translate.py",
         SRC / "api" / "arc_allstar_ami.py",
+        SRC / "api" / "arc_usrp_lab.py",
+        SRC / "api" / "arc_dmr_gateway.py",
+        SRC / "api" / "arc_echolink_gateway.py",
     }
     offenders: list[str] = []
     paths = list((SRC / "core").rglob("*.py")) + [

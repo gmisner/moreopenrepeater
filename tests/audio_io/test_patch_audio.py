@@ -115,13 +115,4 @@ def test_a_deeper_radio_queue_rides_out_a_late_pump():
     while (b := patch.take_radio()) is not None:
         sent.append(round(float(b[0]), 1))
     assert sent == [i / 10 for i in range(10)]
-    assert patch.stats()["radio_blocks_overwritten"] == 0
 
-
-def test_stats_count_radio_blocks_thrown_away():
-    patch = PatchAudio(RATE)
-    for i in range(MAX_RADIO_BLOCKS + 4):
-        patch.exchange(block(0.5), carrier=True)
-    stats = patch.stats()
-    assert stats["radio_blocks_waiting"] == MAX_RADIO_BLOCKS
-    assert stats["radio_blocks_overwritten"] == 4

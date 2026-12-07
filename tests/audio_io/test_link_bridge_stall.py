@@ -36,6 +36,7 @@ def run_bridge(radio_blocks, stall_len, every=50):
     signal = np.concatenate([pad, speechlike(6.0), pad])
     out = []
     stalled = 0
+    moved = 0
     for index, start in enumerate(range(0, len(signal) - BLOCK + 1, BLOCK)):
         repeater.process(signal[start : start + BLOCK])
         out.append(link.process(np.zeros(BLOCK, dtype=np.float32)).out)
@@ -46,17 +47,20 @@ def run_bridge(radio_blocks, stall_len, every=50):
             continue
         while (block := repeater_side.take_radio()) is not None:
             link_side.add_phone(block)
+            moved += 1
         while (block := link_side.take_radio()) is not None:
             repeater_side.add_phone(block)
-    return np.concatenate(out), repeater_side
+    return np.concatenate(out), moved
 
 
 def test_a_late_pump_does_not_cost_the_link_speech():
-    out, side = run_bridge(BRIDGE_RADIO_BLOCKS, stall_len=8)
-    assert side.stats()["radio_blocks_overwritten"] == 0
+    out, moved = run_bridge(BRIDGE_RADIO_BLOCKS, stall_len=8)
+    _, everything = run_bridge(100000, stall_len=8)
+    assert moved == everything
     assert np.abs(out).max() > 0.2
 
 
 def test_the_old_three_block_queue_lost_audio_to_the_same_stalls():
-    _, side = run_bridge(3, stall_len=8)
-    assert side.stats()["radio_blocks_overwritten"] > 20
+    _, moved = run_bridge(3, stall_len=8)
+    _, everything = run_bridge(100000, stall_len=8)
+    assert everything - moved > 20

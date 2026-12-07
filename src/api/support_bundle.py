@@ -347,6 +347,7 @@ def write_support_bundle(
     now: float,
     receiver_openings: Optional[list] = None,
     audio_glitches: Optional[list] = None,
+    audio_diagnostics: Optional[dict] = None,
     last_unexpected_stop: Optional[dict] = None,
     audio_devices: Optional[list] = None,
     serial_ports: Optional[list] = None,
@@ -394,6 +395,7 @@ def write_support_bundle(
         "  devices.json        PortAudio list, serial ports, CM108, amixer\n"
         "  openings.json       recent squelch openings (levels, DTMF, after_tx)\n"
         "  glitches.json       audio underruns/overruns\n"
+        "  audio-diagnostics.json  repeater vs linked radio levels, glitch counters, link crossing (/api/audio/diagnostics)\n"
         "  health.json         Pi readings + last unexpected stop\n"
         "  usb.txt             lsusb, ALSA cards, hidraw, USB kernel lines\n"
         "  moreopenrepeater.log / journal.txt / update.log\n"
@@ -423,6 +425,10 @@ def write_support_bundle(
         archive.writestr(
             "glitches.json",
             json.dumps(list(audio_glitches or []), indent=2, default=str) + "\n",
+        )
+        archive.writestr(
+            "audio-diagnostics.json",
+            json.dumps(audio_diagnostics if audio_diagnostics is not None else {}, indent=2, default=str) + "\n",
         )
         archive.writestr("health.json", json.dumps(health, indent=2, default=str) + "\n")
         archive.writestr(

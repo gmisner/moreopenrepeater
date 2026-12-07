@@ -402,6 +402,7 @@ def create_app(
         notifier=runtime.notifier,
         health=runtime.health,
         live_audio=runtime.live_audio,
+        link_radio=runtime.link_radio,
         log_path=runtime.log_path,
         log_shipper=runtime.log_shipper,
         restore_backup_file=restore_backup_file,

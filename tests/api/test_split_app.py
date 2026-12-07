@@ -116,7 +116,7 @@ def split(core, sock_dir):
 READS = [
     "/api/status", "/api/config", "/api/macros", "/api/announcements", "/api/net", "/api/links", "/api/links/events",
     "/api/snapshot", "/api/assets", "/api/recordings", "/api/mailbox", "/api/logs", "/api/audit", "/api/alerts", "/api/services",
-    "/api/weather", "/api/boards", "/api/audio/openings", "/api/audio/glitches",
+    "/api/weather", "/api/boards", "/api/audio/openings", "/api/audio/glitches", "/api/audio/diagnostics",
 ]
 
 

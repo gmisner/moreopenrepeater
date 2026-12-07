@@ -196,6 +196,9 @@ class LinkRadioStatus(BaseModel):
     device_sample_rate: Optional[int]
     dropped_input_blocks: int
     starved_output_blocks: int
+    input_overflows: int = 0
+    output_underflows: int = 0
+    sample_rate: Optional[int] = None
     mode: Literal["link", "remote_base"] = "link"
     rig_error: Optional[str] = None  # remote base CAT control
     tuned: bool = False  # the radio was set to the saved frequency, shift and tone

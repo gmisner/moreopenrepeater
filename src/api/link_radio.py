@@ -27,7 +27,7 @@ import numpy as np
 
 from audio_io.capture import capture_input
 from audio_io.cm108 import CM108Interface
-from audio_io.engine import AudioEngine
+from audio_io.engine import GLITCH_COUNTERS, AudioEngine
 from audio_io.patch import LinkAudio
 from audio_io.pi_gpio import GpioLine, open_header_pin
 from audio_io.processor import AudioProcessor, ProcessorSettings
@@ -224,9 +224,34 @@ class LinkRadio:
             "transmitting": engine.transmitting if engine else False,
             "timed_out": self.controller.timed_out,
             "id_owed": self.controller.id_owed,
+            "sample_rate": self._renderer.sample_rate,
             "device_sample_rate": engine.device_sample_rate if engine else None,
-            "dropped_input_blocks": engine.dropped_input_blocks if engine else 0,
-            "starved_output_blocks": engine.starved_output_blocks if engine else 0,
+            **(engine.glitch_counts() if engine else dict.fromkeys(GLITCH_COUNTERS, 0)),
+            "stream_restarted_seconds_ago": (
+                self._monotonic() - self._last_stream_recover if self._last_stream_recover != float("-inf") else None
+            ),
+            "crossing": self._crossing(),
+        }
+
+    def _crossing(self) -> Optional[dict]:
+        """Each direction between the two engines: blocks waiting for the pump and blocks it was too late for on
+        the sending side, then audio queued and dropped for running long on the receiving side."""
+        repeater, link = self._repeater_side, self._link_side
+        if repeater is None or link is None:
+            return None
+        repeater_stats, link_stats = repeater.stats(), link.stats()
+
+        def direction(source: dict, sink: dict) -> dict:
+            return {
+                "waiting_blocks": source["radio_blocks_waiting"],
+                "overwritten_blocks": source["radio_blocks_overwritten"],
+                "queued_ms": sink["phone_ms_queued"],
+                "dropped_ms": sink["phone_ms_dropped"],
+            }
+
+        return {
+            "repeater_to_link": direction(repeater_stats, link_stats),
+            "link_to_repeater": direction(link_stats, repeater_stats),
         }
 
     async def run(self) -> None:

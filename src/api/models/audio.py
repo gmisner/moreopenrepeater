@@ -162,6 +162,62 @@ class AudioEngineResponse(BaseModel):
     output_underflows: int = 0
     hardware_ptt: Optional[str]  # "cm108", "gpio" or "serial"
     listeners: int = 0
+    lost_for_seconds: Optional[float] = None  # the sound card dropped out under a running engine and is not back
+
+
+class AudioDiagnosticsCounters(BaseModel):
+    available: bool  # False: the status could not be read (the core is away)
+    enabled: bool
+    running: bool
+    error: Optional[str]
+    sample_rate: Optional[int]
+    device_sample_rate: Optional[int]
+    rx_level_db: float
+    transmitting: bool
+    dropped_input_blocks: int
+    starved_output_blocks: int
+    input_overflows: int
+    output_underflows: int
+
+
+class AudioDiagnosticsRepeater(AudioDiagnosticsCounters):
+    cos_open: bool
+    controller_state: Optional[str]
+    retry_in_seconds: Optional[float]
+    lost_for_seconds: Optional[float]
+    glitch_events: list[AudioGlitchResponse]  # newest first
+
+
+class AudioDiagnosticsLinkedRadio(AudioDiagnosticsCounters):
+    receiving: bool
+    stream_restarted_seconds_ago: Optional[float]
+
+
+class AudioCrossingDirection(BaseModel):
+    waiting_blocks: int  # 20 ms blocks the sending engine has handed over, not yet moved by the pump
+    overwritten_blocks: int  # blocks the pump was too late for (the event loop fell behind)
+    queued_ms: float  # audio waiting to be played by the receiving engine
+    dropped_ms: float  # audio the receiving engine threw away for running too far behind
+
+
+class AudioCrossing(BaseModel):
+    repeater_to_link: AudioCrossingDirection
+    link_to_repeater: AudioCrossingDirection
+
+
+class AudioDiagnosticsMeta(BaseModel):
+    live_audio_enabled: bool
+    link_radio_enabled: bool
+    hints: list[str]  # stream drops and restarts already tracked, in plain words
+
+
+class AudioDiagnosticsResponse(BaseModel):
+    version: int
+    generated_at: float
+    repeater: AudioDiagnosticsRepeater
+    linked_radio: AudioDiagnosticsLinkedRadio
+    crossing: Optional[AudioCrossing]  # None while the linked radio is not running
+    meta: AudioDiagnosticsMeta
 
 
 class AudioScoreResponse(BaseModel):

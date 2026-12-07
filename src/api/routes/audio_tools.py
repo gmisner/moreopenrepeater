@@ -1,6 +1,7 @@
 """TTS preview, device lists, and live audio engine diagnostics."""
 from __future__ import annotations
 
+import time
 from typing import Callable, Sequence
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
@@ -12,10 +13,12 @@ from controller.state_machine import RepeaterConfig
 
 from audio_io.score import score_clip
 
+from ..audio_diagnostics import collect_audio_diagnostics
 from ..link_radio import LinkRadio
 from ..live_audio import LiveAudio
 from ..models import (
     AudioDeviceResponse,
+    AudioDiagnosticsResponse,
     AudioEngineResponse,
     AudioGlitchResponse,
     AudioPreviewRequest,
@@ -111,6 +114,11 @@ def register(
     @app.get("/api/audio/glitches", response_model=list[AudioGlitchResponse], dependencies=auth_dependencies)
     def get_audio_glitches() -> list[dict]:
         return list(reversed(live_audio.glitches))
+
+    @app.get("/api/audio/diagnostics", response_model=AudioDiagnosticsResponse, dependencies=auth_dependencies)
+    def get_audio_diagnostics() -> dict:
+        """Both engines side by side: is broken audio the repeater's sound path, the linked radio's, or neither."""
+        return collect_audio_diagnostics(service, live_audio, link_radio, now=time.time())
 
     @app.post("/api/audio/score", response_model=AudioScoreResponse, dependencies=auth_dependencies)
     async def score_uploaded_wav(file: UploadFile = File(...)) -> dict:

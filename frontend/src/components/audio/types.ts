@@ -65,6 +65,58 @@ export type LinkRadioLiveStatus = {
   rig_error?: string | null;
 };
 
+export type GlitchCounter =
+  | "dropped_input_blocks"
+  | "starved_output_blocks"
+  | "input_overflows"
+  | "output_underflows";
+
+export type AudioGlitchEvent = {
+  at: number;
+  last_at: number;
+  counter: GlitchCounter;
+  count: number;
+  state: string;
+  transmitting: boolean;
+};
+
+type DiagnosticsSide = Record<GlitchCounter, number> & {
+  available: boolean;
+  enabled: boolean;
+  running: boolean;
+  error: string | null;
+  sample_rate: number | null;
+  device_sample_rate: number | null;
+  rx_level_db: number;
+  transmitting: boolean;
+};
+
+export type AudioCrossingDirection = {
+  waiting_blocks: number;
+  overwritten_blocks: number;
+  queued_ms: number;
+  dropped_ms: number;
+};
+
+/** GET /api/audio/diagnostics: both audio engines side by side. */
+export type AudioDiagnostics = {
+  version: number;
+  generated_at: number;
+  repeater: DiagnosticsSide & {
+    cos_open: boolean;
+    controller_state: string | null;
+    retry_in_seconds: number | null;
+    lost_for_seconds: number | null;
+    glitch_events: AudioGlitchEvent[];
+  };
+  linked_radio: DiagnosticsSide & {
+    receiving: boolean;
+    stream_restarted_seconds_ago: number | null;
+  };
+  crossing: { repeater_to_link: AudioCrossingDirection; link_to_repeater: AudioCrossingDirection } | null;
+  meta: { live_audio_enabled: boolean; link_radio_enabled: boolean; hints: string[] };
+};
+
 export type SoundValues = {
   courtesy_tone_style: string;
   courtesy_tone_asset_id: string;

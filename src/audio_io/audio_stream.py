@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .alsa_cards import ensure_cards_present
+
 try:
     import sounddevice as sd
 except Exception:
@@ -99,6 +101,8 @@ class AudioStream:
     ) -> None:
         if sd is None:
             raise RuntimeError("sounddevice/PortAudio is not available on this system")
+        # PortAudio aborts the process, rather than raising, when it opens a card that has just gone.
+        ensure_cards_present(device)
         self.sample_rate = pick_stream_rate(device, sample_rate, channels)
         self.block_size = round(block_size * self.sample_rate / sample_rate)
         self._pump = AudioBlockPump(input_queue, output_queue, self.block_size)

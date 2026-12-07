@@ -47,6 +47,9 @@ _logger = logging.getLogger("moreopenrepeater.link_radio")
 
 BLOCK_SECONDS = 0.02
 UPDATE_SECONDS = 0.05
+# The pump above runs on the event loop, which can stall for 100 ms or more on a small Pi. This many 20 ms blocks
+# (200 ms) ride out a stall; the default of 3 threw away speech whenever the loop ran late.
+BRIDGE_RADIO_BLOCKS = 10
 STREAM_RECOVER_COOLDOWN = 5.0  # match live_audio: avoid restart thrash while USB is still gone
 _RESTART_FIELDS = (
     "link_radio_enabled", "link_radio_input_device", "link_radio_output_device", "link_radio_cos",
@@ -156,6 +159,8 @@ class LinkRadio:
         self._repeater_side: Optional[LinkAudio] = None
         self._link_side: Optional[LinkAudio] = None
         self._last_stream_recover = float("-inf")
+        # When to try opening the audio again after it would not open (a USB card that has not come back yet).
+        self._retry_at: Optional[float] = None
         self._pushed: Optional[tuple] = None
 
     def attach(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -221,6 +226,7 @@ class LinkRadio:
             if now - last_update >= UPDATE_SECONDS:
                 last_update = now
                 self.update(now)
+            self._retry_if_due()
 
     def pump(self) -> None:
         repeater, link = self._repeater_side, self._link_side
@@ -230,6 +236,18 @@ class LinkRadio:
             link.add_phone(block)
         while (block := link.take_radio()) is not None:
             repeater.add_phone(block)
+
+    def _retry_if_due(self) -> None:
+        """Open the audio again once its wait is up, if it still should be on. A linked radio that lost its USB card
+        and failed to reopen it used to stay off until someone saved its settings."""
+        if self._retry_at is None or self._monotonic() < self._retry_at:
+            return
+        self._retry_at = None
+        config = self._applied
+        if config is None or not config.link_radio_enabled or self.engine is not None:
+            return
+        _logger.info("trying the linked radio audio again after it would not open")
+        self._start(config)
 
     def update(self, now: float) -> None:
         engine = self.engine
@@ -388,6 +406,7 @@ class LinkRadio:
         if now - self._last_stream_recover < STREAM_RECOVER_COOLDOWN:
             self._stop()
             self.error = "linked radio audio stream died (USB unplug or device reset)"
+            self._retry_at = now + STREAM_RECOVER_COOLDOWN
             _logger.warning("linked radio audio stream died again too soon; not restarting yet")
             return
         self._last_stream_recover = now
@@ -440,7 +459,8 @@ class LinkRadio:
                 local_repeat=False,
             )
         )
-        self._link_side, self._repeater_side = LinkAudio(rate), LinkAudio(rate)
+        self._link_side = LinkAudio(rate, BRIDGE_RADIO_BLOCKS)
+        self._repeater_side = LinkAudio(rate, BRIDGE_RADIO_BLOCKS)
         # Always "repeating", so the far end goes to the repeater whenever its COS is open.
         processor.set_repeating(True)
         processor.set_link(self._link_side)
@@ -468,6 +488,7 @@ class LinkRadio:
                 pass
             self._release_pins()
             self._link_side = self._repeater_side = None
+            self._retry_at = self._monotonic() + STREAM_RECOVER_COOLDOWN
             return
         self.engine = engine
         self.error = None
@@ -500,6 +521,7 @@ class LinkRadio:
         self._pins = []
 
     def _stop(self) -> None:
+        self._retry_at = None
         if self.engine is not None:
             self._attach_port(None)
             self.engine.stop()

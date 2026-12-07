@@ -381,3 +381,46 @@ def test_link_stream_recover_cooldown_stops_without_restarting():
     assert rig.link.engine is rig.engines[3]
     assert rig.link.engine.running is True
     assert rig.link.status()["error"] is None
+
+
+def test_a_linked_radio_that_would_not_open_is_tried_again_after_the_wait(monkeypatch):
+    rig = Rig()
+    real_start = FakeStream.start
+    monkeypatch.setattr(FakeStream, "start", lambda self: (_ for _ in ()).throw(RuntimeError("card is not there")))
+    rig.clock["mono"] += STREAM_RECOVER_COOLDOWN
+    rig.link._recover_engine()
+    assert rig.link.engine is None and "couldn't open" in rig.link.status()["error"]
+
+    rig.link._retry_if_due()  # too soon
+    assert rig.link.engine is None
+
+    monkeypatch.setattr(FakeStream, "start", real_start)  # the card is back
+    rig.clock["mono"] += STREAM_RECOVER_COOLDOWN
+    rig.link._retry_if_due()
+    assert rig.link.engine is not None and rig.link.engine.running
+    assert rig.link.status()["error"] is None
+    rig.clock["mono"] += 10 * STREAM_RECOVER_COOLDOWN
+    rig.link._retry_if_due()  # nothing more to do
+    assert rig.link.engine is rig.engines[-1]
+
+
+def test_a_failed_reopen_keeps_trying_until_the_card_returns(monkeypatch):
+    rig = Rig()
+    monkeypatch.setattr(FakeStream, "start", lambda self: (_ for _ in ()).throw(RuntimeError("card is not there")))
+    rig.clock["mono"] += STREAM_RECOVER_COOLDOWN
+    rig.link._recover_engine()
+    for _ in range(3):
+        rig.clock["mono"] += STREAM_RECOVER_COOLDOWN
+        rig.link._retry_if_due()
+        assert rig.link.engine is None
+        assert rig.link._retry_at is not None
+
+
+def test_turning_the_linked_radio_off_cancels_the_retry(monkeypatch):
+    rig = Rig()
+    monkeypatch.setattr(FakeStream, "start", lambda self: (_ for _ in ()).throw(RuntimeError("card is not there")))
+    rig.clock["mono"] += STREAM_RECOVER_COOLDOWN
+    rig.link._recover_engine()
+    assert rig.link._retry_at is not None
+    rig.service.update_config(link_radio_enabled=False)
+    assert rig.link._retry_at is None

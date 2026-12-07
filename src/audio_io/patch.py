@@ -27,9 +27,12 @@ MAX_PHONE_SECONDS = 0.5
 
 
 class PatchAudio:
-    def __init__(self, sample_rate: int) -> None:
+    def __init__(self, sample_rate: int, max_radio_blocks: int = MAX_RADIO_BLOCKS) -> None:
+        """`max_radio_blocks` is how late the other side may run before radio audio is thrown away. A pump on
+        a busy event loop needs more than the default (api.link_radio asks for more)."""
         self.sample_rate = sample_rate
-        self._to_phone: "collections.deque[np.ndarray]" = collections.deque(maxlen=MAX_RADIO_BLOCKS)
+        self._max_radio_blocks = max_radio_blocks
+        self._to_phone: "collections.deque[np.ndarray]" = collections.deque(maxlen=max_radio_blocks)
         self._from_phone: "collections.deque[np.ndarray]" = collections.deque()
         # Samples in _from_phone = added - dropped - consumed; each counter
         # has a single writer thread, since `+=` isn't atomic.

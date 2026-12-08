@@ -182,6 +182,16 @@ class MailboxResponse(BaseModel):
     messages: list[MailboxMessageResponse]
 
 
+class LinkKeyup(BaseModel):
+    """One key-up of the linked radio's transmitter: how long it was keyed and how much of that had audio."""
+
+    keyed_ms: int
+    audio_ms: int
+    peak_db: float
+    in_progress: bool
+    seconds_ago: float
+
+
 class LinkRadioStatus(BaseModel):
     enabled: bool
     running: bool
@@ -198,6 +208,14 @@ class LinkRadioStatus(BaseModel):
     mode: Literal["link", "remote_base"] = "link"
     rig_error: Optional[str] = None  # remote base CAT control
     tuned: bool = False  # the radio was set to the saved frequency, shift and tone
+    # Proof the voice crossed to the link transmitter (see docs/raspberry-pi.md).
+    bridge_blocks: int = 0
+    bridge_audio_ms: int = 0
+    tx_keyed_ms: int = 0
+    tx_audio_ms: int = 0
+    tx_peak_db: float = -120.0
+    tx_key_count: int = 0
+    last_keyup: Optional[LinkKeyup] = None
 
 
 class MonitorReceiverStatus(BaseModel):

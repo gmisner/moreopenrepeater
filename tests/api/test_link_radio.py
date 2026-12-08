@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from api.app import create_app
 from api.assets import AudioAssetStore
+from api.models.site import LinkRadioStatus
 from api.link_radio import STREAM_RECOVER_COOLDOWN, LinkRadio, setup_problem
 from api.live_audio import LiveAudio, link_cm108_from_env
 from api.service import RepeaterService
@@ -218,6 +219,28 @@ def test_a_keyed_link_with_no_voice_counts_keyed_time_but_no_audio():
     status = rig.link.status()
     assert status["tx_keyed_ms"] > 500
     assert status["tx_audio_ms"] == 0
+
+
+def test_the_endpoint_model_declares_every_status_field():
+    """The route filters through LinkRadioStatus: a key it lacks is silently dropped from the HTTP response."""
+    rig = Rig()
+    link_engine, repeater = rig.link.engine, rig.live.engine
+    drain(link_engine)
+    rig.step(repeater, tone(blocks=50))
+    rig.step(link_engine, silence(50))
+
+    status = rig.link.status()
+    assert status["last_keyup"] is not None  # so the nested shape is checked too
+    model = LinkRadioStatus(**status)
+    dumped = model.model_dump()
+    assert set(status) <= set(LinkRadioStatus.model_fields)
+    assert dumped["tx_audio_ms"] == status["tx_audio_ms"] > 0
+    assert dumped["last_keyup"]["audio_ms"] == status["last_keyup"]["audio_ms"]
+
+
+def test_status_endpoint_carries_the_proof_counters_even_when_the_link_is_off():
+    status = TestClient(create_app()).get("/api/link-radio").json()
+    assert status["tx_audio_ms"] == 0 and status["bridge_audio_ms"] == 0 and status["last_keyup"] is None
 
 
 def test_last_keyup_says_what_the_latest_key_up_sent():

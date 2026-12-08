@@ -24,6 +24,7 @@ from controller.events import ControllerEvent
 
 from .audio_stream import AudioStream
 from .processor import AudioProcessor
+from .receiver import level_db
 from .resample import StreamResampler
 
 _logger = logging.getLogger("moreopenrepeater.audio")
@@ -35,6 +36,9 @@ PTT_RETRY_SECONDS = 0.05
 PTT_RETRY_MAX_SECONDS = 1.0
 PTT_RELEASE_DELAYS = (0, 0.05, 0.1, 0.2)
 # The stream's glitch counters, each reported to `on_glitch` as it goes up.
+# A block this quiet or quieter going to the transmitter is silence, not a voice.
+TX_AUDIO_FLOOR_DB = -50.0
+
 GLITCH_COUNTERS = ("dropped_input_blocks", "starved_output_blocks", "input_overflows", "output_underflows")
 
 
@@ -85,6 +89,14 @@ class AudioEngine:
         self._ptt_retry_delay = PTT_RETRY_SECONDS
         self.ptt_error: Optional[str] = None
         self.transmitting = False
+        # What was handed to the output device while the transmitter was keyed (worker thread writes):
+        # proof that audio, not just a carrier, went out.
+        self.tx_keyed_ms = 0.0
+        self.tx_audio_ms = 0.0
+        self.tx_peak_db = -120.0
+        self.tx_key_count = 0
+        self._key: Optional[dict] = None  # the key-up in progress
+        self.last_key: Optional[dict] = None  # the one before: keyed_ms, audio_ms, peak_db, ended_at (monotonic)
         self.last_block_at: Optional[float] = None  # time.monotonic(); the watchdog checks it
         self._ptt_pulse = threading.Lock()  # one wiring test at a time
         self._configure_device(processor.settings.sample_rate, block_size)
@@ -184,6 +196,7 @@ class AudioEngine:
                 self._on_audio(chunk, result.out)
             self._tx_pending = np.concatenate([self._tx_pending, self._tx_resampler.process(result.out)])
             self._set_transmitting(result.transmitting)
+            self._count_tx(result.out, result.transmitting)
             if result.events:
                 self._on_events(result.events)
         while len(self._tx_pending) >= self._device_block_size:
@@ -193,6 +206,26 @@ class AudioEngine:
                 self._output.put_nowait(out.reshape(-1, 1))
             except queue.Full:
                 pass  # the callback fell behind; dropping beats unbounded latency
+
+    def _count_tx(self, out: np.ndarray, transmitting: bool) -> None:
+        key = self._key
+        if not transmitting:
+            if key is not None:  # the key-up just ended: keep its summary for whoever asks next
+                key["ended_at"] = time.monotonic()
+                self.last_key, self._key = key, None
+            return
+        if key is None:
+            self.tx_key_count += 1
+            key = self._key = {"keyed_ms": 0.0, "audio_ms": 0.0, "peak_db": -120.0}
+        ms = 1000.0 * len(out) / self.processor.settings.sample_rate
+        level = level_db(out)
+        self.tx_keyed_ms += ms
+        key["keyed_ms"] += ms
+        if level > TX_AUDIO_FLOOR_DB:
+            self.tx_audio_ms += ms
+            key["audio_ms"] += ms
+        self.tx_peak_db = max(self.tx_peak_db, level)
+        key["peak_db"] = max(key["peak_db"], level)
 
     def _work(self) -> None:
         while not self._stop.is_set():

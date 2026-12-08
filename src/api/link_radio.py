@@ -46,6 +46,7 @@ from .service import RepeaterService
 _logger = logging.getLogger("moreopenrepeater.link_radio")
 
 BLOCK_SECONDS = 0.02
+BRIDGE_AUDIO_FLOOR = 0.003  # about -50 dBFS peak: below this a block is silence, not speech
 UPDATE_SECONDS = 0.05
 # The pump above runs on the event loop, which can stall for 100 ms or more on a small Pi. This many 20 ms blocks
 # (200 ms) ride out a stall; the default of 3 threw away speech whenever the loop ran late.
@@ -156,6 +157,8 @@ class LinkRadio:
         self.controller = LinkRadioController()
         self.receiving = False
         # Repeater side (in the repeater's engine) and link side (in this engine).
+        self._bridge_blocks = 0
+        self._bridge_audio_blocks = 0
         self._repeater_side: Optional[LinkAudio] = None
         self._link_side: Optional[LinkAudio] = None
         self._last_stream_recover = float("-inf")
@@ -214,6 +217,35 @@ class LinkRadio:
             "device_sample_rate": engine.device_sample_rate if engine else None,
             "dropped_input_blocks": engine.dropped_input_blocks if engine else 0,
             "starved_output_blocks": engine.starved_output_blocks if engine else 0,
+            # Proof the voice crossed: blocks with audio that left the repeater for the link, and what the
+            # link's transmitter actually got while keyed. Both count up from process start.
+            "bridge_blocks": self._bridge_blocks,
+            "bridge_audio_ms": round(self._bridge_audio_blocks * 1000 * BLOCK_SECONDS),
+            "tx_keyed_ms": round(engine.tx_keyed_ms) if engine else 0,
+            "tx_audio_ms": round(engine.tx_audio_ms) if engine else 0,
+            "tx_peak_db": round(engine.tx_peak_db, 1) if engine else -120.0,
+            "tx_key_count": engine.tx_key_count if engine else 0,
+            "last_keyup": self._keyup_summary(engine),
+        }
+
+    def _keyup_summary(self, engine: Optional[AudioEngine]) -> Optional[dict]:
+        """The latest key-up of the link transmitter, so one read after a test says what went out: a key-up
+        that is keyed_ms long but has audio_ms 0 sent a carrier and no voice. While one is still in progress it
+        is the one reported, with seconds_ago 0."""
+        if engine is None:
+            return None
+        key, ended = engine._key, None
+        if key is None:
+            key = engine.last_key
+            ended = key["ended_at"] if key else None
+        if key is None:
+            return None
+        return {
+            "keyed_ms": round(key["keyed_ms"]),
+            "audio_ms": round(key["audio_ms"]),
+            "peak_db": round(key["peak_db"], 1),
+            "in_progress": ended is None,
+            "seconds_ago": 0.0 if ended is None else round(max(time.monotonic() - ended, 0.0), 1),
         }
 
     async def run(self) -> None:
@@ -233,6 +265,9 @@ class LinkRadio:
         if repeater is None or link is None:
             return
         while (block := repeater.take_radio()) is not None:
+            self._bridge_blocks += 1
+            if float(np.max(np.abs(block))) > BRIDGE_AUDIO_FLOOR:
+                self._bridge_audio_blocks += 1
             link.add_phone(block)
         while (block := link.take_radio()) is not None:
             repeater.add_phone(block)

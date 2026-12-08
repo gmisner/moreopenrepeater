@@ -191,6 +191,68 @@ def test_announcement_on_linked_radio_skips_while_far_end_is_keyed():
     assert not rig.link.controller.id_owed
 
 
+def test_status_proves_the_voice_reached_the_link_transmitter():
+    rig = Rig()
+    link_engine, repeater = rig.link.engine, rig.live.engine
+    drain(link_engine)
+    before = rig.link.status()
+    assert before["bridge_audio_ms"] == 0 and before["tx_audio_ms"] == 0
+
+    rig.step(repeater, tone(blocks=50))
+    rig.step(link_engine, silence(50))
+
+    after = rig.link.status()
+    assert after["bridge_audio_ms"] >= 400  # the voice left the repeater for the link
+    assert after["tx_keyed_ms"] > 0
+    assert after["tx_audio_ms"] >= 400  # and the link transmitter was handed it while keyed
+    assert after["tx_peak_db"] > -20
+
+
+def test_a_keyed_link_with_no_voice_counts_keyed_time_but_no_audio():
+    rig = Rig()
+    link_engine = rig.link.engine
+    drain(link_engine)
+    link_engine.processor.set_ptt(True)  # keyed, nothing to send
+    rig.step(link_engine, silence(50))
+
+    status = rig.link.status()
+    assert status["tx_keyed_ms"] > 500
+    assert status["tx_audio_ms"] == 0
+
+
+def test_last_keyup_says_what_the_latest_key_up_sent():
+    rig = Rig()
+    link_engine, repeater = rig.link.engine, rig.live.engine
+    drain(link_engine)
+    assert rig.link.status()["last_keyup"] is None
+
+    rig.step(repeater, tone(blocks=50))
+    rig.step(link_engine, silence(50))
+    during = rig.link.status()["last_keyup"]
+    assert during["in_progress"] and during["audio_ms"] >= 400
+
+    rig.step(repeater, silence(100))
+    rig.step(link_engine, silence(50))
+    status = rig.link.status()
+    done = status["last_keyup"]
+    assert not done["in_progress"]
+    assert done["audio_ms"] >= 400 and done["peak_db"] > -20 and done["keyed_ms"] >= done["audio_ms"]
+    assert status["tx_key_count"] == 1
+
+
+def test_last_keyup_of_a_carrier_with_no_voice_has_no_audio():
+    rig = Rig()
+    link_engine = rig.link.engine
+    drain(link_engine)
+    link_engine.processor.set_ptt(True)
+    rig.step(link_engine, silence(50))
+    link_engine.processor.set_ptt(False)
+    rig.step(link_engine, silence(50))
+
+    done = rig.link.status()["last_keyup"]
+    assert done["keyed_ms"] > 500 and done["audio_ms"] == 0 and done["peak_db"] < -50
+
+
 def test_the_far_end_is_not_sent_back_out_the_link():
     rig = Rig()
 

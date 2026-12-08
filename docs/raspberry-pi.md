@@ -633,6 +633,14 @@ Operator checklist (Linked Radio + Digirig Lite):
   (or separate RX/TX HTs) — see
   [troubleshooting Digirig + HT](troubleshooting-digirig-ht.md).
 
+Proving voice reached the linked radio: after a key-up, read `GET /api/link-radio`.
+`last_keyup` has `keyed_ms` (how long the link transmitter was keyed), `audio_ms`
+(how much of that had real audio handed to its sound card) and `peak_db`. A key-up
+with `keyed_ms` high and `audio_ms` 0 sent a carrier and no voice. `bridge_audio_ms`
+is voice that left the repeater for the link, and `tx_key_count` counts key-ups.
+All of them count from the last start of the service, and the transmit ones
+restart with the linked radio's audio.
+
 ### Remote base
 
 Set **Use it as** to **A remote base** to put the link radio on another band

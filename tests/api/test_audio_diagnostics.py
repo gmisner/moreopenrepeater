@@ -78,7 +78,12 @@ def test_with_both_running_the_link_side_has_all_four_counters_and_the_crossing(
     assert body["repeater"]["running"] is True and body["repeater"]["input_overflows"] == 0
     crossing = body["crossing"]
     assert set(crossing) == {"repeater_to_link", "link_to_repeater"}
-    assert set(crossing["link_to_repeater"]) == {"waiting_blocks", "overwritten_blocks", "queued_ms", "dropped_ms"}
+    assert set(crossing["link_to_repeater"]) == {
+        "waiting_blocks", "overwritten_blocks", "moved_blocks", "last_moved_seconds_ago", "queued_ms", "dropped_ms", "played_ms",
+    }
+    assert crossing["link_to_repeater"]["moved_blocks"] > 0  # the far end's blocks crossed
+    assert (link["stream_restarts"], link["ptt_keyed_count"], link["ptt_last_keyed_seconds_ago"]) == (0, 0, None)
+    assert body["repeater"]["stream_restarts"] == 0
     assert crossing["link_to_repeater"]["queued_ms"] > 0  # far-end audio moved across, not yet played
     assert body["meta"] == {"live_audio_enabled": True, "link_radio_enabled": True, "hints": []}
 

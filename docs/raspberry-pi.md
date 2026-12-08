@@ -617,7 +617,13 @@ separate RX and TX radios for a live local repeater. Longer bring-up notes
 support bundle) shows the repeater and the linked radio side by side about
 once a second: receive level, receiving/transmitting, sample rate, and the
 four glitch counters for each, plus how full the audio crossing between them
-is. Key a local user so the link radio transmits and watch both columns. If
+is. Key a local user so the link radio transmits and watch both columns.
+"Late blocks" and "Dropped" at zero only mean something if audio crossed, so
+check **Crossed** (blocks carried across, and how long ago the last one went)
+and **Played out** (audio the receiving side actually played) went up while
+someone was talking, and that the linked radio's **Times keyed** went up too.
+**Audio restarts** counts each time a side's sound card dropped and was
+reopened since the core started. If
 the **repeater's** counters stay flat while the **linked radio's** receive
 level swings from hot to near silence (or its overrun/underrun counters
 climb, or it reports a stream restart), the repeater's software audio path is

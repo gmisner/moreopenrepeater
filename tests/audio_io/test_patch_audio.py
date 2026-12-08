@@ -125,3 +125,23 @@ def test_stats_count_radio_blocks_thrown_away():
     stats = patch.stats()
     assert stats["radio_blocks_waiting"] == MAX_RADIO_BLOCKS
     assert stats["radio_blocks_overwritten"] == 4
+
+
+def test_stats_count_what_crossed_and_what_was_played():
+    now = [100.0]
+    patch = PatchAudio(RATE, clock=lambda: now[0])
+    assert patch.stats()["radio_blocks_moved"] == 0 and patch.stats()["radio_last_moved_at"] is None
+    for _ in range(3):
+        patch.exchange(block(0.5), carrier=True)
+    now[0] = 105.0
+    assert patch.take_radio() is not None and patch.take_radio() is not None
+    stats = patch.stats()
+    assert stats["radio_blocks_moved"] == 2 and stats["radio_last_moved_at"] == 105.0
+    assert patch.take_radio() is not None and patch.take_radio() is None  # nothing left counts for nothing
+    assert patch.stats()["radio_blocks_moved"] == 3
+
+    assert patch.stats()["phone_ms_played"] == 0
+    patch.add_phone(np.full(RATE // 10, 0.2, dtype=np.float32))  # 100 ms from the phone side
+    for _ in range(10):
+        patch.exchange(block(0.0), carrier=False)
+    assert patch.stats()["phone_ms_played"] > 0

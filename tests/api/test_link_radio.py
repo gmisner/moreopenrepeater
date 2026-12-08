@@ -448,3 +448,50 @@ def test_turning_the_linked_radio_off_cancels_the_retry(monkeypatch):
     assert rig.link._retry_at is not None
     rig.service.update_config(link_radio_enabled=False)
     assert rig.link._retry_at is None
+
+
+def test_a_key_up_is_counted_and_named_so_a_test_can_show_the_link_transmitted(structured_events):
+    rig = Rig()
+    link_engine, repeater = rig.link.engine, rig.live.engine
+    assert rig.link.status()["ptt_keyed_count"] == 0 and rig.link.status()["ptt_last_keyed_seconds_ago"] is None
+    drain(link_engine)
+
+    rig.step(repeater, tone(blocks=10))
+    rig.clock["mono"] += 5.0
+    rig.step(link_engine, silence(10))
+    rig.step(repeater, silence(60))
+
+    status = rig.link.status()
+    assert status["ptt_keyed_count"] == 1
+    assert status["ptt_last_keyed_seconds_ago"] == 5.0
+    keyed = [e for e in structured_events.named("link_ptt.keyed") if e.context["target"] == "link_radio"]
+    released = [e for e in structured_events.named("link_ptt.released") if e.context["target"] == "link_radio"]
+    assert keyed and released
+
+
+def test_the_crossing_shows_audio_moved_and_played_not_just_nothing_lost():
+    rig = Rig()
+    link_engine, repeater = rig.link.engine, rig.live.engine
+    drain(link_engine)
+    crossing = rig.link.status()["crossing"]["repeater_to_link"]
+    assert crossing["moved_blocks"] == 0 and crossing["last_moved_seconds_ago"] is None
+
+    rig.step(repeater, tone(blocks=10))
+    rig.clock["mono"] += 2.0
+    rig.step(link_engine, silence(10))  # the link's transmitter plays what crossed
+
+    crossing = rig.link.status()["crossing"]["repeater_to_link"]
+    assert crossing["moved_blocks"] >= 5  # the VOX takes a few blocks to open
+    assert crossing["played_ms"] > 0
+    assert crossing["last_moved_seconds_ago"] == 2.0
+    assert crossing["overwritten_blocks"] == 0 and crossing["dropped_ms"] == 0
+
+
+def test_each_linked_radio_stream_restart_is_counted():
+    rig = Rig()
+    assert rig.link.status()["stream_restarts"] == 0
+    rig.link._recover_engine()
+    assert rig.link.status()["stream_restarts"] == 1
+    rig.clock["mono"] += 1.0
+    rig.link._recover_engine()  # died again within the cooldown: deferred, not a restart
+    assert rig.link.status()["stream_restarts"] == 1

@@ -41,6 +41,7 @@ def _repeater(status: dict, glitches: list[dict], controller_state: Optional[str
         **_counters(status),
         "retry_in_seconds": status.get("retry_in_seconds"),
         "lost_for_seconds": status.get("lost_for_seconds"),
+        "stream_restarts": int(status.get("stream_restarts") or 0),
         "glitch_events": glitches[:GLITCH_EVENTS_KEPT],
     }
 
@@ -58,6 +59,9 @@ def _linked_radio(status: dict) -> dict:
         "transmitting": bool(status.get("transmitting", False)),
         **_counters(status),
         "stream_restarted_seconds_ago": status.get("stream_restarted_seconds_ago"),
+        "stream_restarts": int(status.get("stream_restarts") or 0),
+        "ptt_keyed_count": int(status.get("ptt_keyed_count") or 0),
+        "ptt_last_keyed_seconds_ago": status.get("ptt_last_keyed_seconds_ago"),
     }
 
 

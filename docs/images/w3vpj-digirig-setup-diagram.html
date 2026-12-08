@@ -1,0 +1,72 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><style>
+*{box-sizing:border-box}body{margin:0;font-family:var(--font-sans);color:var(--foreground)}
+svg{width:100%;height:auto;display:block}
+</style></head><body>
+<svg viewBox="0 0 900 520" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrow-rx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--success)"/>
+    </marker>
+    <marker id="arrow-tx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--destructive)"/>
+    </marker>
+  </defs>
+  <text x="450" y="28" text-anchor="middle" font-size="18" font-weight="700" fill="var(--foreground)">W3VPJ Digirig crossband — technical signal path</text>
+  <text x="450" y="48" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Two Digirig Lite + two Baofeng AR-5RM · TX and RX are separate conductors</text>
+  <line x1="60" y1="72" x2="110" y2="72" stroke="var(--success)" stroke-width="3"/>
+  <text x="118" y="76" font-size="11" fill="var(--muted-foreground)">RX (radio speaker → Digirig capture)</text>
+  <line x1="340" y1="72" x2="390" y2="72" stroke="var(--destructive)" stroke-width="3"/>
+  <text x="398" y="76" font-size="11" fill="var(--muted-foreground)">TX (Digirig playback → mic) + PTT</text>
+  <line x1="640" y1="72" x2="690" y2="72" stroke="var(--info)" stroke-width="2.5" stroke-dasharray="5 3"/>
+  <text x="698" y="76" font-size="11" fill="var(--muted-foreground)">USB audio</text>
+  <rect x="40" y="110" width="190" height="120" rx="12" fill="var(--card)" stroke="var(--border)"/>
+  <text x="135" y="138" text-anchor="middle" font-size="14" font-weight="700" fill="var(--foreground)">LOCAL radio</text>
+  <text x="135" y="160" text-anchor="middle" font-size="13" fill="var(--foreground)">Baofeng AR-5RM</text>
+  <text x="135" y="182" text-anchor="middle" font-size="16" font-weight="700" fill="var(--primary)">449.000 MHz</text>
+  <text x="135" y="204" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">UHF · repeater / local</text>
+  <text x="135" y="220" text-anchor="middle" font-size="10" fill="var(--muted-foreground)">Kenwood 2-pin · VOL mid+</text>
+  <rect x="65" y="280" width="140" height="70" rx="10" fill="var(--secondary)" stroke="var(--border)"/>
+  <text x="135" y="308" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Digirig A</text>
+  <text x="135" y="328" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">CM108 sound card</text>
+  <text x="135" y="344" text-anchor="middle" font-size="10" fill="var(--muted-foreground)">MOR: local in/out</text>
+  <rect x="670" y="110" width="190" height="120" rx="12" fill="var(--card)" stroke="var(--border)"/>
+  <text x="765" y="138" text-anchor="middle" font-size="14" font-weight="700" fill="var(--foreground)">LINK radio</text>
+  <text x="765" y="160" text-anchor="middle" font-size="13" fill="var(--foreground)">Baofeng AR-5RM</text>
+  <text x="765" y="182" text-anchor="middle" font-size="16" font-weight="700" fill="var(--primary)">147.120 MHz</text>
+  <text x="765" y="204" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">VHF · linked path</text>
+  <text x="765" y="220" text-anchor="middle" font-size="10" fill="var(--muted-foreground)">Kenwood 2-pin · VOL mid+</text>
+  <rect x="695" y="280" width="140" height="70" rx="10" fill="var(--secondary)" stroke="var(--border)"/>
+  <text x="765" y="308" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Digirig B</text>
+  <text x="765" y="328" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">CM108 sound card</text>
+  <text x="765" y="344" text-anchor="middle" font-size="10" fill="var(--muted-foreground)">MOR: link in/out</text>
+  <rect x="330" y="250" width="240" height="130" rx="12" fill="var(--card)" stroke="var(--border)"/>
+  <text x="450" y="280" text-anchor="middle" font-size="15" font-weight="700" fill="var(--foreground)">Raspberry Pi</text>
+  <text x="450" y="302" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">More Open Repeater</text>
+  <text x="450" y="328" text-anchor="middle" font-size="11" fill="var(--foreground)">Local engine  ·  Link engine</text>
+  <text x="450" y="348" text-anchor="middle" font-size="10" fill="var(--muted-foreground)">PortAudio exclusive · 20 ms PCM cross</text>
+  <text x="450" y="366" text-anchor="middle" font-size="10" fill="var(--muted-foreground)">Dashboard assigns each Digirig by name/hw:</text>
+  <path d="M135 110 L135 95 M122 95 L135 82 L148 95" stroke="var(--foreground)" stroke-width="1.5" fill="none"/>
+  <path d="M765 110 L765 95 M752 95 L765 82 L778 95" stroke="var(--foreground)" stroke-width="1.5" fill="none"/>
+  <path d="M110 230 V280" stroke="var(--success)" stroke-width="3" marker-end="url(#arrow-rx)"/>
+  <text x="78" y="258" font-size="10" fill="var(--success)">RX</text>
+  <path d="M160 280 V230" stroke="var(--destructive)" stroke-width="3" marker-end="url(#arrow-tx)"/>
+  <text x="168" y="258" font-size="10" fill="var(--destructive)">TX</text>
+  <path d="M740 230 V280" stroke="var(--success)" stroke-width="3" marker-end="url(#arrow-rx)"/>
+  <text x="708" y="258" font-size="10" fill="var(--success)">RX</text>
+  <path d="M790 280 V230" stroke="var(--destructive)" stroke-width="3" marker-end="url(#arrow-tx)"/>
+  <text x="798" y="258" font-size="10" fill="var(--destructive)">TX</text>
+  <path d="M205 315 H330" stroke="var(--info)" stroke-width="2.5" stroke-dasharray="5 3"/>
+  <path d="M695 315 H570" stroke="var(--info)" stroke-width="2.5" stroke-dasharray="5 3"/>
+  <text x="250" y="308" font-size="10" fill="var(--info)">USB</text>
+  <text x="620" y="308" font-size="10" fill="var(--info)">USB</text>
+  <rect x="250" y="120" width="400" height="90" rx="10" fill="color-mix(in srgb, var(--card) 70%, transparent)" stroke="var(--border)" stroke-dasharray="3 3"/>
+  <text x="450" y="145" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">Healthy relay path</text>
+  <text x="450" y="168" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">UHF user → Local RX → Digirig A capture → MOR → Digirig B TX → VHF link</text>
+  <text x="450" y="188" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">VHF link → Digirig B capture → MOR → Digirig A TX → UHF local</text>
+  <text x="450" y="206" text-anchor="middle" font-size="10" fill="var(--muted-foreground)">Idle capture each Digirig ≈ −70…−50 dBFS · silence ≈ −90 or lower = no RX audio</text>
+  <text x="450" y="430" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">Kenwood-style Digirig cable (each radio)</text>
+  <text x="450" y="452" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Tip/ring path carries mic audio + PTT · sleeve/speaker pin carries receive audio into Digirig</text>
+  <text x="450" y="474" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Test ID / Key TX only prove the red TX path · green RX path is independent</text>
+  <text x="450" y="500" text-anchor="middle" font-size="10" fill="var(--muted-foreground)">Confirm programmed channels if Tim’s freqs differ from 449.000 / 147.120</text>
+</svg>
+</body></html>

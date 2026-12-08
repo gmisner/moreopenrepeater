@@ -17,7 +17,8 @@ only touched from the audio thread.
 from __future__ import annotations
 
 import collections
-from typing import Optional
+import time
+from typing import Callable, Optional
 
 import numpy as np
 
@@ -27,10 +28,14 @@ MAX_PHONE_SECONDS = 0.5
 
 
 class PatchAudio:
-    def __init__(self, sample_rate: int, max_radio_blocks: int = MAX_RADIO_BLOCKS) -> None:
+    def __init__(
+        self, sample_rate: int, max_radio_blocks: int = MAX_RADIO_BLOCKS, clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         """`max_radio_blocks` is how late the other side may run before radio audio is thrown away. A pump on
-        a busy event loop needs more than the default (api.link_radio asks for more)."""
+        a busy event loop needs more than the default (api.link_radio asks for more). `clock` stamps the last block
+        the pump took, so diagnostics can say how long ago audio last crossed."""
         self.sample_rate = sample_rate
+        self._clock = clock
         self._max_radio_blocks = max_radio_blocks
         self._to_phone: "collections.deque[np.ndarray]" = collections.deque(maxlen=max_radio_blocks)
         self._from_phone: "collections.deque[np.ndarray]" = collections.deque()
@@ -41,6 +46,10 @@ class PatchAudio:
         self._consumed = 0
         # Radio blocks pushed out of the full _to_phone FIFO before the phone side took them (audio thread only).
         self._overwritten = 0
+        # Radio blocks the other side took, and when it last took one (event loop only). Zero overwritten and zero
+        # dropped means little unless this shows audio did cross.
+        self._moved = 0
+        self._last_moved: Optional[float] = None
         self._pending = np.zeros(0, dtype=np.float32)
         self._primed = False
 
@@ -55,8 +64,11 @@ class PatchAudio:
         return {
             "radio_blocks_waiting": len(self._to_phone),
             "radio_blocks_overwritten": self._overwritten,
+            "radio_blocks_moved": self._moved,
+            "radio_last_moved_at": self._last_moved,
             "phone_ms_queued": round(1000 * max(0, self._queued) / rate, 1),
             "phone_ms_dropped": round(1000 * self._dropped / rate, 1),
+            "phone_ms_played": round(1000 * self._consumed / rate, 1),
         }
 
     # -- event loop side ----------------------------------------------------
@@ -64,9 +76,12 @@ class PatchAudio:
     def take_radio(self) -> Optional[np.ndarray]:
         """The oldest radio block not yet sent to the phone, or None."""
         try:
-            return self._to_phone.popleft()
+            block = self._to_phone.popleft()
         except IndexError:
             return None
+        self._moved += 1
+        self._last_moved = self._clock()
+        return block
 
     def add_phone(self, samples: np.ndarray) -> None:
         samples = np.asarray(samples, dtype=np.float32)

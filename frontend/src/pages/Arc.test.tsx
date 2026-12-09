@@ -310,7 +310,9 @@ describe("Arc", () => {
     await waitFor(() =>
       expect(screen.getByLabelText(/Enable Arc↔DMR gateway/i)).toBeInTheDocument(),
     );
-    expect(screen.getByLabelText(/Mirror Arc link commands to DMR talkgroups/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", { name: /Mirror Arc link commands to DMR talkgroups/i }),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText(/Enable Arc↔EchoLink gateway/i)).toBeInTheDocument();
     expect(
       screen.getByText(/Phase 5 · lab stopped · link mirror off · openarc\.dmr\.v0/i),

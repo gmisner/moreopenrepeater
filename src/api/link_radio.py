@@ -43,6 +43,7 @@ from observability import log_event
 from .audio_devices import resolve_audio_device
 from .boards import run_amixer
 from .host_hardware import header_pin_reason, missing_link_interface, serial_port_reason
+from .link_keyups import LinkKeyupLog
 from .mixer import apply_saved_levels
 from .supervise import LoopGuard
 from .tx_limit import link_radio_transmit_limit
@@ -130,6 +131,7 @@ class LinkRadio:
         open_pin: Callable[..., GpioLine] = open_header_pin,
         clock: Callable[[], float] = lambda: asyncio.get_running_loop().time(),
         monotonic: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
         open_serial: Callable[..., GpioLine] = open_serial_line,
         run_mixer: Callable[..., object] = run_amixer,
         capture_input: Callable[..., tuple[np.ndarray, int]] = capture_input,
@@ -153,6 +155,8 @@ class LinkRadio:
         self._run_mixer = run_mixer
         self._clock = clock
         self._monotonic = monotonic
+        self._wall_clock = wall_clock
+        self._keyups = LinkKeyupLog()
         self._pins: list[GpioLine] = []
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._applied: Optional[RepeaterConfig] = None
@@ -236,6 +240,8 @@ class LinkRadio:
                 self._monotonic() - self._last_stream_recover if self._last_stream_recover != float("-inf") else None
             ),
             "crossing": self._crossing(),
+            "keyups": self._keyups.snapshot(),
+            "utc_offset_minutes": (time.localtime().tm_gmtoff or 0) // 60,
         }
 
     def _crossing(self) -> Optional[dict]:
@@ -281,7 +287,12 @@ class LinkRadio:
         repeater, link = self._repeater_side, self._link_side
         if repeater is None or link is None:
             return
+        now = self._monotonic()
+        engine = self.engine
+        self._keyups.tick(engine is not None and engine.transmitting, now, self._wall_clock())
         while (block := repeater.take_radio()) is not None:
+            if block.size:
+                self._keyups.voice(float(np.max(np.abs(block))), now)
             link.add_phone(block)
         while (block := link.take_radio()) is not None:
             repeater.add_phone(block)

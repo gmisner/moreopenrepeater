@@ -62,7 +62,8 @@ function snapshot(linkOverflows: number): AudioDiagnostics {
       repeater_to_link: { waiting_blocks: 1, overwritten_blocks: 0, queued_ms: 0, dropped_ms: 0 },
       link_to_repeater: { waiting_blocks: 0, overwritten_blocks: 3, queued_ms: 40, dropped_ms: 0 },
     },
-    meta: { live_audio_enabled: true, link_radio_enabled: true, hints: [] },
+    link_keyups: [],
+    meta: { live_audio_enabled: true, link_radio_enabled: true, hints: [], utc_offset_minutes: 0 },
   };
 }
 

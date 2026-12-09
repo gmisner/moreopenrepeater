@@ -205,9 +205,20 @@ class AudioCrossing(BaseModel):
     link_to_repeater: AudioCrossingDirection
 
 
+class AudioLinkKeyup(BaseModel):
+    id: int
+    started_at: float  # seconds since the epoch
+    keyed_ms: int
+    voice_ms: int  # voice offered to the linked radio during the key-up; its own CTCSS tone is not counted
+    peak_db: float  # loudest voice block, -120 when there was none
+    in_progress: bool
+    result: Literal["voice", "no_voice"]
+
+
 class AudioDiagnosticsMeta(BaseModel):
     live_audio_enabled: bool
     link_radio_enabled: bool
+    utc_offset_minutes: int = 0  # the radio's own time zone
     hints: list[str]  # stream drops and restarts already tracked, in plain words
 
 
@@ -217,6 +228,7 @@ class AudioDiagnosticsResponse(BaseModel):
     repeater: AudioDiagnosticsRepeater
     linked_radio: AudioDiagnosticsLinkedRadio
     crossing: Optional[AudioCrossing]  # None while the linked radio is not running
+    link_keyups: list[AudioLinkKeyup] = []  # newest first
     meta: AudioDiagnosticsMeta
 
 

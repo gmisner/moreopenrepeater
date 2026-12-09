@@ -98,6 +98,17 @@ export type AudioCrossingDirection = {
   dropped_ms: number;
 };
 
+/** One key-up of the linked radio's transmitter. `voice_ms` counts voice only, not the link's own CTCSS tone. */
+export type LinkKeyup = {
+  id: number;
+  started_at: number;
+  keyed_ms: number;
+  voice_ms: number;
+  peak_db: number;
+  in_progress: boolean;
+  result: "voice" | "no_voice";
+};
+
 /** GET /api/audio/diagnostics: both audio engines side by side. */
 export type AudioDiagnostics = {
   version: number;
@@ -114,7 +125,8 @@ export type AudioDiagnostics = {
     stream_restarted_seconds_ago: number | null;
   };
   crossing: { repeater_to_link: AudioCrossingDirection; link_to_repeater: AudioCrossingDirection } | null;
-  meta: { live_audio_enabled: boolean; link_radio_enabled: boolean; hints: string[] };
+  link_keyups: LinkKeyup[]; // newest first
+  meta: { live_audio_enabled: boolean; link_radio_enabled: boolean; hints: string[]; utc_offset_minutes: number };
 };
 
 export type SoundValues = {

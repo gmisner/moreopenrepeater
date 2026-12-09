@@ -94,10 +94,13 @@ def audio_diagnostics(
         "repeater": repeater,
         "linked_radio": link,
         "crossing": link_status.get("crossing"),
+        "link_keyups": list(link_status.get("keyups") or []),
         "meta": {
             "live_audio_enabled": repeater["enabled"],
             "link_radio_enabled": link["enabled"],
             "hints": _hints(repeater, link),
+            # The radio's own zone, for matching a key-up to a listener's report from somewhere else.
+            "utc_offset_minutes": int(link_status.get("utc_offset_minutes") or 0),
         },
     }
 

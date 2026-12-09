@@ -144,6 +144,43 @@ def test_local_user_is_sent_out_the_link_radio_and_it_unkeys_after():
     assert not link_engine.transmitting
 
 
+def test_a_local_user_keys_the_link_and_the_voice_that_went_in_is_counted():
+    rig = Rig()
+    rig.link._monotonic = lambda: rig.clock["now"]  # the rig only moves its own clock
+    link_engine, repeater = rig.link.engine, rig.live.engine
+    drain(link_engine)
+
+    rig.step(repeater, tone(level=0.5, blocks=25))
+    rig.step(link_engine, silence(10))  # the link engine keys its transmitter
+    rig.step(repeater, silence(60))
+    rig.step(link_engine, silence(10))  # and unkeys it
+
+    [keyup] = rig.link.status()["keyups"]
+    assert keyup["id"] == 1 and keyup["in_progress"] is False
+    assert keyup["result"] == "voice"
+    assert 400 <= keyup["voice_ms"] <= 600  # 25 blocks of 20 ms went in
+    assert -8.0 < keyup["peak_db"] < -5.0  # a 0.5 sine peaks at about -6 dB
+    assert keyup["keyed_ms"] >= keyup["voice_ms"]
+
+
+def test_a_key_up_with_only_the_link_tone_counts_no_voice():
+    config = dataclasses.replace(CONFIG, link_radio_tx_ctcss_hz=131.8, link_radio_tx_ctcss_level_db=-20)
+    rig = Rig(config)
+    rig.link._monotonic = lambda: rig.clock["now"]
+    link_engine = rig.link.engine
+    drain(link_engine)
+
+    link_engine.processor.set_ptt(True)  # keyed with nothing offered: the tone alone goes out
+    out = rig.step(link_engine, silence(40))
+    assert np.abs(out).max() > 0.01  # the tone really is going out, and still counts as no voice
+    link_engine.processor.set_ptt(False)
+    rig.step(link_engine, silence(5))
+
+    [keyup] = rig.link.status()["keyups"]
+    assert keyup["voice_ms"] == 0 and keyup["result"] == "no_voice"
+    assert keyup["peak_db"] == -120.0 and keyup["keyed_ms"] > 0
+
+
 def test_announcement_marked_for_linked_radio_plays_on_the_link_tx():
     rig = Rig()
     rig.service.link_radio_play = rig.link.play_clip

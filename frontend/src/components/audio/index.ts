@@ -1,4 +1,5 @@
 export { AudioDiagnosticsCard } from "./AudioDiagnosticsCard";
+export { LinkCheckCard } from "./LinkCheckCard";
 export { LinkRadioCard } from "./LinkRadioCard";
 export { RadioInterfaceCard } from "./RadioInterfaceCard";
 export { RemoteBaseCard } from "./RemoteBaseCard";

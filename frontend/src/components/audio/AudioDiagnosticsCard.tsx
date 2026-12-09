@@ -1,14 +1,13 @@
 import { Alert, Badge, Button, Card, Group, SimpleGrid, Stack, Table, Text } from "@mantine/core";
-import { useEffect, useRef, useState } from "react";
-import { api } from "../../api";
 import { copyToClipboard } from "../../clipboard";
 import { notifyError, notifySuccess } from "../../config";
 import { EmptyState } from "../EmptyState";
 import { labeled } from "../FieldHint";
 import { GLITCH_SHORT } from "./constants";
 import type { AudioCrossingDirection, AudioDiagnostics, GlitchCounter } from "./types";
+import { useAudioDiagnostics } from "./useAudioDiagnostics";
 
-export const DIAGNOSTICS_POLL_MS = 1000;
+export { DIAGNOSTICS_POLL_MS } from "./useAudioDiagnostics";
 const COUNTERS: GlitchCounter[] = [
   "dropped_input_blocks",
   "starved_output_blocks",
@@ -125,35 +124,7 @@ function CrossingRow({ label, direction }: { label: string; direction: AudioCros
 
 /** Repeater vs linked radio, polled about once a second while `active` (its tab is showing). */
 export function AudioDiagnosticsCard({ active }: { active: boolean }) {
-  const [snapshot, setSnapshot] = useState<AudioDiagnostics | null>(null);
-  const [previous, setPrevious] = useState<AudioDiagnostics | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const latest = useRef<AudioDiagnostics | null>(null);
-
-  useEffect(() => {
-    if (!active) return;
-    let cancelled = false;
-    const tick = async () => {
-      try {
-        const next = await api<AudioDiagnostics>("/api/audio/diagnostics");
-        if (cancelled) return;
-        setPrevious(latest.current);
-        latest.current = next;
-        setSnapshot(next);
-        setFailed(null);
-      } catch (error) {
-        if (!cancelled) setFailed(error instanceof Error ? error.message : String(error));
-      }
-    };
-    void tick();
-    const id = window.setInterval(() => {
-      if (!document.hidden) void tick();
-    }, DIAGNOSTICS_POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [active]);
+  const { snapshot, previous, failed } = useAudioDiagnostics(active);
 
   const copyJson = async () => {
     if (!snapshot) return;

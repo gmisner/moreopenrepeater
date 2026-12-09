@@ -1,8 +1,8 @@
 # Arc ↔ EchoLink gateway (research + scaffold plan)
 
-Status: **phase 1 stub** under
+Status: **phases 0–3** under
 [#393](https://github.com/gmisner/moreopenrepeater/issues/393) /
-[ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md). Config + status only;
+[ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md). Lab translate in-tree;
 **default off**. Background: [echolink.md](echolink.md).
 
 ## Why
@@ -26,11 +26,12 @@ maps Arc media/control toward that world — not a second full EchoLink stack.
 ```
 
 - Optional API-side module; **disabled by default**
+- Lab uses the shared Arc↔USRP translate (`api.arc_usrp_lab`) as an ASL-shaped
+  face — same packet mapping as AllStar/DMR labs
 - **Dedicated `LinkAudio` bus** when wired (ADR 0012)
 - GMRS refuse; DTMF-from-foreign-net **off** by default (ADR 0011)
 - Translate only; **never own PTT or GPIO**
-- Native Python EchoLink client remains a **non-goal for v1** (weeks of GSM/RTP
-  work; only revisit if ASL sidecar is unavailable)
+- Native Python EchoLink client remains a **non-goal for v1**
 
 ## Phased delivery
 
@@ -38,10 +39,10 @@ maps Arc media/control toward that world — not a second full EchoLink stack.
 | --- | --- | --- |
 | 0 | This research note | Done |
 | 1 | Config flag + status API (`arc_echolink_gateway_*`, default off) | Done |
-| 2 | Lab translate against localhost faces (no RF) | Deferred |
-| 3 | KEYUP/media; GMRS refuse; path-death unkey | Deferred |
+| 2 | Lab translate against localhost faces (no RF) | Done (`start_lab`) |
+| 3 | KEYUP/media; GMRS refuse; path-death unkey | Done |
 | 4 | Connect/disconnect mapping (audited; no blind DTMF macros) | Deferred |
-| 5 | Operator docs + dashboard row | Deferred |
+| 5 | Operator docs + dashboard live card | Deferred |
 
 ## Non-goals
 
@@ -49,6 +50,7 @@ maps Arc media/control toward that world — not a second full EchoLink stack.
 - Shipping EchoLink directory credentials in Arc contracts
 - SvxLink as a second repeater controller
 - Shipping enabled by default
+- Production dedicated-bus wiring in this phase
 
 ## Cross-links
 

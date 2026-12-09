@@ -79,6 +79,6 @@ def test_multi_peer_status_rows(tmp_path: Path):
     assert status["peer_host"] == "10.0.0.2"
     assert status["allstar_gateway"]["phase"] == 5
     assert status["allstar_gateway"]["wired"] is False
-    assert status["dmr_gateway"]["phase"] == 1
-    assert status["echolink_gateway"]["phase"] == 1
+    assert status["dmr_gateway"]["phase"] == 3
+    assert status["echolink_gateway"]["phase"] == 3
     assert status["site_static_key_set"] is False

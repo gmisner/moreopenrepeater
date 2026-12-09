@@ -180,9 +180,19 @@ type ArcStatus = {
     wanted?: boolean;
     refused?: string | null;
     running?: boolean;
+    error?: string | null;
+    arc_keyed?: boolean;
+    usrp_keyed?: boolean;
     profile?: string;
     link_audio?: string;
     note?: string;
+    link?: {
+      enabled?: boolean;
+      attached?: boolean;
+      allow_disconnect_all?: boolean;
+      last?: { ok?: boolean; action?: string; target_id?: string; reason?: string | null } | null;
+      note?: string;
+    };
   } | null;
   echolink_gateway?: {
     enabled?: boolean;
@@ -191,10 +201,21 @@ type ArcStatus = {
     wanted?: boolean;
     refused?: string | null;
     running?: boolean;
+    error?: string | null;
+    arc_keyed?: boolean;
+    usrp_keyed?: boolean;
     profile?: string;
     link_audio?: string;
     via?: string;
     note?: string;
+    link?: {
+      enabled?: boolean;
+      attached?: boolean;
+      allow_disconnect_all?: boolean;
+      require_echolink_node?: boolean;
+      last?: { ok?: boolean; action?: string; target_id?: string; reason?: string | null } | null;
+      note?: string;
+    };
   } | null;
 };
 
@@ -229,7 +250,11 @@ type ArcValues = {
   arc_allstar_ami_mirror: boolean;
   arc_allstar_ami_allow_disconnect_all: boolean;
   arc_dmr_gateway_enabled: boolean;
+  arc_dmr_link_mirror: boolean;
+  arc_dmr_allow_disconnect_all: boolean;
   arc_echolink_gateway_enabled: boolean;
+  arc_echolink_link_mirror: boolean;
+  arc_echolink_allow_disconnect_all: boolean;
   arc_deny_site_ids: number[];
   arc_deny_pubkey_hashes: string[];
   arc_degraded_loss_ratio: number;
@@ -279,7 +304,11 @@ const ARC_KEYS = [
   "arc_allstar_ami_mirror",
   "arc_allstar_ami_allow_disconnect_all",
   "arc_dmr_gateway_enabled",
+  "arc_dmr_link_mirror",
+  "arc_dmr_allow_disconnect_all",
   "arc_echolink_gateway_enabled",
+  "arc_echolink_link_mirror",
+  "arc_echolink_allow_disconnect_all",
   "arc_deny_site_ids",
   "arc_deny_pubkey_hashes",
   "arc_degraded_loss_ratio",
@@ -320,7 +349,11 @@ const ARC_DEFAULTS: ArcValues = {
   arc_allstar_ami_mirror: false,
   arc_allstar_ami_allow_disconnect_all: false,
   arc_dmr_gateway_enabled: false,
+  arc_dmr_link_mirror: false,
+  arc_dmr_allow_disconnect_all: false,
   arc_echolink_gateway_enabled: false,
+  arc_echolink_link_mirror: false,
+  arc_echolink_allow_disconnect_all: false,
   arc_deny_site_ids: [],
   arc_deny_pubkey_hashes: [],
   arc_degraded_loss_ratio: 0.2,
@@ -470,8 +503,18 @@ function meshBadge(mesh: ArcMeshtasticStatus | null | undefined): { badge: strin
   return { badge: "Needs host", color: "amber" };
 }
 
+type LegacyGatewayStatus = {
+  enabled?: boolean;
+  refused?: string | null;
+  error?: string | null;
+  running?: boolean;
+  wired?: boolean;
+  ami?: { enabled?: boolean; attached?: boolean };
+  link?: { enabled?: boolean; attached?: boolean };
+};
+
 function gatewayBadge(
-  gateway: ArcStatus["allstar_gateway"] | null | undefined,
+  gateway: LegacyGatewayStatus | null | undefined,
 ): { badge: string; color: string } {
   if (!gateway?.enabled) return { badge: "Off", color: "gray" };
   if (gateway.refused) return { badge: "Refused", color: "red" };
@@ -479,6 +522,8 @@ function gatewayBadge(
   if (gateway.running || gateway.wired) return { badge: "Lab running", color: "green" };
   if (gateway.ami?.enabled && gateway.ami.attached) return { badge: "AMI ready", color: "blue" };
   if (gateway.ami?.enabled) return { badge: "AMI on", color: "amber" };
+  if (gateway.link?.enabled && gateway.link.attached) return { badge: "Link ready", color: "blue" };
+  if (gateway.link?.enabled) return { badge: "Link on", color: "amber" };
   return { badge: "Idle", color: "blue" };
 }
 
@@ -526,7 +571,11 @@ export function Arc() {
   const dmrGateway = status?.dmr_gateway ?? null;
   const echolinkGateway = status?.echolink_gateway ?? null;
   const gatewaySummary = gatewayBadge(gateway);
+  const dmrSummary = gatewayBadge(dmrGateway);
+  const echolinkSummary = gatewayBadge(echolinkGateway);
   const showGatewayLive = Boolean(gateway?.enabled);
+  const showDmrLive = Boolean(dmrGateway?.enabled);
+  const showEcholinkLive = Boolean(echolinkGateway?.enabled);
 
   const peerPins = useMemo(() => {
     const configured = Array.isArray(slice.values.arc_peers) ? slice.values.arc_peers : [];
@@ -873,6 +922,99 @@ export function Arc() {
                   {gateway.ami.last.reason ? ` (${gateway.ami.last.reason})` : ""}
                 </Text>
               ) : null}
+            </Stack>
+          </Card>
+        ) : null}
+
+        {showDmrLive ? (
+          <Card withBorder padding="lg" radius="md" component="section" aria-label="DMR gateway">
+            <Stack gap="md">
+              <Group justify="space-between" align="center" wrap="wrap">
+                <Title order={2} className="mor-card-title" style={{ margin: 0 }}>
+                  DMR gateway
+                </Title>
+                <Badge color={dmrSummary.color} variant="light" size="lg">
+                  {dmrSummary.badge}
+                </Badge>
+              </Group>
+              <Text size="sm" c="dimmed">
+                {dmrGateway?.note ||
+                  "Translate-only Arc↔DMR adapter. Never owns PTT or GPIO."}
+              </Text>
+              {dmrGateway?.refused ? (
+                <Alert color="red" title="Gateway refused">
+                  {dmrGateway.refused}
+                </Alert>
+              ) : null}
+              <Stats>
+                <Stat label="Phase">{dmrGateway?.phase ?? "—"}</Stat>
+                <Stat label="Lab">
+                  {dmrGateway?.running || dmrGateway?.wired ? "running" : "stopped"}
+                </Stat>
+                <Stat label="Link mirror" hint="Arc link.* → injected DMR talkgroup client.">
+                  {dmrGateway?.link?.enabled
+                    ? dmrGateway.link.attached
+                      ? "attached"
+                      : "on (no client)"
+                    : "off"}
+                </Stat>
+                <Stat label="Faces keyed">
+                  {`Arc ${dmrGateway?.arc_keyed ? "up" : "down"} · USRP ${
+                    dmrGateway?.usrp_keyed ? "up" : "down"
+                  }`}
+                </Stat>
+              </Stats>
+            </Stack>
+          </Card>
+        ) : null}
+
+        {showEcholinkLive ? (
+          <Card
+            withBorder
+            padding="lg"
+            radius="md"
+            component="section"
+            aria-label="EchoLink gateway"
+          >
+            <Stack gap="md">
+              <Group justify="space-between" align="center" wrap="wrap">
+                <Title order={2} className="mor-card-title" style={{ margin: 0 }}>
+                  EchoLink gateway
+                </Title>
+                <Badge color={echolinkSummary.color} variant="light" size="lg">
+                  {echolinkSummary.badge}
+                </Badge>
+              </Group>
+              <Text size="sm" c="dimmed">
+                {echolinkGateway?.note ||
+                  "Translate-only Arc↔EchoLink adapter. Never owns PTT or GPIO."}
+              </Text>
+              {echolinkGateway?.refused ? (
+                <Alert color="red" title="Gateway refused">
+                  {echolinkGateway.refused}
+                </Alert>
+              ) : null}
+              <Stats>
+                <Stat label="Phase">{echolinkGateway?.phase ?? "—"}</Stat>
+                <Stat label="Lab">
+                  {echolinkGateway?.running || echolinkGateway?.wired ? "running" : "stopped"}
+                </Stat>
+                <Stat
+                  label="Link mirror"
+                  hint="Arc link.* → ASL EchoLink nodes (3xxxxxx only)."
+                >
+                  {echolinkGateway?.link?.enabled
+                    ? echolinkGateway.link.attached
+                      ? "attached"
+                      : "on (no client)"
+                    : "off"}
+                </Stat>
+                <Stat label="Faces keyed">
+                  {`Arc ${echolinkGateway?.arc_keyed ? "up" : "down"} · USRP ${
+                    echolinkGateway?.usrp_keyed ? "up" : "down"
+                  }`}
+                </Stat>
+              </Stats>
             </Stack>
           </Card>
         ) : null}
@@ -1565,8 +1707,8 @@ export function Arc() {
                     <Title order={4}>DMR gateway</Title>
                     <InfoNote>
                       OpenArc DMR profile. Localhost Arc↔USRP lab toward a DVSwitch-shaped
-                      face; dedicated LinkAudio when production wiring lands; never owns PTT
-                      or GPIO.
+                      face; optional talkgroup link mirror; dedicated LinkAudio when
+                      production wiring lands; never owns PTT or GPIO.
                     </InfoNote>
                     <Switch
                       label="Enable Arc↔DMR gateway"
@@ -1575,12 +1717,38 @@ export function Arc() {
                         slice.setField("arc_dmr_gateway_enabled", event.currentTarget.checked)
                       }
                     />
+                    <Switch
+                      label={labeled(
+                        "Mirror Arc link commands to DMR talkgroups",
+                        "Maps link.connect/disconnect to an injected DMR client. Never owns PTT.",
+                      )}
+                      checked={slice.values.arc_dmr_link_mirror}
+                      onChange={(event) =>
+                        slice.setField("arc_dmr_link_mirror", event.currentTarget.checked)
+                      }
+                    />
+                    <Switch
+                      label={labeled(
+                        "Allow DMR disconnect-all",
+                        "Off by default. When on, Arc link.disconnect_all may clear every DMR talkgroup link.",
+                      )}
+                      checked={slice.values.arc_dmr_allow_disconnect_all}
+                      onChange={(event) =>
+                        slice.setField(
+                          "arc_dmr_allow_disconnect_all",
+                          event.currentTarget.checked,
+                        )
+                      }
+                    />
                     {dmrGateway ? (
                       <Text size="sm" c="dimmed">
                         Phase {dmrGateway.phase ?? "?"}
                         {dmrGateway.refused
                           ? ` · refused (${dmrGateway.refused})`
                           : ` · lab ${dmrGateway.running || dmrGateway.wired ? "running" : "stopped"}`}
+                        {dmrGateway.link?.enabled
+                          ? ` · link ${dmrGateway.link.attached ? "attached" : "on (no client)"}`
+                          : " · link mirror off"}
                         {dmrGateway.profile ? ` · ${dmrGateway.profile}` : ""}
                       </Text>
                     ) : null}
@@ -1588,14 +1756,37 @@ export function Arc() {
                     <Title order={4}>EchoLink gateway</Title>
                     <InfoNote>
                       OpenArc EchoLink profile. Localhost Arc↔USRP lab (ASL-shaped face);
-                      prefer chan_echolink for reach; dedicated LinkAudio when wired; never
-                      owns PTT or GPIO.
+                      optional 3xxxxxx node mirror via injected ASL client; prefer
+                      chan_echolink for reach; never owns PTT or GPIO.
                     </InfoNote>
                     <Switch
                       label="Enable Arc↔EchoLink gateway"
                       checked={slice.values.arc_echolink_gateway_enabled}
                       onChange={(event) =>
                         slice.setField("arc_echolink_gateway_enabled", event.currentTarget.checked)
+                      }
+                    />
+                    <Switch
+                      label={labeled(
+                        "Mirror Arc link commands to EchoLink nodes",
+                        "Maps link.connect/disconnect to ASL EchoLink node numbers (3xxxxxx). No DTMF macros.",
+                      )}
+                      checked={slice.values.arc_echolink_link_mirror}
+                      onChange={(event) =>
+                        slice.setField("arc_echolink_link_mirror", event.currentTarget.checked)
+                      }
+                    />
+                    <Switch
+                      label={labeled(
+                        "Allow EchoLink disconnect-all",
+                        "Off by default. When on, Arc link.disconnect_all may clear every EchoLink link.",
+                      )}
+                      checked={slice.values.arc_echolink_allow_disconnect_all}
+                      onChange={(event) =>
+                        slice.setField(
+                          "arc_echolink_allow_disconnect_all",
+                          event.currentTarget.checked,
+                        )
                       }
                     />
                     {echolinkGateway ? (
@@ -1608,6 +1799,11 @@ export function Arc() {
                                 ? "running"
                                 : "stopped"
                             }`}
+                        {echolinkGateway.link?.enabled
+                          ? ` · link ${
+                              echolinkGateway.link.attached ? "attached" : "on (no client)"
+                            }`
+                          : " · link mirror off"}
                         {echolinkGateway.via ? ` · via ${echolinkGateway.via}` : ""}
                         {echolinkGateway.profile ? ` · ${echolinkGateway.profile}` : ""}
                       </Text>

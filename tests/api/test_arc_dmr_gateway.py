@@ -55,19 +55,22 @@ async def wait_until(condition, timeout=3.0):
         await asyncio.sleep(0.01)
 
 
-def test_status_phase3_defaults():
+def test_status_phase5_defaults():
     status = gateway_status({})
     assert status["enabled"] is False
-    assert status["phase"] == 3
+    assert status["phase"] == 5
     assert status["wired"] is False
     assert status["wanted"] is False
     assert status["link_audio"] == "dedicated"
     assert status["profile"] == "openarc.dmr.v0"
+    assert status["link"]["enabled"] is False
 
-    on = gateway_status({"arc_dmr_gateway_enabled": True})
+    on = gateway_status({"arc_dmr_gateway_enabled": True, "arc_dmr_link_mirror": True})
     assert on["enabled"] is True
     assert on["wanted"] is True
     assert on["refused"] is None
+    assert on["link"]["enabled"] is True
+    assert on["link"]["attached"] is False
 
 
 def test_gmrs_refuses_voice_gateway():

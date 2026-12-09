@@ -73,3 +73,24 @@ ports are required for a hotspot-style bridge.
 
 AllStar keeps `MOREOPENREPEATER_USRP_*` (34001/32001). DMR uses 34011/34012.
 Both can key the repeater at once; audio is mixed on the processor.
+
+## Arc ↔ DMR gateway (optional)
+
+A separate, **default-off** OpenArc adapter can translate Arc media/control
+toward DMR for research and lab use
+([#393](https://github.com/gmisner/moreopenrepeater/issues/393),
+[research note](research/arc-dmr-gateway.md),
+[ADR 0012](adr/0012-arc-legacy-gateway-profiles.md)). It does **not** replace
+the normal DVSwitch radio path above, and it **never** owns PTT or GPIO.
+
+On the Arc page:
+
+- A live **DMR gateway** card appears when the gateway is enabled.
+- Settings under **Optional bridges**:
+  - **Enable Arc↔DMR gateway** — status + localhost USRP lab (DVSwitch-shaped).
+  - **Mirror Arc link commands to DMR talkgroups** — audited inject-only
+    talkgroup connect/disconnect (`arc_dmr_link_mirror`).
+  - **Allow DMR disconnect-all** — off by default.
+
+When production wiring lands, this gateway gets a **dedicated** `LinkAudio`
+bus (not the shared Arc peer mixer). GMRS mode refuses the voice gateway.

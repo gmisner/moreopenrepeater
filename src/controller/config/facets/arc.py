@@ -178,7 +178,11 @@ class ArcConfig:
     arc_allstar_ami_allow_disconnect_all: bool = False
     # Arc↔DMR / Arc↔EchoLink translate-only gateways (ADR 0012; default off).
     arc_dmr_gateway_enabled: bool = False
+    arc_dmr_link_mirror: bool = False
+    arc_dmr_allow_disconnect_all: bool = False
     arc_echolink_gateway_enabled: bool = False
+    arc_echolink_link_mirror: bool = False
+    arc_echolink_allow_disconnect_all: bool = False
     # Local deny-list (ADR 0011 §9). Checked on session setup / while up.
     arc_deny_site_ids: list[int] = field(default_factory=list)
     arc_deny_pubkey_hashes: list[str] = field(default_factory=list)

@@ -183,13 +183,25 @@ class MailboxResponse(BaseModel):
 
 
 class LinkKeyup(BaseModel):
-    """One key-up of the linked radio's transmitter: how long it was keyed and how much of that had audio."""
+    """One key-up of the linked radio's transmitter: how long it was keyed and how much voice went into it."""
 
     keyed_ms: int
     audio_ms: int
     peak_db: float
     in_progress: bool
     seconds_ago: float
+
+
+class LinkKeyupItem(BaseModel):
+    """One entry of the link key-up history. voice_ms counts only voice the repeater offered to the link."""
+
+    id: int
+    started_at: float  # wall clock, seconds since the epoch
+    keyed_ms: int
+    voice_ms: int
+    peak_db: float
+    in_progress: bool
+    result: Literal["voice", "no_voice"]
 
 
 class LinkRadioStatus(BaseModel):
@@ -216,6 +228,8 @@ class LinkRadioStatus(BaseModel):
     tx_peak_db: float = -120.0
     tx_key_count: int = 0
     last_keyup: Optional[LinkKeyup] = None
+    keyups: list[LinkKeyupItem] = Field(default_factory=list)  # newest first, at most 50
+    utc_offset_minutes: int = 0
 
 
 class MonitorReceiverStatus(BaseModel):

@@ -635,10 +635,16 @@ Operator checklist (Linked Radio + Digirig Lite):
 
 Proving voice reached the linked radio: after a key-up, read `GET /api/link-radio`.
 `last_keyup` has `keyed_ms` (how long the link transmitter was keyed), `audio_ms`
-(how much of that had real audio handed to its sound card) and `peak_db`. A key-up
-with `keyed_ms` high and `audio_ms` 0 sent a carrier and no voice. `bridge_audio_ms`
-is voice that left the repeater for the link, and `tx_key_count` counts key-ups.
-All of them count from the last start of the service, and the transmit ones
+(how much voice went into it) and `peak_db`. A key-up with `keyed_ms` high and
+`audio_ms` 0 sent a carrier and no voice. The link radio adds its own CTCSS tone
+to everything it sends, so the audio counts (`audio_ms`, `tx_audio_ms`,
+`bridge_audio_ms`) are voice only: they count what the repeater side offered to
+the link, never the tone. `peak_db` and `tx_peak_db` are the level of the real
+output, so they include the tone. `keyups` lists the last 50 key-ups, newest first,
+each with `started_at` (seconds since the epoch; `utc_offset_minutes` is the local
+offset), `keyed_ms`, `voice_ms`, `peak_db`, `in_progress` and a `result` of
+`voice` or `no_voice`. `tx_key_count` counts key-ups. All of them count from the
+last start of the service, and `tx_keyed_ms`, `tx_peak_db` and `tx_key_count`
 restart with the linked radio's audio.
 
 ### Remote base

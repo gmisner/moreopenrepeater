@@ -40,6 +40,7 @@ from playout.tts import TTSError
 
 from .audio_devices import resolve_audio_device
 from .boards import run_amixer
+from .link_keyups import LinkKeyupLog
 from .mixer import apply_saved_levels
 from .service import RepeaterService
 
@@ -126,6 +127,7 @@ class LinkRadio:
         open_pin: Callable[..., GpioLine] = open_header_pin,
         clock: Callable[[], float] = lambda: asyncio.get_running_loop().time(),
         monotonic: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
         open_serial: Callable[..., GpioLine] = open_serial_line,
         run_mixer: Callable[..., object] = run_amixer,
         capture_input: Callable[..., tuple[np.ndarray, int]] = capture_input,
@@ -149,6 +151,8 @@ class LinkRadio:
         self._run_mixer = run_mixer
         self._clock = clock
         self._monotonic = monotonic
+        self._wall_clock = wall_clock
+        self._keyups = LinkKeyupLog()
         self._pins: list[GpioLine] = []
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._applied: Optional[RepeaterConfig] = None
@@ -217,21 +221,25 @@ class LinkRadio:
             "device_sample_rate": engine.device_sample_rate if engine else None,
             "dropped_input_blocks": engine.dropped_input_blocks if engine else 0,
             "starved_output_blocks": engine.starved_output_blocks if engine else 0,
-            # Proof the voice crossed: blocks with audio that left the repeater for the link, and what the
-            # link's transmitter actually got while keyed. Both count up from process start.
+            # Proof the voice crossed: blocks with audio that left the repeater for the link, and how long the
+            # link's transmitter was keyed. The link adds its own CTCSS tone to everything it sends, so audio
+            # is counted from the voice offered to the link, never from the transmitter's output (#464).
+            # All count up from process start.
             "bridge_blocks": self._bridge_blocks,
             "bridge_audio_ms": round(self._bridge_audio_blocks * 1000 * BLOCK_SECONDS),
             "tx_keyed_ms": round(engine.tx_keyed_ms) if engine else 0,
-            "tx_audio_ms": round(engine.tx_audio_ms) if engine else 0,
+            "tx_audio_ms": self._keyups.total_voice_ms,
             "tx_peak_db": round(engine.tx_peak_db, 1) if engine else -120.0,
             "tx_key_count": engine.tx_key_count if engine else 0,
             "last_keyup": self._keyup_summary(engine),
+            "keyups": self._keyups.snapshot(),
+            "utc_offset_minutes": (time.localtime().tm_gmtoff or 0) // 60,
         }
 
     def _keyup_summary(self, engine: Optional[AudioEngine]) -> Optional[dict]:
         """The latest key-up of the link transmitter, so one read after a test says what went out: a key-up
-        that is keyed_ms long but has audio_ms 0 sent a carrier and no voice. While one is still in progress it
-        is the one reported, with seconds_ago 0."""
+        that is keyed_ms long but has audio_ms 0 sent a carrier and no voice. audio_ms is voice only: the link's
+        own CTCSS tone is not counted. While one is still in progress it is the one reported, with seconds_ago 0."""
         if engine is None:
             return None
         key, ended = engine._key, None
@@ -240,9 +248,14 @@ class LinkRadio:
             ended = key["ended_at"] if key else None
         if key is None:
             return None
+        # The log and the engine each follow the transmitter on their own tick, so they can differ by one block
+        # at the edges. Take the log's voice only when it is looking at the same key-up.
+        latest = self._keyups.latest()
+        in_progress = ended is None
+        voice_ms = latest["voice_ms"] if latest is not None and latest["in_progress"] == in_progress else 0
         return {
             "keyed_ms": round(key["keyed_ms"]),
-            "audio_ms": round(key["audio_ms"]),
+            "audio_ms": voice_ms,
             "peak_db": round(key["peak_db"], 1),
             "in_progress": ended is None,
             "seconds_ago": 0.0 if ended is None else round(max(time.monotonic() - ended, 0.0), 1),
@@ -264,10 +277,16 @@ class LinkRadio:
         repeater, link = self._repeater_side, self._link_side
         if repeater is None or link is None:
             return
+        now = self._monotonic()
+        engine = self.engine
+        self._keyups.tick(engine is not None and engine.transmitting, now, self._wall_clock())
         while (block := repeater.take_radio()) is not None:
             self._bridge_blocks += 1
-            if float(np.max(np.abs(block))) > BRIDGE_AUDIO_FLOOR:
-                self._bridge_audio_blocks += 1
+            if block.size:
+                peak = float(np.max(np.abs(block)))
+                if peak > BRIDGE_AUDIO_FLOOR:
+                    self._bridge_audio_blocks += 1
+                self._keyups.voice(peak, now)
             link.add_phone(block)
         while (block := link.take_radio()) is not None:
             repeater.add_phone(block)

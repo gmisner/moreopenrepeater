@@ -48,11 +48,16 @@ const BLIND: Stage[] = [
   },
 ];
 
-/** Where the audio stops on its way from the repeater to the linked radio, from what the software measures. */
-export function linkStages(snapshot: AudioDiagnostics): Stage[] {
+/** Where the audio stops on its way from the repeater to the linked radio, from what the software measures.
+ * The counters count since the core started (a few at startup is normal), so a stage only warns when one went up
+ * since `previous`, the reading before this one. */
+export function linkStages(snapshot: AudioDiagnostics, previous: AudioDiagnostics | null = null): Stage[] {
   const link = snapshot.linked_radio;
   const latest = snapshot.link_keyups[0] ?? null;
   const crossing = snapshot.crossing?.repeater_to_link ?? null;
+  const before = previous?.crossing?.repeater_to_link ?? null;
+  const lateNow = crossing && before ? crossing.overwritten_blocks - before.overwritten_blocks : 0;
+  const droppedNow = crossing && before ? crossing.dropped_ms - before.dropped_ms : 0;
 
   const heard: Stage = !latest
     ? { key: "heard", title: "1. Repeater receive", state: "unknown", value: "No link key-up yet", detail: "Talk on the repeater." }
@@ -67,14 +72,15 @@ export function linkStages(snapshot: AudioDiagnostics): Stage[] {
       : {
           key: "bridge",
           title: "2. Bridge",
-          state: crossing && (crossing.overwritten_blocks > 0 || crossing.dropped_ms > 0) ? "warn" : "ok",
+          state: lateNow > 0 || droppedNow > 0 ? "warn" : "ok",
           value: `${seconds(latest.voice_ms)} crossed`,
           detail: crossing
             ? `${crossing.overwritten_blocks} late blocks, ${crossing.dropped_ms.toFixed(0)} ms dropped`
             : "Bridge counters are not available.",
         };
 
-  const glitches = link.starved_output_blocks + link.output_underflows;
+  const glitchTotal = (side: AudioDiagnostics["linked_radio"]) => side.starved_output_blocks + side.output_underflows;
+  const glitches = previous ? glitchTotal(link) - glitchTotal(previous.linked_radio) : 0;
   const card: Stage = !link.enabled
     ? { key: "card", title: "3. Link sound card", state: "unknown", value: "Off", detail: "The linked radio is off." }
     : link.error
@@ -86,7 +92,7 @@ export function linkStages(snapshot: AudioDiagnostics): Stage[] {
             title: "3. Link sound card",
             state: glitches > 0 ? "warn" : "ok",
             value: "Running",
-            detail: `${link.starved_output_blocks} starved blocks, ${link.output_underflows} underflows`,
+            detail: `Since the core started: ${link.starved_output_blocks} starved blocks, ${link.output_underflows} underflows`,
           };
 
   return [heard, bridge, card, ...BLIND];

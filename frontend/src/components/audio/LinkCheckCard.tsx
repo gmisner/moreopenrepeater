@@ -89,7 +89,7 @@ function KeyupRow({ keyup, offset }: { keyup: LinkKeyup; offset: number }) {
 /** Where the audio stops between the repeater and the linked radio: what the software proves, and what needs a
  * listener. Polled about once a second while `active` (its tab is showing). Read-only. */
 export function LinkCheckCard({ active }: { active: boolean }) {
-  const { snapshot, failed } = useAudioDiagnostics(active);
+  const { snapshot, previous, failed } = useAudioDiagnostics(active);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
 
   const toggle = (key: string) =>
@@ -138,7 +138,7 @@ export function LinkCheckCard({ active }: { active: boolean }) {
         {snapshot && verdict ? (
           <>
             <SimpleGrid cols={{ base: 1, xs: 2, md: 6 }} spacing="xs">
-              {linkStages(snapshot).map((stage) => (
+              {linkStages(snapshot, previous).map((stage) => (
                 <StageCard key={stage.key} stage={stage} />
               ))}
             </SimpleGrid>
@@ -164,23 +164,25 @@ export function LinkCheckCard({ active }: { active: boolean }) {
                 )}
               </Text>
               {snapshot.link_keyups.length ? (
-                <Table striped withTableBorder={false} verticalSpacing={4}>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>#</Table.Th>
-                      <Table.Th>When</Table.Th>
-                      <Table.Th>Keyed</Table.Th>
-                      <Table.Th>Voice</Table.Th>
-                      <Table.Th>Peak</Table.Th>
-                      <Table.Th>Result</Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {snapshot.link_keyups.map((keyup) => (
-                      <KeyupRow key={keyup.id} keyup={keyup} offset={offset} />
-                    ))}
-                  </Table.Tbody>
-                </Table>
+                <Table.ScrollContainer minWidth={560}>
+                  <Table striped withTableBorder={false} verticalSpacing={4}>
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th>#</Table.Th>
+                        <Table.Th>When</Table.Th>
+                        <Table.Th>Keyed</Table.Th>
+                        <Table.Th>Voice</Table.Th>
+                        <Table.Th>Peak</Table.Th>
+                        <Table.Th>Result</Table.Th>
+                      </Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {snapshot.link_keyups.map((keyup) => (
+                        <KeyupRow key={keyup.id} keyup={keyup} offset={offset} />
+                      ))}
+                    </Table.Tbody>
+                  </Table>
+                </Table.ScrollContainer>
               ) : (
                 <EmptyState>No link key-ups since the core started.</EmptyState>
               )}

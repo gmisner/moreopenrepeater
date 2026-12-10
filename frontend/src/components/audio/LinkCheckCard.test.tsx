@@ -10,7 +10,7 @@ vi.mock("../../clipboard", () => ({ copyToClipboard: vi.fn().mockResolvedValue(u
 import { api } from "../../api";
 import { copyToClipboard } from "../../clipboard";
 import { LinkCheckCard } from "./LinkCheckCard";
-import { linkVerdict, radioClock } from "./linkChain";
+import { linkStages, linkVerdict, radioClock } from "./linkChain";
 import type { AudioDiagnostics, LinkKeyup } from "./types";
 
 const COUNTERS = { dropped_input_blocks: 0, starved_output_blocks: 0, input_overflows: 0, output_underflows: 0 };
@@ -105,15 +105,30 @@ describe("LinkCheckCard", () => {
     expect(screen.getByText("No link key-ups since the core started.")).toBeInTheDocument();
   });
 
-  it("flags late blocks on the bridge even when voice crossed", async () => {
-    const data = snapshot([keyup()]);
-    data.crossing!.repeater_to_link.overwritten_blocks = 4;
-    vi.mocked(api).mockResolvedValue(data);
-    renderCard();
+  it("flags late blocks on the bridge only when they went up since the last reading", () => {
+    const before = snapshot([keyup()]);
+    before.crossing!.repeater_to_link.overwritten_blocks = 4; // already there at startup: not a new problem
+    const same = snapshot([keyup()]);
+    same.crossing!.repeater_to_link.overwritten_blocks = 4;
+    const worse = snapshot([keyup()]);
+    worse.crossing!.repeater_to_link.overwritten_blocks = 7;
 
-    await screen.findByTestId("link-verdict");
-    expect(document.querySelector('[data-stage="bridge"]')).toHaveAttribute("data-state", "warn");
-    expect(screen.getByText("4 late blocks, 0 ms dropped")).toBeInTheDocument();
+    const bridge = (now: AudioDiagnostics, then: AudioDiagnostics | null) =>
+      linkStages(now, then).find((stage) => stage.key === "bridge")!;
+    expect(bridge(same, null).state).toBe("ok");
+    expect(bridge(same, before).state).toBe("ok");
+    expect(bridge(worse, before).state).toBe("warn");
+    expect(bridge(worse, before).value).toBe("7.0 s crossed");
+  });
+
+  it("does not warn about the sound card for the few starved blocks every start has, only for new ones", () => {
+    const startup = snapshot([keyup()], { starved_output_blocks: 3, output_underflows: 1 });
+    const grew = snapshot([keyup()], { starved_output_blocks: 5, output_underflows: 1 });
+    const card = (now: AudioDiagnostics, then: AudioDiagnostics | null) =>
+      linkStages(now, then).find((stage) => stage.key === "card")!;
+    expect(card(startup, null).state).toBe("ok");
+    expect(card(startup, startup).state).toBe("ok");
+    expect(card(grew, startup).state).toBe("warn");
   });
 
   it("copies a report with the key-ups and what the person ticked off", async () => {

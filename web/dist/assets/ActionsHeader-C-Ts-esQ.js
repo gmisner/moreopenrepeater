@@ -1,0 +1,1 @@
+import{t as e}from"./Table-C0cdqMXQ.js";import{pt as t,qt as n}from"./index-Pb-H3TZy.js";var r=n();function i(){return(0,r.jsx)(e.Th,{children:(0,r.jsx)(t,{children:`Actions`})})}export{i as t};

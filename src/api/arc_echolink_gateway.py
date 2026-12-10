@@ -2,6 +2,9 @@
 
 Separate optional module — translates only. Never owns GPIO/PTT.
 Phase 1: config flag + status API (default off).
+Phase 2–3: localhost Arc ↔ USRP lab (ASL-shaped face; no RF).
+Phase 4: Optional audited EchoLink node connect/disconnect mirror (default off).
+Phase 5: Operator docs + dashboard status card.
 
 See docs/research/arc-echolink-gateway.md.
 """
@@ -9,13 +12,18 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping, Optional
 
+from contracts.arc import ArcMediaPacket
+
+from .arc_link_mirror import ArcLinkMirror, LinkMirrorPolicy, LinkTargetCommands
+from .arc_usrp_lab import UsrpTranslateLab
+
 GMRS_REFUSE = "gmrs_voice_refused"
 
 
 class ArcEchoLinkGateway:
-    """Optional Arc↔EchoLink adapter status (ASL chan_echolink path preferred)."""
+    """Optional Arc↔EchoLink adapter: lab + audited ASL EchoLink node mirror."""
 
-    PHASE = 1  # Config + status; no lab translate yet
+    PHASE = 5
 
     def __init__(
         self,
@@ -28,12 +36,44 @@ class ArcEchoLinkGateway:
         else:
             frozen = dict(config)
             self._config = lambda: frozen
+        self._lab = UsrpTranslateLab()
+        self._link_client: Optional[LinkTargetCommands] = None
+        self._link = ArcLinkMirror(policy=self._link_policy())
 
     def _field(self, name: str, default: Any = None) -> Any:
         cfg = self._config()
         if isinstance(cfg, Mapping):
             return cfg.get(name, default)
         return getattr(cfg, name, default)
+
+    def _link_policy(self) -> LinkMirrorPolicy:
+        raw_map = self._field("arc_echolink_talkgroup_map", {}) or {}
+        talkgroup_to_target: dict[int, str] = {}
+        if isinstance(raw_map, Mapping):
+            for key, value in raw_map.items():
+                try:
+                    talkgroup_to_target[int(key)] = str(value).strip()
+                except (TypeError, ValueError):
+                    continue
+        return LinkMirrorPolicy(
+            enabled=bool(self._field("arc_echolink_link_mirror", False)),
+            allow_disconnect_all=bool(self._field("arc_echolink_allow_disconnect_all", False)),
+            talkgroup_to_target=talkgroup_to_target,
+            require_echolink_node=True,
+            profile="openarc.echolink.v0",
+        )
+
+    def refresh_link_policy(self) -> None:
+        self._link = ArcLinkMirror(policy=self._link_policy(), client=self._link_client)
+
+    def attach_link(self, client: LinkTargetCommands | None) -> None:
+        """Inject NodeLink-style client (or lab fake). Never opens AMI by itself."""
+        self._link_client = client
+        self.refresh_link_policy()
+
+    @property
+    def link(self) -> ArcLinkMirror:
+        return self._link
 
     @property
     def enabled(self) -> bool:
@@ -53,24 +93,60 @@ class ArcEchoLinkGateway:
 
     def status(self) -> dict[str, Any]:
         refused = self.refuse_reason()
+        lab = self._lab.status_fields()
+        self.refresh_link_policy()
         return {
             "enabled": self.enabled,
             "phase": self.PHASE,
-            "wired": False,
+            "wired": lab["wired"],
             "wanted": self.wanted(),
             "refused": refused,
-            "running": False,
+            "running": lab["running"],
+            "error": lab["error"],
+            "arc_keyed": lab["arc_keyed"],
+            "usrp_keyed": lab["usrp_keyed"],
             "profile": "openarc.echolink.v0",
-            "link_audio": "dedicated",  # ADR 0012 — not shared Arc peer bus
-            "via": "asl_chan_echolink",  # preferred reach path; native EL deferred
+            "link_audio": "dedicated",
+            "via": "asl_chan_echolink",
+            "link": self._link.status(),
             "note": (
-                "Phase 1: status only. OpenArc EchoLink profile; dedicated "
-                "LinkAudio when wired. Prefer ASL chan_echolink for reach. "
-                "Never owns PTT/GPIO; no GPL copy into OpenArc reference."
+                "Phase 5: USRP lab + optional EchoLink node mirror (3xxxxxx only; "
+                "default off). Prefer ASL chan_echolink. Dedicated LinkAudio when "
+                "wired (ADR 0012). Never owns PTT/GPIO."
                 if refused is None
                 else "GMRS mode refuses Arc↔EchoLink voice gateway (ADR 0010)."
             ),
         }
+
+    async def start_lab(
+        self,
+        *,
+        arc_listen: tuple[str, int] = ("127.0.0.1", 0),
+        usrp_listen: tuple[str, int] = ("127.0.0.1", 0),
+        arc_peer: tuple[str, int],
+        usrp_node: tuple[str, int],
+        session_id: int = 1,
+        from_site_id: int = 1,
+        talkgroup_id: int = 0,
+    ) -> dict[str, Any]:
+        """Bind Arc + USRP UDP faces (no RF / no GPIO)."""
+        if self.gmrs_mode:
+            raise RuntimeError(GMRS_REFUSE)
+        return await self._lab.start(
+            arc_listen=arc_listen,
+            usrp_listen=usrp_listen,
+            arc_peer=arc_peer,
+            usrp_node=usrp_node,
+            session_id=session_id,
+            from_site_id=from_site_id,
+            talkgroup_id=talkgroup_id,
+        )
+
+    def path_death(self) -> tuple[list[bytes], list[ArcMediaPacket]]:
+        return self._lab.path_death()
+
+    async def stop(self) -> None:
+        await self._lab.stop()
 
 
 def gateway_status(config: Mapping[str, Any] | None = None) -> dict[str, Any]:

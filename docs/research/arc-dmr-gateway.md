@@ -1,10 +1,10 @@
 # Arc ↔ DMR gateway (research + scaffold plan)
 
-Status: **phase 1 stub** under
+Status: **phases 0–5 complete** under
 [#393](https://github.com/gmisner/moreopenrepeater/issues/393) /
-[ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md). Config + status only;
-**default off**. Parent DMR path: [ADR 0004](../adr/0004-dmr-dvswitch-bridge.md),
-[dmr.md](../dmr.md).
+[ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md). Lab + optional link
+mirror + operator UI in-tree; **default off**. Parent DMR path:
+[ADR 0004](../adr/0004-dmr-dvswitch-bridge.md), [dmr.md](../dmr.md).
 
 ## Why
 
@@ -26,6 +26,8 @@ for OpenArc, and without folding DMR PTT policy into the MOR core.
 - Reuses MOR’s DVSwitch USRP integration (ADR 0004) on the foreign face
 - **Dedicated `LinkAudio` bus** when wired (ADR 0012) — not the shared Arc peer bus
 - Translate only; **never own PTT or GPIO**
+- Shared lab helper: `api.arc_usrp_lab.UsrpTranslateLab`
+- Shared link mirror: `api.arc_link_mirror.ArcLinkMirror`
 
 ## Phased delivery
 
@@ -33,16 +35,24 @@ for OpenArc, and without folding DMR PTT policy into the MOR core.
 | --- | --- | --- |
 | 0 | This research note | Done |
 | 1 | Config flag + status API (`arc_dmr_gateway_*`, default off) | Done |
-| 2 | Lab: Arc ↔ USRP loop toward DVSwitch ports (no RF) | Deferred |
-| 3 | KEYUP/media both ways; GMRS refuse; path-death unkey | Deferred |
-| 4 | Talkgroup / network connect mapping (audited) | Deferred |
-| 5 | Operator docs + dashboard row | Deferred |
+| 2 | Lab: Arc ↔ USRP loop toward DVSwitch-shaped ports (no RF) | Done (`start_lab`) |
+| 3 | KEYUP/media both ways; GMRS refuse; path-death unkey | Done |
+| 4 | Talkgroup / network connect mapping (audited) | Done (`arc_dmr_link_mirror`) |
+| 5 | Operator docs + dashboard row | Done (`docs/dmr.md`, Arc live card) |
+
+### Link mirror notes (phase 4)
+
+- Arc `link.connect` / `link.disconnect` → injected DMR client `connect_target` /
+  `disconnect_target` (talkgroup digits; optional `arc_dmr_talkgroup_map`).
+- `link.disconnect_all` refused unless `arc_dmr_allow_disconnect_all`.
+- GMRS refused. Gateway does not open DVSwitch by itself.
 
 ## Non-goals
 
 - Native AMBE encode/decode in the OpenArc reference
 - Commercial/public-safety DMR RF until a later decision (ADR 0004)
 - Shipping enabled by default
+- Production dedicated-bus wiring in this phase
 
 ## Cross-links
 

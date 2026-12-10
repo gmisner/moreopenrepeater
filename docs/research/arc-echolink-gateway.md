@@ -1,9 +1,10 @@
 # Arc ↔ EchoLink gateway (research + scaffold plan)
 
-Status: **phase 1 stub** under
+Status: **phases 0–5 complete** under
 [#393](https://github.com/gmisner/moreopenrepeater/issues/393) /
-[ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md). Config + status only;
-**default off**. Background: [echolink.md](echolink.md).
+[ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md). Lab + optional link
+mirror + operator UI in-tree; **default off**. Background:
+[echolink.md](echolink.md).
 
 ## Why
 
@@ -26,11 +27,12 @@ maps Arc media/control toward that world — not a second full EchoLink stack.
 ```
 
 - Optional API-side module; **disabled by default**
+- Lab uses the shared Arc↔USRP translate (`api.arc_usrp_lab`) as an ASL-shaped
+  face — same packet mapping as AllStar/DMR labs
 - **Dedicated `LinkAudio` bus** when wired (ADR 0012)
 - GMRS refuse; DTMF-from-foreign-net **off** by default (ADR 0011)
 - Translate only; **never own PTT or GPIO**
-- Native Python EchoLink client remains a **non-goal for v1** (weeks of GSM/RTP
-  work; only revisit if ASL sidecar is unavailable)
+- Native Python EchoLink client remains a **non-goal for v1**
 
 ## Phased delivery
 
@@ -38,10 +40,18 @@ maps Arc media/control toward that world — not a second full EchoLink stack.
 | --- | --- | --- |
 | 0 | This research note | Done |
 | 1 | Config flag + status API (`arc_echolink_gateway_*`, default off) | Done |
-| 2 | Lab translate against localhost faces (no RF) | Deferred |
-| 3 | KEYUP/media; GMRS refuse; path-death unkey | Deferred |
-| 4 | Connect/disconnect mapping (audited; no blind DTMF macros) | Deferred |
-| 5 | Operator docs + dashboard row | Deferred |
+| 2 | Lab translate against localhost faces (no RF) | Done (`start_lab`) |
+| 3 | KEYUP/media; GMRS refuse; path-death unkey | Done |
+| 4 | Connect/disconnect mapping (audited; no blind DTMF macros) | Done (`arc_echolink_link_mirror`) |
+| 5 | Operator docs + dashboard live card | Done (Arc page + this note) |
+
+### Link mirror notes (phase 4)
+
+- Arc `link.connect` / `link.disconnect` → injected ASL client for **EchoLink
+  node numbers only** (7 digits starting with `3`).
+- Optional `arc_echolink_talkgroup_map`. `disconnect_all` off unless
+  `arc_echolink_allow_disconnect_all`.
+- **Never** `rpt fun` / DTMF macros from Arc. Gateway does not open AMI itself.
 
 ## Non-goals
 
@@ -49,6 +59,7 @@ maps Arc media/control toward that world — not a second full EchoLink stack.
 - Shipping EchoLink directory credentials in Arc contracts
 - SvxLink as a second repeater controller
 - Shipping enabled by default
+- Production dedicated-bus wiring in this phase
 
 ## Cross-links
 

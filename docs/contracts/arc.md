@@ -69,9 +69,9 @@ wraps Noise/media in opaque ARCR. Production crypto is `noiseprotocol` via
 ## Not done yet
 
 - OpenArc CA / public revoke (club CA + hosted deny-list ownership undecided)
-- Arc↔legacy **production** dedicated `LinkAudio` wiring (AllStar lab/AMI +
-  DMR/EchoLink phase-1 stubs are in-tree and default off — ADR
-  [0012](../adr/0012-arc-legacy-gateway-profiles.md),
+- Arc↔legacy **production** dedicated `LinkAudio` wiring (AllStar / DMR /
+  EchoLink labs + audited link mirrors + operator UI are in-tree and default
+  off — ADR [0012](../adr/0012-arc-legacy-gateway-profiles.md),
   [arc-allstar-gateway.md](../research/arc-allstar-gateway.md),
   [arc-dmr-gateway.md](../research/arc-dmr-gateway.md),
   [arc-echolink-gateway.md](../research/arc-echolink-gateway.md))

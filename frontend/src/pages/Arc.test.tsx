@@ -272,44 +272,55 @@ describe("Arc", () => {
     expect(screen.getByText(/Phase 5 · lab stopped · AMI mirror off/i)).toBeInTheDocument();
   });
 
-  it("shows DMR and EchoLink gateway stubs under Optional bridges", async () => {
+  it("shows DMR and EchoLink gateway status under Optional bridges", async () => {
     vi.mocked(api).mockResolvedValue({
       ...STATUS,
       dmr_gateway: {
-        enabled: false,
-        phase: 1,
+        enabled: true,
+        phase: 5,
         wired: false,
-        wanted: false,
+        wanted: true,
         refused: null,
         running: false,
         profile: "openarc.dmr.v0",
         link_audio: "dedicated",
-        note: "Phase 1",
+        link: { enabled: false, attached: false },
+        note: "Phase 5",
       },
       echolink_gateway: {
-        enabled: false,
-        phase: 1,
+        enabled: true,
+        phase: 5,
         wired: false,
-        wanted: false,
+        wanted: true,
         refused: null,
         running: false,
         profile: "openarc.echolink.v0",
         link_audio: "dedicated",
         via: "asl_chan_echolink",
-        note: "Phase 1",
+        link: { enabled: false, attached: false },
+        note: "Phase 5",
       },
     });
     const user = userEvent.setup();
-    renderArc({});
+    renderArc({ arc_dmr_gateway_enabled: true, arc_echolink_gateway_enabled: true });
+    expect(await screen.findByRole("region", { name: /DMR gateway/i })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /EchoLink gateway/i })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/^Optional bridges$/i)).toBeInTheDocument());
     await user.click(screen.getByText(/^Optional bridges$/i));
     await waitFor(() =>
       expect(screen.getByLabelText(/Enable Arc↔DMR gateway/i)).toBeInTheDocument(),
     );
-    expect(screen.getByLabelText(/Enable Arc↔EchoLink gateway/i)).toBeInTheDocument();
-    expect(screen.getByText(/Phase 1 · status only · openarc\.dmr\.v0/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/Phase 1 · status only · via asl_chan_echolink · openarc\.echolink\.v0/i),
+      screen.getByRole("switch", { name: /Mirror Arc link commands to DMR talkgroups/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Enable Arc↔EchoLink gateway/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Phase 5 · lab stopped · link mirror off · openarc\.dmr\.v0/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Phase 5 · lab stopped · link mirror off · via asl_chan_echolink · openarc\.echolink\.v0/i,
+      ),
     ).toBeInTheDocument();
   });
 });

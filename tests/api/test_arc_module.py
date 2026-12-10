@@ -41,10 +41,12 @@ def test_status_disabled_by_default():
     assert status["allstar_gateway"]["phase"] == 5
     assert status["allstar_gateway"]["wired"] is False
     assert status["allstar_gateway"]["ami"]["enabled"] is False
-    assert status["dmr_gateway"]["phase"] == 1
+    assert status["dmr_gateway"]["phase"] == 5
     assert status["dmr_gateway"]["wired"] is False
-    assert status["echolink_gateway"]["phase"] == 1
+    assert status["dmr_gateway"]["link"]["enabled"] is False
+    assert status["echolink_gateway"]["phase"] == 5
     assert status["echolink_gateway"]["via"] == "asl_chan_echolink"
+    assert status["echolink_gateway"]["link"]["enabled"] is False
 
 
 def test_enabled_without_gmrs_is_active():

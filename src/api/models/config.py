@@ -450,7 +450,11 @@ class ConfigUpdateRequest(BaseModel):
     arc_allstar_ami_mirror: Optional[bool] = None
     arc_allstar_ami_allow_disconnect_all: Optional[bool] = None
     arc_dmr_gateway_enabled: Optional[bool] = None
+    arc_dmr_link_mirror: Optional[bool] = None
+    arc_dmr_allow_disconnect_all: Optional[bool] = None
     arc_echolink_gateway_enabled: Optional[bool] = None
+    arc_echolink_link_mirror: Optional[bool] = None
+    arc_echolink_allow_disconnect_all: Optional[bool] = None
     arc_deny_site_ids: Optional[list[int]] = Field(default=None, max_length=256)
     arc_deny_pubkey_hashes: Optional[list[str]] = Field(default=None, max_length=256)
     arc_degraded_loss_ratio: Optional[float] = Field(default=None, ge=0, le=1)

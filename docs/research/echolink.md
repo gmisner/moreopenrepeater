@@ -601,6 +601,16 @@ Official EchoLink pages (fetched 2026-09-28):
 - Download / Compatible Software — https://www.echolink.org/download.htm
 - Help: Credits — https://www.echolink.org/help_ex/credits.htm
 
+## Arc ↔ EchoLink gateway (optional, OpenArc profile)
+
+Separate from a native Python EchoLink stack: MOR’s Arc page can enable a
+**default-off** translate-only gateway
+([arc-echolink-gateway.md](arc-echolink-gateway.md), ADR 0012). Lab faces are
+Arc↔USRP; optional `arc_echolink_link_mirror` maps Arc `link.*` to injected ASL
+EchoLink node numbers (`3xxxxxx` only). Never owns PTT/GPIO; never runs
+`rpt fun`. Prefer enabling `chan_echolink` in the ASL sidecar for real-world
+reach. Production audio still waits on a dedicated `LinkAudio` wiring PR.
+
 Standards, codec and licensing:
 
 - RFC 3550 (RTP/RTCP) — https://www.rfc-editor.org/rfc/rfc3550

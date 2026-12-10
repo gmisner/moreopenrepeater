@@ -55,17 +55,21 @@ async def wait_until(condition, timeout=3.0):
         await asyncio.sleep(0.01)
 
 
-def test_status_phase3_defaults():
+def test_status_phase5_defaults():
     status = gateway_status({})
     assert status["enabled"] is False
-    assert status["phase"] == 3
+    assert status["phase"] == 5
     assert status["wired"] is False
     assert status["via"] == "asl_chan_echolink"
     assert status["profile"] == "openarc.echolink.v0"
+    assert status["link"]["require_echolink_node"] is True
 
-    on = gateway_status({"arc_echolink_gateway_enabled": True})
+    on = gateway_status(
+        {"arc_echolink_gateway_enabled": True, "arc_echolink_link_mirror": True}
+    )
     assert on["enabled"] is True
     assert on["wanted"] is True
+    assert on["link"]["enabled"] is True
 
 
 def test_gmrs_refuses_voice_gateway():

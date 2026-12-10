@@ -86,3 +86,70 @@ def test_spike_requires_flags():
 def test_spike_loopback_runs_when_flagged():
     mod = ArcModule(lambda: RepeaterConfig(arc_enabled=True, arc_spike_loopback=True))
     assert mod.run_spike_loopback().startswith("arc lan loopback ok")
+
+
+def test_reconcile_gateway_link_audio_attaches_from_enable_flags():
+    """Config auto-start: wanted gateways get dedicated LinkAudio without start_lab."""
+    from audio_io.patch import LinkAudio
+
+    class FakeOutput:
+        def __init__(self) -> None:
+            self.slots: dict[str, LinkAudio | None] = {}
+
+        def set_arc_allstar(self, link):
+            self.slots["allstar"] = link
+
+        def set_arc_dmr_gw(self, link):
+            self.slots["dmr"] = link
+
+        def set_arc_echolink(self, link):
+            self.slots["echolink"] = link
+
+    class FakeService:
+        def __init__(self) -> None:
+            self.audio_output = FakeOutput()
+            self.renderer = type("R", (), {"sample_rate": 16000})()
+
+        def handle_link_event(self, event) -> None:
+            return None
+
+    service = FakeService()
+    cfg = {"arc_dmr_gateway_enabled": True, "arc_echolink_gateway_enabled": True}
+    mod = ArcModule(lambda: cfg, service=service)
+    assert mod.status()["dmr_gateway"]["link_audio"] == "dedicated"
+
+    mod.reconcile_gateway_link_audio()
+
+    assert mod.status()["dmr_gateway"]["link_audio"] == "attached"
+    assert mod.status()["echolink_gateway"]["link_audio"] == "attached"
+    assert mod.status()["allstar_gateway"]["link_audio"] == "dedicated"
+    assert isinstance(service.audio_output.slots.get("dmr"), LinkAudio)
+    assert isinstance(service.audio_output.slots.get("echolink"), LinkAudio)
+    assert service.audio_output.slots.get("allstar") is None
+
+    # Idempotent — second reconcile must not clear the bus.
+    first = service.audio_output.slots["dmr"]
+    mod.reconcile_gateway_link_audio()
+    assert service.audio_output.slots["dmr"] is first
+
+    cfg["arc_dmr_gateway_enabled"] = False
+    mod.reconcile_gateway_link_audio()
+    assert mod.status()["dmr_gateway"]["link_audio"] == "dedicated"
+    assert service.audio_output.slots.get("dmr") is None
+
+
+def test_reconcile_gateway_link_audio_skips_gmrs():
+    class FakeService:
+        audio_output = type("O", (), {})()
+        renderer = type("R", (), {"sample_rate": 16000})()
+
+        def handle_link_event(self, event) -> None:
+            return None
+
+    mod = ArcModule(
+        lambda: {"arc_dmr_gateway_enabled": True, "gmrs_mode": True},
+        service=FakeService(),
+    )
+    mod.reconcile_gateway_link_audio()
+    assert mod.status()["dmr_gateway"]["wanted"] is False
+    assert mod.status()["dmr_gateway"]["link_audio"] == "dedicated"

@@ -85,6 +85,7 @@ today.
 | 4 | Optional AMI connect/disconnect mirroring (macros audited) | Done (`arc_allstar_ami`, `arc_allstar_ami_mirror` default off; no `rpt fun`) |
 | 5 | Operator docs + dashboard row | Done (`docs/allstar.md`, Arc page live card + Optional bridges) |
 | 6 | Dedicated `LinkAudio` (`set_arc_allstar`, node `arc-allstar`) | Done (opt-in `attach_link_audio`; never shared Arc peer bus) |
+| 7 | Config auto-attach mixer slot when enabled | Done (`ArcModule.reconcile_gateway_link_audio`; USRP lab still `start_lab`) |
 
 ### AMI mirror notes (phase 4)
 

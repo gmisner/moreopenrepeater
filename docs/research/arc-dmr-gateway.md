@@ -41,6 +41,7 @@ for OpenArc, and without folding DMR PTT policy into the MOR core.
 | 4 | Talkgroup / network connect mapping (audited) | Done (`arc_dmr_link_mirror`) |
 | 5 | Operator docs + dashboard row | Done (`docs/dmr.md`, Arc live card) |
 | 6 | Dedicated `LinkAudio` (`set_arc_dmr_gw`, node `arc-dmr`) | Done (opt-in; not production `set_dmr`) |
+| 7 | Config auto-attach mixer slot when enabled | Done (`reconcile_gateway_link_audio`; not production `set_dmr`) |
 
 ### Link mirror notes (phase 4)
 

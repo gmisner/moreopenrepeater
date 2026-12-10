@@ -1342,6 +1342,8 @@ class AppRuntime:
                     elif arc_mesh_started:
                         await arc.stop_meshtastic()
                         arc_mesh_started = False
+                    # Dedicated LinkAudio slots from gateway enable flags (never set_arc).
+                    arc.reconcile_gateway_link_audio()
 
                 async def arc_reconcile_loop() -> None:
                     """Start/stop Arc after the core is up and when config changes.

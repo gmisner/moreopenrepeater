@@ -2,7 +2,7 @@
 
 Simulation only. Nothing here shows what a real transmitter does.
 """
-import test_link_radio as link_tests
+import link_rig as link_tests
 import test_live_audio as live_tests
 
 from api.runtime import RuntimeBuilder

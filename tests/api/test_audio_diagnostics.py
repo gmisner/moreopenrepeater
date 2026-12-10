@@ -12,7 +12,7 @@ from api.service.core_handle import CoreUnavailable
 from audio_io.patch import MAX_RADIO_BLOCKS, LinkAudio
 from controller.state_machine import RepeaterConfig
 
-from test_link_radio import RATE, Rig, tone
+from link_rig import RATE, Rig, tone
 from test_live_audio import make_live
 
 COUNTERS = ("dropped_input_blocks", "starved_output_blocks", "input_overflows", "output_underflows")
@@ -69,7 +69,7 @@ def test_with_both_running_the_link_side_has_all_four_counters_and_the_crossing(
     link_engine._stream.input_overflows = 3
     link_engine._stream.output_underflows = 1
     link_engine._stream.dropped_input_blocks = 2
-    rig.step(link_engine, tone(blocks=10, hz=700.0))  # the far end keys up; its audio waits for the repeater
+    rig.step_link(tone(blocks=10, hz=700.0))  # the far end keys up; its audio waits for the repeater
 
     body = client_for(service=rig.service, live_audio=rig.live, link_radio=rig.link).get("/api/audio/diagnostics").json()
 

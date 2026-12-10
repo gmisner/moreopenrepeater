@@ -19,7 +19,7 @@ from api.supervise import LoopGuard
 # (pytest puts this directory on sys.path, so a plain import finds the sibling test modules.)
 import test_allstar_audio as allstar_tests
 import test_dmr_audio as dmr_tests
-import test_link_radio as link_tests
+import link_rig as link_tests
 
 
 async def run_for(coro, seconds):

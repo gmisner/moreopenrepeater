@@ -1,98 +1,17 @@
 import dataclasses
-import queue
-import tempfile
-from pathlib import Path
 
 import numpy as np
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from api.assets import AudioAssetStore
-from api.link_radio import STREAM_RECOVER_COOLDOWN, LinkRadio, setup_problem
-from api.live_audio import LiveAudio, link_cm108_from_env
-from api.service import RepeaterService
-from audio_io.engine import AudioEngine
+from api.link_radio import STREAM_RECOVER_COOLDOWN, setup_problem
+from api.live_audio import link_cm108_from_env
 from controller.events import DTMFDigit
 from controller.macros import Macro
-from controller.state_machine import ANNOUNCING, COURTESY_TONE, IDLE, RECEIVING, RepeaterConfig
-from playout.renderer import ClipRenderer
+from controller.state_machine import ANNOUNCING, COURTESY_TONE, IDLE, RECEIVING
 
-from test_live_audio import FakeCM108, FakeHeader, FakeStream, ImmediateLoop
-
-RATE = 16000
-BLOCK = RATE // 50
-
-CONFIG = RepeaterConfig(
-    callsign="W1AW",
-    audio_enabled=True,
-    audio_input_device="Repeater In",
-    audio_output_device="Repeater Out",
-    vox_threshold_db=-30,
-    vox_hold=0.1,
-    link_radio_enabled=True,
-    link_radio_input_device="Link In",
-    link_radio_output_device="Link Out",
-    link_radio_vox_threshold_db=-30,
-    link_radio_courtesy_tone=False,
-)
-
-
-class Rig:
-    def __init__(self, config=CONFIG, header=None, cm108=None):
-        tmp = Path(tempfile.mkdtemp())
-        self.renderer = ClipRenderer(AudioAssetStore(tmp / "audio").path_for, tts=None, sample_rate=RATE)
-        self.clock = {"now": 0.0, "mono": 0.0}
-        self.service = RepeaterService(config=config, clock=lambda: self.clock["now"], renderer=self.renderer)
-        self.header = header or FakeHeader()
-        self.engines = []
-
-        def engine_factory(*args, **kwargs):
-            self.engines.append(AudioEngine(*args, stream_factory=FakeStream, **kwargs))
-            return self.engines[-1]
-
-        self.live = LiveAudio(self.service, self.renderer, engine_factory=engine_factory, open_pin=self.header.open)
-        self.live.attach(ImmediateLoop())
-        self.link = LinkRadio(
-            self.service,
-            self.renderer,
-            sending=lambda: self.live.repeating_voice,
-            attach_port=self.live.set_port,
-            find_cm108=lambda: cm108,
-            engine_factory=engine_factory,
-            open_pin=self.header.open,
-            clock=lambda: self.clock["now"],
-            monotonic=lambda: self.clock["mono"],
-        )
-        self.link.attach(ImmediateLoop())
-
-    def step(self, engine, signal):
-        """Feed `signal` block by block, moving audio across and updating the link transmitter."""
-        out = []
-        for start in range(0, len(signal), BLOCK):
-            engine.process_one(signal[start : start + BLOCK])
-            self.link.pump()
-            self.clock["now"] += BLOCK / RATE
-            self.link.update(self.clock["now"])
-            out.append(drain(engine))
-        return np.concatenate(out)
-
-
-def drain(engine):
-    blocks = []
-    while True:
-        try:
-            blocks.append(engine._output.get_nowait().reshape(-1))
-        except queue.Empty:
-            return np.concatenate(blocks) if blocks else np.zeros(0, dtype=np.float32)
-
-
-def tone(level=0.3, blocks=1, hz=1000.0):
-    t = np.arange(BLOCK * blocks) / RATE
-    return (level * np.sin(2 * np.pi * hz * t)).astype(np.float32)
-
-
-def silence(blocks):
-    return np.zeros(BLOCK * blocks, dtype=np.float32)
+from link_rig import BLOCK, CONFIG, Rig, field_config, silence, tone
+from test_live_audio import FakeCM108, FakeStream
 
 
 def test_starts_its_own_engine_on_its_own_devices():
@@ -107,18 +26,17 @@ def test_starts_its_own_engine_on_its_own_devices():
 
 def test_far_end_keys_the_repeater_and_is_transmitted_with_the_link_courtesy_tone():
     rig = Rig()
-    link_engine, repeater = rig.link.engine, rig.live.engine
-    drain(repeater)
+    rig.drain_repeater()
 
-    rig.step(link_engine, tone(blocks=10, hz=700.0))
+    rig.step_link(tone(blocks=10, hz=700.0))
 
     assert rig.link.receiving
     assert rig.service.controller.state == RECEIVING
     assert rig.service.ptt_active
-    out = rig.step(repeater, silence(10))
+    out = rig.drain_repeater()
     assert np.abs(out).max() > 0.1  # the far end's audio, out the repeater's transmitter
 
-    rig.step(link_engine, silence(30))
+    rig.step_link(silence(25))  # the rig runs both engines, so the courtesy tone plays out within ~0.2 s
 
     assert not rig.link.receiving
     assert rig.service.controller.state == COURTESY_TONE
@@ -127,28 +45,39 @@ def test_far_end_keys_the_repeater_and_is_transmitted_with_the_link_courtesy_ton
 
 def test_local_user_is_sent_out_the_link_radio_and_it_unkeys_after():
     rig = Rig()
-    link_engine, repeater = rig.link.engine, rig.live.engine
-    drain(link_engine)
+    rig.drain_link()
 
-    rig.step(repeater, tone(blocks=10))
+    rig.step_repeater(tone(blocks=10))
 
     assert rig.service.controller.state == RECEIVING
     assert rig.link.controller.ptt and rig.link.engine.processor._ptt
-    out = rig.step(link_engine, silence(10))
+    out = rig.drain_link()
     assert np.abs(out).max() > 0.1
-    assert link_engine.transmitting
+    assert rig.link.engine.transmitting
 
-    rig.step(repeater, silence(60))
+    rig.step_repeater(silence(60))
     assert not rig.link.controller.ptt
-    rig.step(link_engine, silence(5))
-    assert not link_engine.transmitting
+    rig.step_link(silence(5))
+    assert not rig.link.engine.transmitting
+
+
+def test_a_local_user_reaches_the_link_with_the_field_settings():
+    """W3VPJ's real settings (kerchunk filter, hot VOX, link tone): speech must still cross and key the link."""
+    rig = Rig(field_config())
+    rig.drain_link()
+
+    rig.step_repeater(tone(level=0.6, blocks=40))  # 0.8 s of speech, above the -12 dB VOX and the kerchunk delay
+
+    assert rig.service.controller.state == RECEIVING
+    assert rig.link.controller.ptt and rig.link.engine.transmitting
+    assert np.abs(rig.drain_link()).max() > 0.1
 
 
 def test_a_local_user_keys_the_link_and_the_voice_that_went_in_is_counted():
     rig = Rig()
     rig.link._monotonic = lambda: rig.clock["now"]  # the rig only moves its own clock
     link_engine, repeater = rig.link.engine, rig.live.engine
-    drain(link_engine)
+    rig.drain_link()
 
     rig.step(repeater, tone(level=0.5, blocks=25))
     rig.step(link_engine, silence(10))  # the link engine keys its transmitter
@@ -168,7 +97,7 @@ def test_a_key_up_with_only_the_link_tone_counts_no_voice():
     rig = Rig(config)
     rig.link._monotonic = lambda: rig.clock["now"]
     link_engine = rig.link.engine
-    drain(link_engine)
+    rig.drain_link()
 
     link_engine.processor.set_ptt(True)  # keyed with nothing offered: the tone alone goes out
     out = rig.step(link_engine, silence(40))
@@ -184,7 +113,7 @@ def test_a_key_up_with_only_the_link_tone_counts_no_voice():
 def test_announcement_marked_for_linked_radio_plays_on_the_link_tx():
     rig = Rig()
     rig.service.link_radio_play = rig.link.play_clip
-    drain(rig.link.engine)
+    rig.drain_link()
 
     # Seed the processor clip queue the way play_clip would after a render.
     samples = np.full(BLOCK * 5, 0.2, dtype=np.float32)
@@ -195,7 +124,7 @@ def test_announcement_marked_for_linked_radio_plays_on_the_link_tx():
 
     assert rig.service.controller.state == ANNOUNCING
     assert rig.link.controller.id_owed
-    out = rig.step(rig.link.engine, silence(5))
+    out = rig.step_link(silence(5))
     assert np.abs(out).max() > 0.05
 
 
@@ -214,7 +143,7 @@ def test_id_on_linked_radio_disables_link_auto_id():
 def test_announcement_on_linked_radio_skips_while_far_end_is_keyed():
     rig = Rig()
     rig.service.link_radio_play = rig.link.play_clip
-    drain(rig.link.engine)
+    rig.drain_link()
     rig.link.receiving = True
 
     samples = np.full(BLOCK * 5, 0.2, dtype=np.float32)
@@ -223,7 +152,7 @@ def test_announcement_on_linked_radio_skips_while_far_end_is_keyed():
     rig.service.queue_announcement("tts:quiet on link", on_linked_radio=True)
     rig.service.tick()
 
-    out = rig.step(rig.link.engine, silence(5))
+    out = rig.step_link(silence(5))
     assert np.abs(out).max() < 0.01
     assert not rig.link.controller.id_owed
 
@@ -231,8 +160,8 @@ def test_announcement_on_linked_radio_skips_while_far_end_is_keyed():
 def test_the_far_end_is_not_sent_back_out_the_link():
     rig = Rig()
 
-    rig.step(rig.link.engine, tone(blocks=10, hz=700.0))
-    rig.step(rig.live.engine, silence(10))
+    rig.step_link(tone(blocks=10, hz=700.0))
+    rig.step_repeater(silence(10))
 
     assert rig.service.controller.state == RECEIVING
     assert not rig.live.repeating_voice
@@ -249,7 +178,7 @@ def test_link_ptt_and_cos_on_header_pins():
 
     cos.active = True
     rig.link.engine.processor.set_external_cos(True)  # what the engine's COS poller does with cos.read()
-    rig.step(rig.link.engine, silence(2))
+    rig.step_link(silence(2))
     assert rig.link.receiving
 
     rig.service.update_config(link_radio_enabled=False)
@@ -263,8 +192,8 @@ def test_second_cm108_keys_the_link_radio():
     cm108 = FakeCM108()
     rig = Rig(dataclasses.replace(CONFIG, link_radio_ptt="cm108"), cm108=cm108)
 
-    rig.step(rig.live.engine, tone(blocks=10))
-    rig.step(rig.link.engine, silence(2))
+    rig.step_repeater(tone(blocks=10))
+    rig.step_link(silence(2))
 
     assert cm108.ptt[-1] is True
 
@@ -491,7 +420,7 @@ def test_a_key_up_is_counted_and_named_so_a_test_can_show_the_link_transmitted(s
     rig = Rig()
     link_engine, repeater = rig.link.engine, rig.live.engine
     assert rig.link.status()["ptt_keyed_count"] == 0 and rig.link.status()["ptt_last_keyed_seconds_ago"] is None
-    drain(link_engine)
+    rig.drain_link()
 
     rig.step(repeater, tone(blocks=10))
     rig.step(link_engine, silence(10))  # the transmitter keys: the key-up history sees it and counts it once
@@ -509,13 +438,13 @@ def test_a_key_up_is_counted_and_named_so_a_test_can_show_the_link_transmitted(s
 def test_the_crossing_shows_audio_moved_and_played_not_just_nothing_lost():
     rig = Rig()
     link_engine, repeater = rig.link.engine, rig.live.engine
-    drain(link_engine)
+    rig.drain_link()
     crossing = rig.link.status()["crossing"]["repeater_to_link"]
     assert crossing["moved_blocks"] == 0 and crossing["last_moved_seconds_ago"] is None
 
     rig.step(repeater, tone(blocks=10))
-    rig.clock["mono"] += 2.0
     rig.step(link_engine, silence(10))  # the link's transmitter plays what crossed
+    rig.clock["mono"] += 2.0  # the rig pumps every block, so the last move happened before this wait
 
     crossing = rig.link.status()["crossing"]["repeater_to_link"]
     assert crossing["moved_blocks"] >= 5  # the VOX takes a few blocks to open

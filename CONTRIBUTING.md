@@ -36,6 +36,14 @@ locally and try live audio on a Mac, see "Development" in the
    roll back.
 2. **Add tests.** Controller and audio logic have unit tests under `tests/`.
    A bug fix should come with a test that fails without it.
+
+   Adding a key to a status dict (a `status()` method an API route returns)?
+   Also declare it on the route's response model in `src/api/models/`, then
+   curl the live endpoint. FastAPI silently drops any key the model does not
+   declare, so a test on `status()` alone passes while the dashboard never
+   sees the field. `tests/api/test_response_models.py` fails with the dropped
+   key's name if you forget; a key that is deliberately not served goes in its
+   commented allowlist.
 3. **Run the checks before pushing.** CI runs the same ones on Python 3.11
    to 3.14:
    ```

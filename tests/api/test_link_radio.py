@@ -205,7 +205,7 @@ def test_status_proves_the_voice_reached_the_link_transmitter():
     after = rig.link.status()
     assert after["bridge_audio_ms"] >= 400  # the voice left the repeater for the link
     assert after["tx_keyed_ms"] > 0
-    assert after["tx_audio_ms"] >= 400  # and the link transmitter was handed it while keyed
+    assert after["tx_audio_ms"] >= 400  # and it went into a link key-up (voice only, not the link's own tone)
     assert after["tx_peak_db"] > -20
 
 
@@ -219,6 +219,61 @@ def test_a_keyed_link_with_no_voice_counts_keyed_time_but_no_audio():
     status = rig.link.status()
     assert status["tx_keyed_ms"] > 500
     assert status["tx_audio_ms"] == 0
+
+
+def test_the_link_tone_is_not_counted_as_voice_but_is_audible_on_the_output():
+    config = dataclasses.replace(CONFIG, link_radio_tx_ctcss_hz=131.8, link_radio_tx_ctcss_level_db=-20)
+    rig = Rig(config)
+    link_engine = rig.link.engine
+    drain(link_engine)
+    link_engine.processor.set_ptt(True)  # keyed with nothing offered: only the tone goes out
+    out = rig.step(link_engine, silence(50))
+    link_engine.processor.set_ptt(False)
+    rig.step(link_engine, silence(5))
+
+    assert np.abs(out).max() > 0.01  # negative control: the tone really is on the transmitter's output
+    status = rig.link.status()
+    assert status["tx_peak_db"] > -30  # so the mixed output peak sees it
+    assert status["tx_audio_ms"] == 0
+    assert status["last_keyup"]["audio_ms"] == 0 and status["last_keyup"]["keyed_ms"] > 500
+    assert status["keyups"][0]["voice_ms"] == 0 and status["keyups"][0]["result"] == "no_voice"
+
+
+def test_a_local_user_keys_the_link_and_the_voice_that_went_in_is_counted():
+    rig = Rig()
+    rig.link._monotonic = lambda: rig.clock["now"]  # the rig only moves its own clock
+    link_engine, repeater = rig.link.engine, rig.live.engine
+    drain(link_engine)
+
+    rig.step(repeater, tone(level=0.5, blocks=25))
+    rig.step(link_engine, silence(10))  # the link engine keys its transmitter
+    rig.step(repeater, silence(60))
+    rig.step(link_engine, silence(10))  # and unkeys it
+
+    [keyup] = rig.link.status()["keyups"]
+    assert keyup["id"] == 1 and keyup["in_progress"] is False
+    assert keyup["result"] == "voice"
+    assert 400 <= keyup["voice_ms"] <= 600  # 25 blocks of 20 ms went in
+    assert -8.0 < keyup["peak_db"] < -5.0  # a 0.5 sine peaks at about -6 dB
+    assert keyup["keyed_ms"] >= keyup["voice_ms"]
+
+
+def test_a_key_up_with_only_the_link_tone_counts_no_voice():
+    config = dataclasses.replace(CONFIG, link_radio_tx_ctcss_hz=131.8, link_radio_tx_ctcss_level_db=-20)
+    rig = Rig(config)
+    rig.link._monotonic = lambda: rig.clock["now"]
+    link_engine = rig.link.engine
+    drain(link_engine)
+
+    link_engine.processor.set_ptt(True)  # keyed with nothing offered: the tone alone goes out
+    out = rig.step(link_engine, silence(40))
+    assert np.abs(out).max() > 0.01  # the tone really is going out, and still counts as no voice
+    link_engine.processor.set_ptt(False)
+    rig.step(link_engine, silence(5))
+
+    [keyup] = rig.link.status()["keyups"]
+    assert keyup["voice_ms"] == 0 and keyup["result"] == "no_voice"
+    assert keyup["peak_db"] == -120.0 and keyup["keyed_ms"] > 0
 
 
 def test_the_endpoint_model_declares_every_status_field():
@@ -236,11 +291,33 @@ def test_the_endpoint_model_declares_every_status_field():
     assert set(status) <= set(LinkRadioStatus.model_fields)
     assert dumped["tx_audio_ms"] == status["tx_audio_ms"] > 0
     assert dumped["last_keyup"]["audio_ms"] == status["last_keyup"]["audio_ms"]
+    assert status["keyups"] and dumped["keyups"] == status["keyups"]
+    assert dumped["utc_offset_minutes"] == status["utc_offset_minutes"]
 
 
 def test_status_endpoint_carries_the_proof_counters_even_when_the_link_is_off():
     status = TestClient(create_app()).get("/api/link-radio").json()
     assert status["tx_audio_ms"] == 0 and status["bridge_audio_ms"] == 0 and status["last_keyup"] is None
+    assert status["keyups"] == [] and isinstance(status["utc_offset_minutes"], int)
+
+
+def test_the_endpoint_returns_the_key_up_history():
+    """FastAPI drops anything the response model does not declare, so read it through the real route."""
+    rig = Rig()
+    rig.link._monotonic = lambda: rig.clock["now"]
+    link_engine, repeater = rig.link.engine, rig.live.engine
+    drain(link_engine)
+    rig.step(repeater, tone(level=0.5, blocks=25))
+    rig.step(link_engine, silence(10))
+    rig.step(repeater, silence(60))
+    rig.step(link_engine, silence(10))
+
+    body = TestClient(create_app(link_radio=rig.link)).get("/api/link-radio").json()
+    [keyup] = body["keyups"]
+    assert keyup["result"] == "voice" and keyup["voice_ms"] >= 400 and keyup["id"] == 1
+    assert set(keyup) == {"id", "started_at", "keyed_ms", "voice_ms", "peak_db", "in_progress", "result"}
+    assert isinstance(body["utc_offset_minutes"], int)
+    assert body["last_keyup"]["audio_ms"] == keyup["voice_ms"]
 
 
 def test_last_keyup_says_what_the_latest_key_up_sent():
@@ -259,7 +336,8 @@ def test_last_keyup_says_what_the_latest_key_up_sent():
     status = rig.link.status()
     done = status["last_keyup"]
     assert not done["in_progress"]
-    assert done["audio_ms"] >= 400 and done["peak_db"] > -20 and done["keyed_ms"] >= done["audio_ms"]
+    # audio_ms is voice offered to the link, which can include a block or two offered just before it keyed
+    assert done["audio_ms"] >= 400 and done["peak_db"] > -20 and done["keyed_ms"] + 100 >= done["audio_ms"]
     assert status["tx_key_count"] == 1
 
 

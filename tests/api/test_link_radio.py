@@ -383,7 +383,7 @@ def test_a_key_up_is_counted_and_named_so_a_test_can_show_the_link_transmitted(s
     rig = Rig()
     link_engine, repeater = rig.link.engine, rig.live.engine
     assert rig.link.status()["ptt_keyed_count"] == 0 and rig.link.status()["ptt_last_keyed_seconds_ago"] is None
-    drain(link_engine)
+    rig.drain_link()
 
     rig.step(repeater, tone(blocks=10))
     rig.clock["mono"] += 5.0
@@ -401,13 +401,13 @@ def test_a_key_up_is_counted_and_named_so_a_test_can_show_the_link_transmitted(s
 def test_the_crossing_shows_audio_moved_and_played_not_just_nothing_lost():
     rig = Rig()
     link_engine, repeater = rig.link.engine, rig.live.engine
-    drain(link_engine)
+    rig.drain_link()
     crossing = rig.link.status()["crossing"]["repeater_to_link"]
     assert crossing["moved_blocks"] == 0 and crossing["last_moved_seconds_ago"] is None
 
     rig.step(repeater, tone(blocks=10))
-    rig.clock["mono"] += 2.0
     rig.step(link_engine, silence(10))  # the link's transmitter plays what crossed
+    rig.clock["mono"] += 2.0
 
     crossing = rig.link.status()["crossing"]["repeater_to_link"]
     assert crossing["moved_blocks"] >= 5  # the VOX takes a few blocks to open

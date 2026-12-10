@@ -1,7 +1,7 @@
 import { MantineProvider } from "@mantine/core";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigContext } from "../config";
 import { theme } from "../theme";
 import { AllStar } from "./AllStar";
@@ -19,6 +19,10 @@ const editors = [
   { name: "EchoLink", kind: "echo", label: /^Password/, endpoint: "/api/allstar/echolink" },
 ] as const;
 let hasPassword = true;
+// Unmount after every test so an open dialog from one test can never be seen by the next.
+afterEach(() => {
+  cleanup();
+});
 beforeEach(() => {
   hasPassword = true;
   window.history.replaceState(null, "", "/");
@@ -32,8 +36,12 @@ beforeEach(() => {
   });
 });
 async function openEditor(editor: typeof editors[number]) {
-  const user = userEvent.setup();
-  render(<MantineProvider theme={theme}><ConfigContext.Provider value={{ config: {}, loading: false, refresh: vi.fn(), save: vi.fn(async () => ({})), reload: vi.fn() }}>{editor.kind === "dmr" ? <Dmr /> : <AllStar />}</ConfigContext.Provider></MantineProvider>);
+  // delay: null skips the per-keystroke setTimeout hop, which is what blew the
+  // 5000 ms budget when the CI box was busy. Typing speed is not under test.
+  const user = userEvent.setup({ delay: null });
+  // env="test" turns off Mantine modal transitions and portals, so a closing
+  // dialog leaves the DOM right away instead of after an animation timer.
+  render(<MantineProvider theme={theme} env="test"><ConfigContext.Provider value={{ config: {}, loading: false, refresh: vi.fn(), save: vi.fn(async () => ({})), reload: vi.fn() }}>{editor.kind === "dmr" ? <Dmr /> : <AllStar />}</ConfigContext.Provider></MantineProvider>);
   if (editor.kind !== "dmr") await user.click(await screen.findByRole("tab", { name: "Node and EchoLink" }));
   const editName = editor.kind === "allstar" ? "Edit node" : "Edit…";
   await user.click(await screen.findByRole("button", { name: editName }));
@@ -43,8 +51,8 @@ function lastSave(endpoint: string) {
   return vi.mocked(api).mock.calls.filter(([path, options]) => path === endpoint && options?.method === "PUT").at(-1)?.[1]?.json;
 }
 describe.each(editors)("$name saved password", (editor) => {
-  it("keeps the mask out of submissions and clears replacement drafts after save/cancel", async () => {
-    const { user, input, dialog, editName } = await openEditor(editor);
+  it("keeps the mask out of submissions when the saved password is left blank", async () => {
+    const { input, dialog } = await openEditor(editor);
     expect(input).toHaveAttribute("type", "password");
     expect(input).toHaveAttribute("placeholder", "******");
     expect(input).toHaveValue("");
@@ -55,23 +63,29 @@ describe.each(editors)("$name saved password", (editor) => {
     expect(lastSave(editor.endpoint)).toMatchObject({ password: editor.kind === "dmr" ? undefined : "" });
     expect(JSON.stringify(lastSave(editor.endpoint))).not.toContain("******");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: editName }));
-    const replacement = await screen.findByLabelText(editor.label, { selector: "input" });
-    await user.type(replacement, "replacement-123");
-    fireEvent.submit(replacement.closest("form")!);
+  });
+  it("sends a replacement password and starts the next edit with an empty draft", async () => {
+    const { user, input, editName } = await openEditor(editor);
+    await user.type(input, "replacement-123");
+    fireEvent.submit(input.closest("form")!);
     await waitFor(() => expect(lastSave(editor.endpoint)).toMatchObject({ password: "replacement-123" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: editName }));
-    const reopened = await screen.findByLabelText(editor.label, { selector: "input" });
-    expect(reopened).toHaveValue("");
-    await user.type(reopened, "discard-me");
+    expect(await screen.findByLabelText(editor.label, { selector: "input" })).toHaveValue("");
+  });
+  it("discards a typed draft on Escape", async () => {
+    const { user, input, editName } = await openEditor(editor);
+    await user.type(input, "discard-me");
     await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: editName }));
-    const cleared = await screen.findByLabelText(editor.label, { selector: "input" });
-    expect(cleared).toHaveValue("");
-    await user.type(cleared, "clear-me");
-    await user.clear(cleared);
-    fireEvent.submit(cleared.closest("form")!);
+    expect(await screen.findByLabelText(editor.label, { selector: "input" })).toHaveValue("");
+  });
+  it("sends a blank password after a typed draft is cleared", async () => {
+    const { user, input } = await openEditor(editor);
+    await user.type(input, "clear-me");
+    await user.clear(input);
+    fireEvent.submit(input.closest("form")!);
     await waitFor(() => expect(lastSave(editor.endpoint)).toMatchObject({ password: editor.kind === "dmr" ? undefined : "" }));
   });
   it("requires a password when none has been saved", async () => {

@@ -66,7 +66,7 @@ const STATUS = {
 
 function renderArc(config: Config | null, save: (patch: Config) => Promise<Config> = vi.fn()) {
   return render(
-    <MantineProvider>
+    <MantineProvider env="test">
       <ConfigContext.Provider
         value={{
           config,
@@ -311,7 +311,7 @@ describe("Arc", () => {
       expect(screen.getByLabelText(/Enable Arc↔DMR gateway/i)).toBeInTheDocument(),
     );
     expect(
-      screen.getByRole("switch", { name: /Mirror Arc link commands to DMR talkgroups/i }),
+      await screen.findByRole("switch", { name: /Mirror Arc link commands to DMR talkgroups/i }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/Enable Arc↔EchoLink gateway/i)).toBeInTheDocument();
     expect(

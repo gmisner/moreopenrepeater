@@ -5,6 +5,7 @@ Phase 1: config flag + status API (default off).
 Phase 2–3: localhost Arc ↔ USRP lab (ASL-shaped face; no RF).
 Phase 4: Optional audited EchoLink node connect/disconnect mirror (default off).
 Phase 5: Operator docs + dashboard status card.
+Phase 6: Dedicated LinkAudio mixer slot (ADR 0012; opt-in attach).
 
 See docs/research/arc-echolink-gateway.md.
 """
@@ -14,16 +15,18 @@ from typing import Any, Callable, Mapping, Optional
 
 from contracts.arc import ArcMediaPacket
 
+from .arc_gateway_link import ArcGatewayLinkAudio, set_arc_echolink_output
 from .arc_link_mirror import ArcLinkMirror, LinkMirrorPolicy, LinkTargetCommands
 from .arc_usrp_lab import UsrpTranslateLab
+from .service import LINK_ARC_ECHOLINK_NODE
 
 GMRS_REFUSE = "gmrs_voice_refused"
 
 
 class ArcEchoLinkGateway:
-    """Optional Arc↔EchoLink adapter: lab + audited ASL EchoLink node mirror."""
+    """Optional Arc↔EchoLink adapter: lab + audited ASL EchoLink node mirror + LinkAudio."""
 
-    PHASE = 5
+    PHASE = 6
 
     def __init__(
         self,
@@ -36,7 +39,11 @@ class ArcEchoLinkGateway:
         else:
             frozen = dict(config)
             self._config = lambda: frozen
-        self._lab = UsrpTranslateLab()
+        self._gateway_link = ArcGatewayLinkAudio(
+            node_id=LINK_ARC_ECHOLINK_NODE,
+            set_output=set_arc_echolink_output,
+        )
+        self._lab = UsrpTranslateLab(self._gateway_link)
         self._link_client: Optional[LinkTargetCommands] = None
         self._link = ArcLinkMirror(policy=self._link_policy())
 
@@ -106,17 +113,26 @@ class ArcEchoLinkGateway:
             "arc_keyed": lab["arc_keyed"],
             "usrp_keyed": lab["usrp_keyed"],
             "profile": "openarc.echolink.v0",
-            "link_audio": "dedicated",
+            "link_audio": lab["link_audio"],
+            "link_node_id": lab["link_node_id"],
             "via": "asl_chan_echolink",
             "link": self._link.status(),
             "note": (
-                "Phase 5: USRP lab + optional EchoLink node mirror (3xxxxxx only; "
-                "default off). Prefer ASL chan_echolink. Dedicated LinkAudio when "
-                "wired (ADR 0012). Never owns PTT/GPIO."
+                "Phase 6: USRP lab + optional EchoLink node mirror (3xxxxxx only) + "
+                "dedicated LinkAudio attach (ADR 0012). Prefer ASL chan_echolink. "
+                "Never owns PTT/GPIO."
                 if refused is None
                 else "GMRS mode refuses Arc↔EchoLink voice gateway (ADR 0010)."
             ),
         }
+
+    def attach_link_audio(self, service: Any, sample_rate: int = 16000) -> None:
+        if self.gmrs_mode:
+            raise RuntimeError(GMRS_REFUSE)
+        self._lab.attach_link_audio(self._gateway_link, service, sample_rate)
+
+    def detach_link_audio(self) -> None:
+        self._lab.detach_link_audio()
 
     async def start_lab(
         self,
@@ -128,11 +144,13 @@ class ArcEchoLinkGateway:
         session_id: int = 1,
         from_site_id: int = 1,
         talkgroup_id: int = 0,
+        service: Any = None,
+        sample_rate: int = 16000,
     ) -> dict[str, Any]:
-        """Bind Arc + USRP UDP faces (no RF / no GPIO)."""
+        """Bind Arc + USRP UDP faces (no GPIO). Pass `service` to attach LinkAudio."""
         if self.gmrs_mode:
             raise RuntimeError(GMRS_REFUSE)
-        return await self._lab.start(
+        result = await self._lab.start(
             arc_listen=arc_listen,
             usrp_listen=usrp_listen,
             arc_peer=arc_peer,
@@ -141,12 +159,16 @@ class ArcEchoLinkGateway:
             from_site_id=from_site_id,
             talkgroup_id=talkgroup_id,
         )
+        if service is not None:
+            self.attach_link_audio(service, sample_rate)
+        return result
 
     def path_death(self) -> tuple[list[bytes], list[ArcMediaPacket]]:
         return self._lab.path_death()
 
     async def stop(self) -> None:
         await self._lab.stop()
+        self.detach_link_audio()
 
 
 def gateway_status(config: Mapping[str, Any] | None = None) -> dict[str, Any]:

@@ -8,7 +8,15 @@ from typing import TYPE_CHECKING
 
 from controller.events import ControllerEvent, LinkStateChanged, RemoteKeyed
 
-from .snapshot import LINK_ARC_NODE, LINK_AUDIO_NODE, LINK_DMR_NODE, LINK_RADIO_NODE
+from .snapshot import (
+    LINK_ARC_ALLSTAR_NODE,
+    LINK_ARC_DMR_GW_NODE,
+    LINK_ARC_ECHOLINK_NODE,
+    LINK_ARC_NODE,
+    LINK_AUDIO_NODE,
+    LINK_DMR_NODE,
+    LINK_RADIO_NODE,
+)
 
 if TYPE_CHECKING:
     from .facade import RepeaterService
@@ -17,7 +25,17 @@ _logger = logging.getLogger("moreopenrepeater.service")
 
 LINK_EVENT_LIMIT = 100
 # USRP/RF/Arc peers whose own key-up is authoritative while AllStar audio is up.
-_AUDIO_KEY_NODES = frozenset({LINK_AUDIO_NODE, LINK_DMR_NODE, LINK_RADIO_NODE, LINK_ARC_NODE})
+_AUDIO_KEY_NODES = frozenset(
+    {
+        LINK_AUDIO_NODE,
+        LINK_DMR_NODE,
+        LINK_RADIO_NODE,
+        LINK_ARC_NODE,
+        LINK_ARC_ALLSTAR_NODE,
+        LINK_ARC_DMR_GW_NODE,
+        LINK_ARC_ECHOLINK_NODE,
+    }
+)
 
 
 class LinkSupport:

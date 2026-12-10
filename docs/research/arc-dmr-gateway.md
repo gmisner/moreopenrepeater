@@ -1,9 +1,10 @@
 # Arc ↔ DMR gateway (research + scaffold plan)
 
-Status: **phases 0–5 complete** under
+Status: **phases 0–6 complete** under
 [#393](https://github.com/gmisner/moreopenrepeater/issues/393) /
 [ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md). Lab + optional link
-mirror + operator UI in-tree; **default off**. Parent DMR path:
+mirror + operator UI + opt-in dedicated `set_arc_dmr_gw` LinkAudio in-tree;
+**default off**. Parent DMR path:
 [ADR 0004](../adr/0004-dmr-dvswitch-bridge.md), [dmr.md](../dmr.md).
 
 ## Why
@@ -39,6 +40,7 @@ for OpenArc, and without folding DMR PTT policy into the MOR core.
 | 3 | KEYUP/media both ways; GMRS refuse; path-death unkey | Done |
 | 4 | Talkgroup / network connect mapping (audited) | Done (`arc_dmr_link_mirror`) |
 | 5 | Operator docs + dashboard row | Done (`docs/dmr.md`, Arc live card) |
+| 6 | Dedicated `LinkAudio` (`set_arc_dmr_gw`, node `arc-dmr`) | Done (opt-in; not production `set_dmr`) |
 
 ### Link mirror notes (phase 4)
 
@@ -52,7 +54,7 @@ for OpenArc, and without folding DMR PTT policy into the MOR core.
 - Native AMBE encode/decode in the OpenArc reference
 - Commercial/public-safety DMR RF until a later decision (ADR 0004)
 - Shipping enabled by default
-- Production dedicated-bus wiring in this phase
+- Sharing production `set_dmr` / Analog_Bridge with the Arc gateway bus
 
 ## Cross-links
 

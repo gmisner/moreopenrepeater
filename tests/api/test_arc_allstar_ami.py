@@ -139,7 +139,7 @@ def test_gmrs_and_disabled_refuse():
     asyncio.run(scenario())
 
 
-def test_gateway_status_phase5_includes_ami():
+def test_gateway_status_phase6_includes_ami():
     gw = ArcAllStarGateway(
         {
             "arc_allstar_gateway_enabled": True,
@@ -149,7 +149,7 @@ def test_gateway_status_phase5_includes_ami():
     ami = FakeAmi()
     gw.attach_ami(ami)
     status = gw.status()
-    assert status["phase"] == 5
+    assert status["phase"] == 6
     assert status["ami"]["enabled"] is True
     assert status["ami"]["attached"] is True
 

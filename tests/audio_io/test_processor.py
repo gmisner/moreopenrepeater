@@ -358,6 +358,27 @@ def test_arc_link_gets_repeated_voice_beside_dmr():
     assert arc.take_radio() is not None
 
 
+def test_arc_gateway_buses_beside_shared_arc_peer():
+    from audio_io.patch import LinkAudio
+
+    p = repeating_processor(dtmf_mute=False)
+    arc = LinkAudio(RATE)
+    allstar = LinkAudio(RATE)
+    dmr_gw = LinkAudio(RATE)
+    echolink = LinkAudio(RATE)
+    p.set_arc(arc)
+    p.set_arc_allstar(allstar)
+    p.set_arc_dmr_gw(dmr_gw)
+    p.set_arc_echolink(echolink)
+
+    transmitted(p, tone(400, 0.1))
+
+    assert arc.take_radio() is not None
+    assert allstar.take_radio() is not None
+    assert dmr_gw.take_radio() is not None
+    assert echolink.take_radio() is not None
+
+
 def test_repeat_audio_is_delayed_three_blocks_for_dtmf_muting():
     p = repeating_processor()
 

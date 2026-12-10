@@ -1,10 +1,10 @@
 # Arc ↔ EchoLink gateway (research + scaffold plan)
 
-Status: **phases 0–5 complete** under
+Status: **phases 0–6 complete** under
 [#393](https://github.com/gmisner/moreopenrepeater/issues/393) /
 [ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md). Lab + optional link
-mirror + operator UI in-tree; **default off**. Background:
-[echolink.md](echolink.md).
+mirror + operator UI + opt-in dedicated `set_arc_echolink` LinkAudio in-tree;
+**default off**. Background: [echolink.md](echolink.md).
 
 ## Why
 
@@ -44,6 +44,7 @@ maps Arc media/control toward that world — not a second full EchoLink stack.
 | 3 | KEYUP/media; GMRS refuse; path-death unkey | Done |
 | 4 | Connect/disconnect mapping (audited; no blind DTMF macros) | Done (`arc_echolink_link_mirror`) |
 | 5 | Operator docs + dashboard live card | Done (Arc page + this note) |
+| 6 | Dedicated `LinkAudio` (`set_arc_echolink`, node `arc-echolink`) | Done (opt-in attach) |
 
 ### Link mirror notes (phase 4)
 

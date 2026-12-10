@@ -17,6 +17,9 @@ LINK_AUDIO_NODE = "allstar"  # RemoteKeyed's node_id for the AllStar node's own 
 LINK_RADIO_NODE = "link-radio"  # ...and for the link radio hearing the far end (api.link_radio)
 LINK_DMR_NODE = "dmr"  # ...and for Analog_Bridge / DMR talkgroup audio (api.dmr_audio)
 LINK_ARC_NODE = "arc"  # ...and for Arc peer media key (api.arc_peer); never GPIO itself
+LINK_ARC_ALLSTAR_NODE = "arc-allstar"  # Arc↔AllStar gateway dedicated LinkAudio (ADR 0012)
+LINK_ARC_DMR_GW_NODE = "arc-dmr"  # Arc↔DMR gateway dedicated LinkAudio (not production dmr)
+LINK_ARC_ECHOLINK_NODE = "arc-echolink"  # Arc↔EchoLink gateway dedicated LinkAudio
 
 WEATHER_SUMMARY_MAX = 3
 MAX_HELD_ANNOUNCEMENTS = 10

@@ -1,6 +1,7 @@
 """Shared Arc ↔ USRP UDP lab bridge (#393 / ADR 0012).
 
 Used by AllStar/DMR/EchoLink gateway labs. Translate only — never GPIO/PTT.
+Optional dedicated LinkAudio attach for production-style mixer wiring.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from .arc_allstar_translate import (
     path_death as translate_path_death,
     usrp_to_arc_media,
 )
+from .arc_gateway_link import ArcGatewayLinkAudio
 
 
 class _Face(asyncio.DatagramProtocol):
@@ -40,9 +42,13 @@ class _Face(asyncio.DatagramProtocol):
 
 
 class UsrpTranslateLab:
-    """Localhost Arc peer ↔ USRP node translate loop (no RF)."""
+    """Localhost Arc peer ↔ USRP node translate loop (no GPIO).
 
-    def __init__(self) -> None:
+    When `attach_link_audio` is used, USRP (and Arc) voice also feeds a dedicated
+    LinkAudio bus into the core mixer — never the shared Arc peer `set_arc` slot.
+    """
+
+    def __init__(self, link: Optional[ArcGatewayLinkAudio] = None) -> None:
         self._state = TranslateState()
         self._arc_face: Optional[_Face] = None
         self._usrp_face: Optional[_Face] = None
@@ -50,6 +56,7 @@ class UsrpTranslateLab:
         self._usrp_node: Optional[tuple[str, int]] = None
         self._running = False
         self._error: Optional[str] = None
+        self._link = link
 
     @property
     def running(self) -> bool:
@@ -59,14 +66,38 @@ class UsrpTranslateLab:
     def error(self) -> Optional[str]:
         return self._error
 
+    @property
+    def link(self) -> Optional[ArcGatewayLinkAudio]:
+        return self._link
+
     def status_fields(self) -> dict[str, Any]:
+        link = self._link
+        link_audio = "detached"
+        if link is not None and link.attached:
+            link_audio = "attached"
+        elif link is not None:
+            link_audio = "dedicated"
         return {
             "wired": self._running,
             "running": self._running,
             "error": self._error,
             "arc_keyed": self._state.arc_keyed,
             "usrp_keyed": self._state.usrp_keyed,
+            "link_audio": link_audio,
+            "link_keyed": bool(link.keyed) if link is not None else False,
+            "link_node_id": link.node_id if link is not None else None,
         }
+
+    def attach_link_audio(self, link: ArcGatewayLinkAudio, service: Any, sample_rate: int) -> None:
+        """Wire the dedicated bus into LiveAudio / RemoteKeyed (caller chooses slot)."""
+        self._link = link
+        link.attach(service, sample_rate)
+        if self._running:
+            self._start_link_sender()
+
+    def detach_link_audio(self) -> None:
+        if self._link is not None:
+            self._link.detach()
 
     async def start(
         self,
@@ -106,10 +137,28 @@ class UsrpTranslateLab:
         self._arc_face = arc_face
         self._usrp_face = usrp_face
         self._running = True
+        self._start_link_sender()
         return {
             "arc_listen": arc_face.transport.get_extra_info("sockname") if arc_face.transport else None,
             "usrp_listen": usrp_face.transport.get_extra_info("sockname") if usrp_face.transport else None,
         }
+
+    def _start_link_sender(self) -> None:
+        link = self._link
+        if link is None or not link.attached:
+            return
+
+        def send_usrp(raw: bytes) -> None:
+            if self._usrp_face is not None and self._usrp_node is not None:
+                self._usrp_face.sendto(raw, self._usrp_node)
+
+        link.start_sender(send_usrp)
+
+    def _sync_link_key(self) -> None:
+        link = self._link
+        if link is None or not link.attached:
+            return
+        link.set_keyed(self._state.arc_keyed or self._state.usrp_keyed)
 
     def _on_arc_datagram(self, data: bytes, _addr: tuple[str, int]) -> None:
         media = parse_media_packet(data)
@@ -118,6 +167,10 @@ class UsrpTranslateLab:
         out = arc_media_to_usrp(media, self._state)
         if out is not None:
             self._usrp_face.sendto(out, self._usrp_node)
+        link = self._link
+        if link is not None and link.attached and media.keyup and media.payload:
+            link.offer_usrp_pcm(media.payload)
+        self._sync_link_key()
 
     def _on_usrp_datagram(self, data: bytes, _addr: tuple[str, int]) -> None:
         packet = decode_usrp(data)
@@ -126,6 +179,10 @@ class UsrpTranslateLab:
         media = usrp_to_arc_media(packet, self._state)
         if media is not None:
             self._arc_face.sendto(media.pack(), self._arc_peer)
+        link = self._link
+        if link is not None and link.attached and packet.keyup and packet.audio:
+            link.offer_usrp_pcm(packet.audio)
+        self._sync_link_key()
 
     def path_death(self) -> tuple[list[bytes], list[ArcMediaPacket]]:
         usrp_out, arc_out = translate_path_death(self._state)
@@ -136,11 +193,16 @@ class UsrpTranslateLab:
             if self._arc_face is not None and self._arc_peer is not None:
                 for media in arc_out:
                     self._arc_face.sendto(media.pack(), self._arc_peer)
+        self._sync_link_key()
         return usrp_out, arc_out
 
     async def stop(self) -> None:
         if self._running:
             self.path_death()
+        if self._link is not None:
+            self._link.stop_sender()
+            if self._link.keyed:
+                self._link.set_keyed(False)
         if self._arc_face is not None:
             self._arc_face.close()
             self._arc_face = None

@@ -230,6 +230,9 @@ class LiveAudio:
         self._port: Optional[LinkAudio] = None
         self._dmr: Optional[LinkAudio] = None
         self._arc: Optional[LinkAudio] = None
+        self._arc_allstar: Optional[LinkAudio] = None
+        self._arc_dmr_gw: Optional[LinkAudio] = None
+        self._arc_echolink: Optional[LinkAudio] = None
         self._stopped_ptt_error: Optional[str] = None
         self._watchdog_unkeyed = threading.Event()
         self.monitor = AudioMonitor()
@@ -423,6 +426,21 @@ class LiveAudio:
         self._arc = arc
         if self.engine is not None:
             self.engine.processor.set_arc(arc)
+
+    def set_arc_allstar(self, link: Optional[LinkAudio]) -> None:
+        self._arc_allstar = link
+        if self.engine is not None:
+            self.engine.processor.set_arc_allstar(link)
+
+    def set_arc_dmr_gw(self, link: Optional[LinkAudio]) -> None:
+        self._arc_dmr_gw = link
+        if self.engine is not None:
+            self.engine.processor.set_arc_dmr_gw(link)
+
+    def set_arc_echolink(self, link: Optional[LinkAudio]) -> None:
+        self._arc_echolink = link
+        if self.engine is not None:
+            self.engine.processor.set_arc_echolink(link)
 
     @property
     def repeating_voice(self) -> bool:
@@ -720,6 +738,10 @@ class LiveAudio:
         processor.set_link(self._link)
         processor.set_port(self._port)
         processor.set_dmr(self._dmr)
+        processor.set_arc(self._arc)
+        processor.set_arc_allstar(self._arc_allstar)
+        processor.set_arc_dmr_gw(self._arc_dmr_gw)
+        processor.set_arc_echolink(self._arc_echolink)
         processor.on_opening = self._on_opening
         input_device = resolve_audio_device(config.audio_input_device or None)
         output_device = resolve_audio_device(config.audio_output_device or None)

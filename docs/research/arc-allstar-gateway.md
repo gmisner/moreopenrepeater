@@ -1,11 +1,10 @@
 # Arc ↔ AllStar gateway (research + scaffold plan)
 
-Status: **phases 0–5 complete** (lab + optional AMI mirror + operator UI/docs) —
-stage 6 under [#393](https://github.com/gmisner/moreopenrepeater/issues/393).
-Localhost Arc↔USRP translate and audited AMI `ilink` mirroring are in-tree
-(`api.arc_allstar_gateway`, `api.arc_allstar_ami`), **default off**. Production
-ASL voice still uses the existing AllStar path until a **dedicated**
-`LinkAudio` wiring PR ([ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md)).
+Status: **phases 0–6 complete** (lab + AMI + UI + dedicated LinkAudio attach) under
+[#393](https://github.com/gmisner/moreopenrepeater/issues/393).
+Localhost Arc↔USRP translate, audited AMI `ilink` mirroring, and opt-in
+`attach_link_audio` → `set_arc_allstar` are in-tree (`api.arc_allstar_gateway`),
+**default off**. Classic ASL `set_link` / `AllStarAudio` unchanged.
 Parent ADRs: [0010](../adr/0010-arc-inter-repeater-protocol.md),
 [0011](../adr/0011-arc-operations-and-placement.md),
 [0012](../adr/0012-arc-legacy-gateway-profiles.md). Operator notes:
@@ -85,6 +84,7 @@ today.
 | 3 | Map KEYUP/media both ways; GMRS refuse; unkey-on-path-death tests | Done (`arc_allstar_translate`, `tests/api/test_arc_allstar_gateway.py`) |
 | 4 | Optional AMI connect/disconnect mirroring (macros audited) | Done (`arc_allstar_ami`, `arc_allstar_ami_mirror` default off; no `rpt fun`) |
 | 5 | Operator docs + dashboard row | Done (`docs/allstar.md`, Arc page live card + Optional bridges) |
+| 6 | Dedicated `LinkAudio` (`set_arc_allstar`, node `arc-allstar`) | Done (opt-in `attach_link_audio`; never shared Arc peer bus) |
 
 ### AMI mirror notes (phase 4)
 
@@ -101,9 +101,9 @@ today.
   USRP `FRAME_BYTES` (Opus on the Arc face stays deferred).
 - `path_death()` emits USRP unkey + Arc `END` when either face was keyed.
 - `gmrs_mode` → `wanted()` false / `start_lab` raises `gmrs_voice_refused`.
-- Still **does not** attach to core `LinkAudio` or GPIO; production ASL voice
-  continues to use the existing AllStar path until a dedicated-bus wiring PR
-  ([ADR 0012](../adr/0012-arc-legacy-gateway-profiles.md)).
+- Phase 6: `attach_link_audio(service)` (or `start_lab(..., service=…)`) wires
+  a dedicated mixer slot; path death / stop unkeys `RemoteKeyed("arc-allstar")`.
+  Still never owns GPIO/PTT. Classic ASL keeps `set_link`.
 
 ### Operator notes (phase 5)
 

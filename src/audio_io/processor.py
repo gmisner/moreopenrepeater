@@ -153,6 +153,9 @@ class AudioProcessor:
         self._port: Optional[LinkAudio] = None
         self._dmr: Optional[LinkAudio] = None
         self._arc: Optional[LinkAudio] = None
+        self._arc_allstar: Optional[LinkAudio] = None
+        self._arc_dmr_gw: Optional[LinkAudio] = None
+        self._arc_echolink: Optional[LinkAudio] = None
         self._delay = _DelayLine()
         self._dtmf_hang = 0
         self._blocks_since_digit = math.inf
@@ -204,6 +207,18 @@ class AudioProcessor:
     def set_arc(self, arc: Optional[LinkAudio]) -> None:
         """Exchange audio with an Arc peer (api.arc_peer) — one combined Arc RX bus."""
         self._arc = arc
+
+    def set_arc_allstar(self, link: Optional[LinkAudio]) -> None:
+        """Dedicated Arc↔AllStar gateway bus (ADR 0012) — not the shared Arc peer slot."""
+        self._arc_allstar = link
+
+    def set_arc_dmr_gw(self, link: Optional[LinkAudio]) -> None:
+        """Dedicated Arc↔DMR gateway bus (ADR 0012) — not production set_dmr."""
+        self._arc_dmr_gw = link
+
+    def set_arc_echolink(self, link: Optional[LinkAudio]) -> None:
+        """Dedicated Arc↔EchoLink gateway bus (ADR 0012)."""
+        self._arc_echolink = link
 
     def start_capture(self, max_seconds: float) -> None:
         """Keep a copy of received audio (for recording or parrot)."""
@@ -275,10 +290,14 @@ class AudioProcessor:
         port = self._port
         dmr = self._dmr
         arc = self._arc
+        arc_allstar = self._arc_allstar
+        arc_dmr_gw = self._arc_dmr_gw
+        arc_echolink = self._arc_echolink
+        remote = (patch, link, port, dmr, arc, arc_allstar, arc_dmr_gw, arc_echolink)
         # Filtered continuously (not just while repeating) so the filter's
         # history is warm the moment repeating starts. The phone and the
         # node never get the user's CTCSS tone either.
-        voice = self._subaudible_filter.process(block) if encode_hz or patch or link or port or dmr or arc else block
+        voice = self._subaudible_filter.process(block) if encode_hz or any(remote) else block
         repeat_audio = voice if encode_hz else block
         out = np.zeros_like(block)
         if self._ptt and self._repeating and self.settings.local_repeat:
@@ -305,6 +324,18 @@ class AudioProcessor:
             peer = arc.exchange(voice, self.repeating_voice)
             if self._ptt:
                 out += peer
+        if arc_allstar is not None:
+            gw = arc_allstar.exchange(voice, self.repeating_voice)
+            if self._ptt:
+                out += gw
+        if arc_dmr_gw is not None:
+            gw = arc_dmr_gw.exchange(voice, self.repeating_voice)
+            if self._ptt:
+                out += gw
+        if arc_echolink is not None:
+            gw = arc_echolink.exchange(voice, self.repeating_voice)
+            if self._ptt:
+                out += gw
         # A clip keeps the transmitter keyed until it finishes, even if the
         # controller already dropped PTT (e.g. the timeout tone).
         transmitting = self._ptt or self.playing

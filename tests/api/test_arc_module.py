@@ -38,13 +38,13 @@ def test_status_disabled_by_default():
     assert status["started"] is False
     assert status["peers"] == []
     assert status["site_static_key_set"] is False
-    assert status["allstar_gateway"]["phase"] == 5
+    assert status["allstar_gateway"]["phase"] == 6
     assert status["allstar_gateway"]["wired"] is False
     assert status["allstar_gateway"]["ami"]["enabled"] is False
-    assert status["dmr_gateway"]["phase"] == 5
+    assert status["dmr_gateway"]["phase"] == 6
     assert status["dmr_gateway"]["wired"] is False
     assert status["dmr_gateway"]["link"]["enabled"] is False
-    assert status["echolink_gateway"]["phase"] == 5
+    assert status["echolink_gateway"]["phase"] == 6
     assert status["echolink_gateway"]["via"] == "asl_chan_echolink"
     assert status["echolink_gateway"]["link"]["enabled"] is False
 

@@ -36,8 +36,9 @@ OpenArc profiles, and what to build next.
   updated [arc-allstar-gateway.md](../research/arc-allstar-gateway.md).
 - Radio safety unchanged: local TOT/ID/PTT stay in the core; gateway host sees
   plaintext where AEAD ends ([arc-threat-model.md](../research/arc-threat-model.md)).
-- No live RF / core mixer change in the decision PR — wiring dedicated buses is
-  a later, separately reviewed change.
+- Dedicated buses land as opt-in `attach_link_audio` / `set_arc_allstar` /
+  `set_arc_dmr_gw` / `set_arc_echolink` (never `set_arc`); gateways stay default
+  off. Classic AllStar (`set_link`) and DVSwitch (`set_dmr`) slots unchanged.
 
 ## Non-goals
 

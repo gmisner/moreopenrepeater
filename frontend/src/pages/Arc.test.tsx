@@ -247,14 +247,15 @@ describe("Arc", () => {
       ...STATUS,
       allstar_gateway: {
         enabled: true,
-        phase: 5,
+        phase: 6,
         wired: false,
         wanted: true,
         refused: null,
         running: false,
         arc_keyed: false,
         usrp_keyed: false,
-        note: "Phase 5: USRP lab + optional AMI ilink mirror.",
+        link_audio: "dedicated",
+        note: "Phase 6: USRP lab + optional AMI + dedicated LinkAudio.",
         ami: { enabled: false, attached: false },
       },
     });
@@ -269,7 +270,7 @@ describe("Arc", () => {
     await waitFor(() =>
       expect(screen.getByLabelText(/Enable Arc↔AllStar gateway/i)).toBeInTheDocument(),
     );
-    expect(screen.getByText(/Phase 5 · lab stopped · AMI mirror off/i)).toBeInTheDocument();
+    expect(screen.getByText(/Phase 6 · lab stopped · AMI mirror off/i)).toBeInTheDocument();
   });
 
   it("shows DMR and EchoLink gateway status under Optional bridges", async () => {
@@ -277,7 +278,7 @@ describe("Arc", () => {
       ...STATUS,
       dmr_gateway: {
         enabled: true,
-        phase: 5,
+        phase: 6,
         wired: false,
         wanted: true,
         refused: null,
@@ -285,11 +286,11 @@ describe("Arc", () => {
         profile: "openarc.dmr.v0",
         link_audio: "dedicated",
         link: { enabled: false, attached: false },
-        note: "Phase 5",
+        note: "Phase 6",
       },
       echolink_gateway: {
         enabled: true,
-        phase: 5,
+        phase: 6,
         wired: false,
         wanted: true,
         refused: null,
@@ -298,7 +299,7 @@ describe("Arc", () => {
         link_audio: "dedicated",
         via: "asl_chan_echolink",
         link: { enabled: false, attached: false },
-        note: "Phase 5",
+        note: "Phase 6",
       },
     });
     const user = userEvent.setup();
@@ -315,11 +316,11 @@ describe("Arc", () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/Enable Arc↔EchoLink gateway/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/Phase 5 · lab stopped · link mirror off · openarc\.dmr\.v0/i),
+      screen.getByText(/Phase 6 · lab stopped · link mirror off · openarc\.dmr\.v0/i),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        /Phase 5 · lab stopped · link mirror off · via asl_chan_echolink · openarc\.echolink\.v0/i,
+        /Phase 6 · lab stopped · link mirror off · via asl_chan_echolink · openarc\.echolink\.v0/i,
       ),
     ).toBeInTheDocument();
   });

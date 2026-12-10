@@ -55,10 +55,10 @@ async def wait_until(condition, timeout=3.0):
         await asyncio.sleep(0.01)
 
 
-def test_status_phase5_defaults():
+def test_status_phase6_defaults():
     status = gateway_status({})
     assert status["enabled"] is False
-    assert status["phase"] == 5
+    assert status["phase"] == 6
     assert status["wired"] is False
     assert status["wanted"] is False
     assert status["link_audio"] == "dedicated"

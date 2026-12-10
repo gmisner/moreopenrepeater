@@ -13,7 +13,7 @@ from audio_io.engine import AudioEngine
 from controller.state_machine import RECEIVING, RepeaterConfig
 from playout.renderer import ClipRenderer
 
-from test_link_radio import CONFIG as LINK_CONFIG
+from link_rig import CONFIG as LINK_CONFIG
 from test_live_audio import FakePin, FakeStream, ImmediateLoop, feed, tone
 
 RATE = 16000

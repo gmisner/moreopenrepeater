@@ -11,7 +11,7 @@ from api.service import RepeaterService
 from audio_io.capture import capture_input
 from controller.state_machine import RepeaterConfig
 
-from test_link_radio import CONFIG, Rig
+from link_rig import CONFIG, Rig
 from test_live_audio import RATE, FakeCM108, make_live
 
 

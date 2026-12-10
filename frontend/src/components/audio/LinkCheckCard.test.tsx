@@ -13,6 +13,15 @@ import { LinkCheckCard } from "./LinkCheckCard";
 import { linkStages, linkVerdict, radioClock } from "./linkChain";
 import type { AudioDiagnostics, LinkKeyup } from "./types";
 
+const DIRECTION = {
+  waiting_blocks: 0,
+  overwritten_blocks: 0,
+  moved_blocks: 350,
+  last_moved_seconds_ago: 660,
+  queued_ms: 0,
+  dropped_ms: 0,
+  played_ms: 7000,
+};
 const COUNTERS = { dropped_input_blocks: 0, starved_output_blocks: 0, input_overflows: 0, output_underflows: 0 };
 
 function keyup(overrides: Partial<LinkKeyup> = {}): LinkKeyup {
@@ -49,12 +58,21 @@ function snapshot(keyups: LinkKeyup[], link: Partial<AudioDiagnostics["linked_ra
       controller_state: "idle",
       retry_in_seconds: null,
       lost_for_seconds: null,
+      stream_restarts: 0,
       glitch_events: [],
     },
-    linked_radio: { ...side, receiving: false, stream_restarted_seconds_ago: null, ...link },
+    linked_radio: {
+      ...side,
+      receiving: false,
+      stream_restarted_seconds_ago: null,
+      stream_restarts: 0,
+      ptt_keyed_count: 15,
+      ptt_last_keyed_seconds_ago: 660,
+      ...link,
+    },
     crossing: {
-      repeater_to_link: { waiting_blocks: 0, overwritten_blocks: 0, queued_ms: 0, dropped_ms: 0 },
-      link_to_repeater: { waiting_blocks: 0, overwritten_blocks: 0, queued_ms: 0, dropped_ms: 0 },
+      repeater_to_link: { ...DIRECTION },
+      link_to_repeater: { ...DIRECTION },
     },
     link_keyups: keyups,
     meta: { live_audio_enabled: true, link_radio_enabled: true, hints: [], utc_offset_minutes: -300 },

@@ -537,6 +537,7 @@ keeps its readable text line in the log file exactly as before:
 | `audio.open_failed` | error | `target` (`live`, `link_radio` or `monitor`), `exception`, and `recovering` for `live`; `error_code` `audio.open`. The sound card or its pins could not be opened |
 | `audio.restarting` | info | `target` (`live` or `link_radio`): the audio is being reopened after the stream died |
 | `audio.restart_deferred` | warning | `target` (`link_radio`): the stream died again inside the cooldown, so it waits |
+| `link_ptt.keyed`, `link_ptt.released` | info | `target` (`link_radio`): the linked radio's transmitter was keyed or released. The Diagnostics tab counts the key-ups and says how long ago the last one was |
 | `audio.tap_failed` | error | `failures`; `error_code` `audio.tap`. The audio observer (the level meters and monitor) raised. The block was processed and keyed as normal; this logs the first failure and then one in 500 |
 | `audio.block_failed` | error | `target` (`engine` or `monitor`), `exception`; `error_code` `audio.process`. One block of audio failed to process and the worker carried on |
 | `cos.read_failed` | error | `target` (`engine` or `monitor`), `exception`; `error_code` `cos.hardware` |

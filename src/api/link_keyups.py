@@ -98,6 +98,15 @@ class LinkKeyupLog:
             current.in_progress = False
             self._current = None
 
+    @property
+    def count(self) -> int:
+        """Key-ups since the core started, including ones that have left the kept history."""
+        return self._next_id - 1
+
+    def last_started(self) -> Optional[float]:
+        """When the latest key-up began, on the monotonic clock given to `tick`, or None if there has been none."""
+        return self._kept[-1].started_mono if self._kept else None
+
     def snapshot(self) -> list[dict]:
         """Newest first."""
         return [keyup.view() for keyup in reversed(self._kept)]

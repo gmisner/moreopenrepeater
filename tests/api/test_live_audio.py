@@ -827,3 +827,14 @@ def test_a_cm108_that_will_not_unkey_at_startup_is_a_named_error(structured_even
     failed = structured_events.named("cm108.unkey_failed")
     assert len(failed) == 1 and failed[0].error_code == "cm108.unkey"
     assert failed[0].context == {"exception": "PermissionError"}
+
+
+def test_each_reopen_after_a_card_drop_is_counted(card):
+    live, _service, _clock, _engines = make_live(stream=card)
+    assert live.status()["stream_restarts"] == 0
+    card.available = False
+    live._recover_engine()
+    assert live.status()["stream_restarts"] == 1
+    live._loop.timers[-1].run()  # the retry timer: the card is still away, so it tries again
+    assert live.status()["stream_restarts"] == 2
+    live.shutdown()

@@ -90,3 +90,14 @@ def test_keeps_the_newest_first_and_only_so_many():
     ids = [keyup["id"] for keyup in log.snapshot()]
     assert len(ids) == KEYUPS_KEPT
     assert ids[0] == KEYUPS_KEPT + 5 and ids == sorted(ids, reverse=True)
+
+
+def test_the_count_and_last_start_cover_every_key_up_not_only_the_kept_ones():
+    log = LinkKeyupLog()
+    assert log.count == 0 and log.last_started() is None
+    t = 0.0
+    for _ in range(KEYUPS_KEPT + 5):
+        t = key_up(log, start=t + 1.0, blocks=20)
+
+    assert log.count == KEYUPS_KEPT + 5 and len(log.snapshot()) == KEYUPS_KEPT
+    assert log.last_started() is not None and log.last_started() < t

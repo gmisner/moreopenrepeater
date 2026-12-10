@@ -185,19 +185,26 @@ class AudioDiagnosticsRepeater(AudioDiagnosticsCounters):
     controller_state: Optional[str]
     retry_in_seconds: Optional[float]
     lost_for_seconds: Optional[float]
+    stream_restarts: int = 0  # times the audio was reopened (tried again) after a drop, since the core started
     glitch_events: list[AudioGlitchResponse]  # newest first
 
 
 class AudioDiagnosticsLinkedRadio(AudioDiagnosticsCounters):
     receiving: bool
     stream_restarted_seconds_ago: Optional[float]
+    stream_restarts: int = 0  # times the audio was reopened (tried again) after a drop, since the core started
+    ptt_keyed_count: int = 0  # times the linked radio was keyed since the core started
+    ptt_last_keyed_seconds_ago: Optional[float] = None  # None: it has not keyed yet
 
 
 class AudioCrossingDirection(BaseModel):
     waiting_blocks: int  # 20 ms blocks the sending engine has handed over, not yet moved by the pump
     overwritten_blocks: int  # blocks the pump was too late for (the event loop fell behind)
+    moved_blocks: int = 0  # blocks the pump has carried across; zero overwritten means little if this is zero
+    last_moved_seconds_ago: Optional[float] = None  # None: nothing has crossed since the link started
     queued_ms: float  # audio waiting to be played by the receiving engine
     dropped_ms: float  # audio the receiving engine threw away for running too far behind
+    played_ms: float = 0.0  # audio the receiving engine has played out (its transmit side)
 
 
 class AudioCrossing(BaseModel):

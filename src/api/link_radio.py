@@ -168,6 +168,9 @@ class LinkRadio:
         self._repeater_side: Optional[LinkAudio] = None
         self._link_side: Optional[LinkAudio] = None
         self._last_stream_recover = float("-inf")
+        # How often the audio stream died and was restarted since the core started: the evidence that a drop happened.
+        # (How often the link keyed, and when last, comes from the key-up history, so the two cannot disagree.)
+        self._stream_restarts = 0
         # When to try opening the audio again after it would not open (a USB card that has not come back yet).
         self._retry_at: Optional[float] = None
         self._pushed: Optional[tuple] = None
@@ -239,6 +242,11 @@ class LinkRadio:
             "stream_restarted_seconds_ago": (
                 self._monotonic() - self._last_stream_recover if self._last_stream_recover != float("-inf") else None
             ),
+            "stream_restarts": self._stream_restarts,
+            "ptt_keyed_count": self._keyups.count,
+            "ptt_last_keyed_seconds_ago": (
+                self._monotonic() - last_keyed if (last_keyed := self._keyups.last_started()) is not None else None
+            ),
             "crossing": self._crossing(),
             "keyups": self._keyups.snapshot(),
             "utc_offset_minutes": (time.localtime().tm_gmtoff or 0) // 60,
@@ -251,13 +259,18 @@ class LinkRadio:
         if repeater is None or link is None:
             return None
         repeater_stats, link_stats = repeater.stats(), link.stats()
+        now = self._monotonic()
 
         def direction(source: dict, sink: dict) -> dict:
+            last = source["radio_last_moved_at"]
             return {
                 "waiting_blocks": source["radio_blocks_waiting"],
                 "overwritten_blocks": source["radio_blocks_overwritten"],
+                "moved_blocks": source["radio_blocks_moved"],
+                "last_moved_seconds_ago": now - last if last is not None else None,
                 "queued_ms": sink["phone_ms_queued"],
                 "dropped_ms": sink["phone_ms_dropped"],
+                "played_ms": sink["phone_ms_played"],
             }
 
         return {
@@ -320,6 +333,7 @@ class LinkRadio:
         for command in self.controller.update(now, self._sending(), self.receiving):
             if isinstance(command, LinkPTT):
                 engine.processor.set_ptt(command.active)
+                self._note_ptt(command.active)
             elif isinstance(command, LinkPlay):
                 self._play(engine, command.clip)
             elif isinstance(command, LinkIdle):
@@ -329,6 +343,16 @@ class LinkRadio:
             self._service.update_config(link_radio_enabled=False)
             self._service.speak(TTS_PREFIX + "Remote base off.")
         self._maybe_notify()
+
+    def _note_ptt(self, active: bool) -> None:
+        """Log the controller keying or releasing the linked radio. The key-up history (`LinkKeyupLog`) counts what the
+        transmitter did; this is the record of what was asked of it."""
+        if active:
+            log_event(_logger, logging.INFO, "link_ptt.keyed", "linked radio keyed", target="link_radio", facts_in_text=False)
+        else:
+            log_event(
+                _logger, logging.INFO, "link_ptt.released", "linked radio released", target="link_radio", facts_in_text=False,
+            )
 
     def test_ptt(self, seconds: float = 2.0) -> None:
         """Key the linked radio's hardware PTT for a short wiring check."""
@@ -476,6 +500,7 @@ class LinkRadio:
             )
             return
         self._last_stream_recover = now
+        self._stream_restarts += 1
         log_event(
             _logger, logging.INFO, "audio.restarting", "restarting linked radio audio after the stream died", target="link_radio",
             facts_in_text=False,
@@ -528,8 +553,8 @@ class LinkRadio:
                 local_repeat=False,
             )
         )
-        self._link_side = LinkAudio(rate, BRIDGE_RADIO_BLOCKS)
-        self._repeater_side = LinkAudio(rate, BRIDGE_RADIO_BLOCKS)
+        self._link_side = LinkAudio(rate, BRIDGE_RADIO_BLOCKS, clock=self._monotonic)
+        self._repeater_side = LinkAudio(rate, BRIDGE_RADIO_BLOCKS, clock=self._monotonic)
         # Always "repeating", so the far end goes to the repeater whenever its COS is open.
         processor.set_repeating(True)
         processor.set_link(self._link_side)

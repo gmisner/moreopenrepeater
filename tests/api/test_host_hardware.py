@@ -25,7 +25,7 @@ from api.tx_fan import TxFan
 from controller.state_machine import RepeaterConfig
 from api.service import RepeaterService
 
-from test_link_radio import CONFIG as LINK_CONFIG, Rig
+from link_rig import CONFIG as LINK_CONFIG, Rig
 from test_live_audio import FakeHeader, make_live
 from test_monitor_receiver import RATE, FakeInputStream, ImmediateLoop
 from test_serial_ptt import SERIAL_REPEATER, FakeSerial, USB0, make as make_serial

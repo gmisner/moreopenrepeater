@@ -674,6 +674,13 @@ device is not there, the script says so and starts nothing.
 
 Nothing else is widened: no privileged mode, no added capability, not the whole of `/dev`.
 
+**Checking that a link radio's audio gets out.** The link radio runs in the core and the dashboard in the API
+container, so the **Audio → Link check** tab reads the key-up history over the core's status socket, the same way as the
+other hardware pages. It shows, for each time the link keyed, how much voice went into the transmitter, and says what
+the software cannot see past the sound card (the radio interface, the cable, the radio, RF). The times use the core's
+zone (`MOR_TZ`, or the dashboard's Date and time setting). The history is kept in the core's memory, so a core restart
+or an update clears it.
+
 The **GPIO** card on the Audio page (the spare outputs and inputs) is the CM108's own pins, so it works with the PTT
 interface alone and needs none of this. Only header pins do.
 

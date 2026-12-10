@@ -148,6 +148,8 @@ class AudioEngineResponse(BaseModel):
     enabled: bool
     running: bool
     error: Optional[str]
+    ptt_error: Optional[str] = None  # the hardware PTT line failed to key or release (see LiveAudio.status)
+    retry_in_seconds: Optional[float] = None  # until the engine tries to start again after a failure
     input_device: str
     output_device: str
     sample_rate: int

@@ -33,7 +33,9 @@ def test_arc_c_011_noise_ik_round_trip():
 def test_arc_c_012_fingerprint_no_raw_key_in_status():
     """ARC-C-012: status exposes fingerprints, not raw static keys."""
     pytest.importorskip("noise")
+    from api.arc_module import ArcModule
     from api.arc_noise import fingerprint_hex, generate_site_key, public_key_bytes
+    from api.arc_observe import _scrub
     from api.arc_peer import ArcPeerSession
 
     class Sink:
@@ -41,7 +43,8 @@ def test_arc_c_012_fingerprint_no_raw_key_in_status():
             return None
 
     peer = ArcPeerSession(Sink())
-    pub = public_key_bytes(generate_site_key())
+    key = generate_site_key()
+    pub = public_key_bytes(key)
     peer.set_noise_identity(
         pattern="xx",
         local_fingerprint=fingerprint_hex(pub),
@@ -51,7 +54,24 @@ def test_arc_c_012_fingerprint_no_raw_key_in_status():
     status = peer.status()
     assert status["local_fingerprint"] == fingerprint_hex(pub)
     assert "static_key" not in status
+    assert "site_static_key" not in status
     assert pub.hex() not in str(status)
+    assert key.hex() not in str(status)
+
+    # Module status never echoes private key material; only a boolean.
+    secret = key.hex()
+    mod = ArcModule(
+        lambda: {
+            "arc_enabled": True,
+            "arc_site_id": 1,
+            "arc_site_static_key": secret,
+        }
+    )
+    module_status = mod.status()
+    assert module_status["site_static_key_set"] is True
+    assert "arc_site_static_key" not in module_status
+    assert secret not in str(module_status)
+    assert "static_key" not in _scrub({"static_key": secret, "fingerprint": "abcd"})
 
 
 def test_arc_c_013_presence_announce_signal_plane():
@@ -150,17 +170,22 @@ def test_arc_c_015_telemetry_report_signal_plane():
     assert b.status()["last_remote_telemetry"]["status_text"] == "bench"
 
 
-def test_arc_c_016_two_site_bench_script():
-    """ARC-C-016: localhost two-site bench exits 0."""
-    pytest.importorskip("noise")
+def _run_two_site_bench(pattern: str) -> subprocess.CompletedProcess[str]:
     script = ROOT / "spikes" / "arc_two_site_bench.py"
-    proc = subprocess.run(
-        [sys.executable, str(script), "--pattern", "xx", "--timeout", "8"],
+    return subprocess.run(
+        [sys.executable, str(script), "--pattern", pattern, "--timeout", "8"],
         cwd=str(ROOT),
         env={**dict(**{k: v for k, v in __import__("os").environ.items()}), "PYTHONPATH": str(ROOT / "src")},
         capture_output=True,
         text=True,
         timeout=30,
     )
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert "arc_two_site_bench ok" in proc.stdout
+
+
+def test_arc_c_016_two_site_bench_script():
+    """ARC-C-016: localhost two-site bench exits 0 (XX baseline + IK)."""
+    pytest.importorskip("noise")
+    for pattern in ("xx", "ik"):
+        proc = _run_two_site_bench(pattern)
+        assert proc.returncode == 0, f"pattern={pattern}\n{proc.stdout}{proc.stderr}"
+        assert "arc_two_site_bench ok" in proc.stdout

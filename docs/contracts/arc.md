@@ -69,10 +69,10 @@ wraps Noise/media in opaque ARCR. Production crypto is `noiseprotocol` via
 ## Not done yet
 
 - OpenArc CA / public revoke (club CA + hosted deny-list ownership undecided)
-- Arc↔legacy auto-start of dedicated buses from config alone (opt-in
-  `attach_link_audio` / `set_arc_allstar` / `set_arc_dmr_gw` /
-  `set_arc_echolink` are in-tree and default off — ADR
-  [0012](../adr/0012-arc-legacy-gateway-profiles.md))
+- Arc↔legacy **USRP lab auto-bind** from config endpoints (mixer slots now
+  auto-attach when `arc_*_gateway_enabled` via
+  `ArcModule.reconcile_gateway_link_audio`; lab UDP faces stay opt-in
+  `start_lab` — ADR [0012](../adr/0012-arc-legacy-gateway-profiles.md))
 - OEM kit legal (spec freeze, reference-lib license, OpenArc Certified mark —
   [arc-oem-kit-outline.md](../research/arc-oem-kit-outline.md))
 

@@ -37,11 +37,11 @@ v0 cases ARC-C-001…010 remain normative; v1 adds ARC-C-011…016.
 
 | Case | Notes |
 | --- | --- |
-| 011 | IK support is **in progress** under #393; XX remains the day-one baseline (ADR 0010) |
-| 012 | Fingerprint fields expanding on transport/peer status; treat as **in progress** until the test locks redaction |
-| 013–014 | Contract types exist; wire emit/coverage **in progress** / partial |
-| 015 | Phase 3 Meshtastic → `telemetry.report` **landed** on `main`; harness case still to pin |
-| 016 | Bench script + case **planned** — see [arc-two-site-bench.md](arc-two-site-bench.md) |
+| 011 | **Landed** — `test_arc_c_011_noise_ik_round_trip` (XX remains day-one baseline) |
+| 012 | **Landed** — peer + module status omit private keys; fingerprints OK; observe scrub |
+| 013–014 | **Landed** — presence.announce / tg.join over encrypted signal plane |
+| 015 | **Landed** — telemetry.report signal-plane harness case |
+| 016 | **Landed** — `spikes/arc_two_site_bench.py` XX **and** IK exit 0 under pytest |
 
 Do not treat a green local edit as “OEM ready.”
 

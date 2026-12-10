@@ -506,6 +506,26 @@ class ArcModule:
     async def stop_meshtastic(self) -> None:
         self._meshtastic.stop()
 
+    def reconcile_gateway_link_audio(self) -> None:
+        """Attach/detach dedicated LinkAudio buses from gateway enable flags (ADR 0012).
+
+        When ``arc_*_gateway_enabled`` is on and GMRS does not refuse, register the
+        gateway's mixer slot on the live engine. Does not start USRP lab faces —
+        those stay opt-in via ``start_lab``. Safe to call from the Arc reconcile loop.
+        """
+        service = self._service
+        if service is None:
+            return
+        rate = self._sample_rate()
+        for gateway in (self._allstar_gateway, self._dmr_gateway, self._echolink_gateway):
+            if gateway.wanted():
+                try:
+                    gateway.attach_link_audio(service, rate)
+                except RuntimeError as exc:
+                    _logger.warning("arc.gateway_link_audio_refused: %s", exc)
+            else:
+                gateway.detach_link_audio()
+
     def _wanted_session_keys(self) -> list[str]:
         dialable = self.dialable_peers()
         if not dialable:

@@ -76,7 +76,18 @@ class ArcGatewayLinkAudio:
         self.attached = False
 
     def attach(self, service: _LinkEventSink, sample_rate: int) -> None:
-        """Create LinkAudio and register it on the live mixer (default callers stay off)."""
+        """Create LinkAudio and register it on the live mixer (default callers stay off).
+
+        Idempotent when already attached to the same service at the same rate so
+        Arc reconcile can call attach every few seconds without tearing the bus.
+        """
+        if (
+            self.attached
+            and self._service is service
+            and self._link is not None
+            and self._link.sample_rate == sample_rate
+        ):
+            return
         self.detach()
         self._service = service
         self._link = LinkAudio(sample_rate)

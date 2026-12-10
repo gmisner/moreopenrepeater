@@ -43,6 +43,7 @@ from observability import log_event
 from .audio_devices import resolve_audio_device
 from .boards import run_amixer
 from .host_hardware import header_pin_reason, missing_link_interface, serial_port_reason
+from .link_keyups import LinkKeyupLog
 from .mixer import apply_saved_levels
 from .supervise import LoopGuard
 from .tx_limit import link_radio_transmit_limit
@@ -130,6 +131,7 @@ class LinkRadio:
         open_pin: Callable[..., GpioLine] = open_header_pin,
         clock: Callable[[], float] = lambda: asyncio.get_running_loop().time(),
         monotonic: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
         open_serial: Callable[..., GpioLine] = open_serial_line,
         run_mixer: Callable[..., object] = run_amixer,
         capture_input: Callable[..., tuple[np.ndarray, int]] = capture_input,
@@ -153,6 +155,8 @@ class LinkRadio:
         self._run_mixer = run_mixer
         self._clock = clock
         self._monotonic = monotonic
+        self._wall_clock = wall_clock
+        self._keyups = LinkKeyupLog()
         self._pins: list[GpioLine] = []
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._applied: Optional[RepeaterConfig] = None
@@ -164,11 +168,9 @@ class LinkRadio:
         self._repeater_side: Optional[LinkAudio] = None
         self._link_side: Optional[LinkAudio] = None
         self._last_stream_recover = float("-inf")
-        # How often the audio stream died and was restarted, and how often the link was keyed and when last, since the
-        # core started. A restart or a re-keying is the evidence that a drop or a key-up happened.
+        # How often the audio stream died and was restarted since the core started: the evidence that a drop happened.
+        # (How often the link keyed, and when last, comes from the key-up history, so the two cannot disagree.)
         self._stream_restarts = 0
-        self._ptt_keyed = 0
-        self._last_ptt_keyed: Optional[float] = None
         # When to try opening the audio again after it would not open (a USB card that has not come back yet).
         self._retry_at: Optional[float] = None
         self._pushed: Optional[tuple] = None
@@ -241,11 +243,13 @@ class LinkRadio:
                 self._monotonic() - self._last_stream_recover if self._last_stream_recover != float("-inf") else None
             ),
             "stream_restarts": self._stream_restarts,
-            "ptt_keyed_count": self._ptt_keyed,
+            "ptt_keyed_count": self._keyups.count,
             "ptt_last_keyed_seconds_ago": (
-                self._monotonic() - self._last_ptt_keyed if self._last_ptt_keyed is not None else None
+                self._monotonic() - last_keyed if (last_keyed := self._keyups.last_started()) is not None else None
             ),
             "crossing": self._crossing(),
+            "keyups": self._keyups.snapshot(),
+            "utc_offset_minutes": (time.localtime().tm_gmtoff or 0) // 60,
         }
 
     def _crossing(self) -> Optional[dict]:
@@ -296,7 +300,12 @@ class LinkRadio:
         repeater, link = self._repeater_side, self._link_side
         if repeater is None or link is None:
             return
+        now = self._monotonic()
+        engine = self.engine
+        self._keyups.tick(engine is not None and engine.transmitting, now, self._wall_clock())
         while (block := repeater.take_radio()) is not None:
+            if block.size:
+                self._keyups.voice(float(np.max(np.abs(block))), now)
             link.add_phone(block)
         while (block := link.take_radio()) is not None:
             repeater.add_phone(block)
@@ -336,10 +345,9 @@ class LinkRadio:
         self._maybe_notify()
 
     def _note_ptt(self, active: bool) -> None:
-        """Count and log the linked radio keying or releasing, so a test shows whether the link transmitted at all."""
+        """Log the controller keying or releasing the linked radio. The key-up history (`LinkKeyupLog`) counts what the
+        transmitter did; this is the record of what was asked of it."""
         if active:
-            self._ptt_keyed += 1
-            self._last_ptt_keyed = self._monotonic()
             log_event(_logger, logging.INFO, "link_ptt.keyed", "linked radio keyed", target="link_radio", facts_in_text=False)
         else:
             log_event(

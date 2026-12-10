@@ -145,3 +145,35 @@ def test_a_change_in_the_core_shows_up_at_the_next_read(core, sock_dir, monkeypa
             await remote.stop()
 
     run(core, sock_dir, scenario)
+
+
+def test_the_link_key_up_history_reaches_the_api_across_the_socket(core, sock_dir, monkeypatch):
+    """The container install runs the link radio in the core and the dashboard in the API, so the key-up
+    history has to survive the core's JSON status and the API's read of it, not only the in-process status."""
+    from api.audio_diagnostics import audio_diagnostics
+    from api.link_keyups import LinkKeyupLog
+
+    log = LinkKeyupLog()
+    log.tick(True, 0.0, 1_700_000_000.0)
+    for i in range(50):
+        log.voice(0.5, i * 0.02)  # a second of voice
+    log.tick(False, 1.2, 1_700_000_001.2)
+    sent = {"enabled": True, "running": True, "error": None, "keyups": log.snapshot(), "utc_offset_minutes": -300}
+    monkeypatch.setattr(core.runtime.link_radio, "status", lambda: dict(sent))
+
+    async def scenario(path, server):
+        remote = RemoteCore(path)
+        remote.start()
+        try:
+            await until(lambda: remote._hardware_at is not None)
+            return remote.hardware_status("link_radio")
+        finally:
+            await remote.stop()
+
+    seen = run(core, sock_dir, scenario)
+    assert seen["keyups"] == sent["keyups"] and seen["utc_offset_minutes"] == -300
+
+    snapshot = audio_diagnostics({}, seen, [], controller_state=None, now=1_700_000_002.0)
+    [keyup] = snapshot["link_keyups"]
+    assert keyup["voice_ms"] == 1000 and keyup["result"] == "voice"
+    assert snapshot["meta"]["utc_offset_minutes"] == -300

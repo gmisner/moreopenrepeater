@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import {
   AudioDiagnosticsCard,
+  LinkCheckCard,
   ENGINE_DEFAULTS,
   ENGINE_KEYS,
   GLITCH_SHORT,
@@ -44,7 +45,7 @@ import { DigirigTroubleshootWizard } from "../wizard/DigirigTroubleshootWizard";
 import { useSetupWizard } from "../wizard/SetupWizard";
 import { labeled } from "../components/FieldHint";
 
-const AUDIO_TABS = ["sounds", "radio", "linked", "pins", "diagnostics"];
+const AUDIO_TABS = ["sounds", "radio", "linked", "pins", "diagnostics", "link-check"];
 
 export function Audio() {
   const [tab, setTab] = useState<string>(() => {
@@ -405,6 +406,7 @@ export function Audio() {
           <Tabs.Tab value="linked">Linked radio</Tabs.Tab>
           <Tabs.Tab value="pins">Pins and outputs</Tabs.Tab>
           <Tabs.Tab value="diagnostics">Diagnostics</Tabs.Tab>
+          <Tabs.Tab value="link-check">Link check</Tabs.Tab>
         </Tabs.List>
         <AudioHardwareCards assets={assets} reloadAssets={loadAssets} canWrite={!isViewer}>
           {({ pins, library }) => (
@@ -533,6 +535,9 @@ export function Audio() {
               </Tabs.Panel>
               <Tabs.Panel value="diagnostics" pt="md">
                 <AudioDiagnosticsCard active={tab === "diagnostics"} />
+              </Tabs.Panel>
+              <Tabs.Panel value="link-check" pt="md">
+                <LinkCheckCard active={tab === "link-check"} />
               </Tabs.Panel>
             </>
           )}

@@ -633,6 +633,23 @@ USB bus itself, so work the hardware list above. Counters that climb on
 **Copy JSON** to paste a snapshot into an issue, and **Troubleshoot link /
 Digirig** on the same page to walk the wiring.
 
+**Voice keys the link but the far end hears nothing or static: Audio → Link
+check.** The software can only measure up to the linked radio's sound card, so
+this tab draws the path (repeater receive, bridge, link sound card) in solid
+boxes and everything past it (Digirig and cable, radio mic and RF, the far
+repeater) dashed, as "needs a listener". Its key-up table lists the last 50
+times the link keyed, with the seconds of **voice** each carried. Voice counts
+only speech the repeater sent to the link, not the link's own CTCSS tone, so a
+key-up with only tone shows no voice. Short taps on the mic do that: the
+carrier stays open about a second after speech, so the link keys with no voice
+in it. Talk for a few seconds, and if a key-up shows several seconds of voice
+but the far side still hears static or nothing, the trouble is after the sound
+card. Work the checklist on the tab (a second radio beside the linked radio,
+a hand-key test, power setting, cable and plug) and use **Copy report** to
+paste the result into an issue. The history is in memory, so a core restart
+clears it. Times show your browser's clock, with the radio's own clock beside
+them when it is in another zone.
+
 When the bus still dies mid-key, software can soften the failure:
 [#96](https://github.com/gmisner/moreopenrepeater/issues/96) recovers
 CM108/AIOC hidraw after a USB drop without a full service restart;

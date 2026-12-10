@@ -82,7 +82,8 @@ function snapshot(linkOverflows: number): AudioDiagnostics {
         played_ms: 0,
       },
     },
-    meta: { live_audio_enabled: true, link_radio_enabled: true, hints: [] },
+    link_keyups: [],
+    meta: { live_audio_enabled: true, link_radio_enabled: true, hints: [], utc_offset_minutes: 0 },
   };
 }
 

@@ -35,7 +35,9 @@ def test_with_both_engines_off_the_snapshot_says_so():
     assert repeater["rx_level_db"] <= -100 and link["rx_level_db"] <= -100
     assert repeater["glitch_events"] == [] and repeater["controller_state"] == "idle"
     assert body["crossing"] is None
-    assert body["meta"] == {"live_audio_enabled": False, "link_radio_enabled": False, "hints": []}
+    assert body["link_keyups"] == []
+    assert body["meta"]["live_audio_enabled"] is False and body["meta"]["link_radio_enabled"] is False
+    assert body["meta"]["hints"] == [] and isinstance(body["meta"]["utc_offset_minutes"], int)
 
 
 def test_with_only_the_repeater_running_its_counters_and_glitches_are_listed():
@@ -85,7 +87,8 @@ def test_with_both_running_the_link_side_has_all_four_counters_and_the_crossing(
     assert (link["stream_restarts"], link["ptt_keyed_count"], link["ptt_last_keyed_seconds_ago"]) == (0, 0, None)
     assert body["repeater"]["stream_restarts"] == 0
     assert crossing["link_to_repeater"]["queued_ms"] > 0  # far-end audio moved across, not yet played
-    assert body["meta"] == {"live_audio_enabled": True, "link_radio_enabled": True, "hints": []}
+    assert body["meta"]["live_audio_enabled"] is True and body["meta"]["link_radio_enabled"] is True
+    assert body["meta"]["hints"] == [] and isinstance(body["meta"]["utc_offset_minutes"], int)
 
 
 def test_link_radio_endpoint_now_has_the_overflow_and_underflow_counters():

@@ -150,6 +150,7 @@ class AudioEngineResponse(BaseModel):
     error: Optional[str]
     ptt_error: Optional[str] = None  # the hardware PTT line failed to key or release (see LiveAudio.status)
     retry_in_seconds: Optional[float] = None  # until the engine tries to start again after a failure
+    stream_restarts: int = 0  # times the audio was reopened after a drop, since the core started
     input_device: str
     output_device: str
     sample_rate: int
@@ -165,7 +166,6 @@ class AudioEngineResponse(BaseModel):
     hardware_ptt: Optional[str]  # "cm108", "gpio" or "serial"
     listeners: int = 0
     lost_for_seconds: Optional[float] = None  # the sound card dropped out under a running engine and is not back
-    stream_restarts: int = 0  # times the audio was reopened after a drop, since the core started
 
 
 class AudioDiagnosticsCounters(BaseModel):
@@ -215,9 +215,20 @@ class AudioCrossing(BaseModel):
     link_to_repeater: AudioCrossingDirection
 
 
+class AudioLinkKeyup(BaseModel):
+    id: int
+    started_at: float  # seconds since the epoch
+    keyed_ms: int
+    voice_ms: int  # voice offered to the linked radio during the key-up; its own CTCSS tone is not counted
+    peak_db: float  # loudest voice block, -120 when there was none
+    in_progress: bool
+    result: Literal["voice", "no_voice"]
+
+
 class AudioDiagnosticsMeta(BaseModel):
     live_audio_enabled: bool
     link_radio_enabled: bool
+    utc_offset_minutes: int = 0  # the radio's own time zone
     hints: list[str]  # stream drops and restarts already tracked, in plain words
 
 
@@ -227,6 +238,7 @@ class AudioDiagnosticsResponse(BaseModel):
     repeater: AudioDiagnosticsRepeater
     linked_radio: AudioDiagnosticsLinkedRadio
     crossing: Optional[AudioCrossing]  # None while the linked radio is not running
+    link_keyups: list[AudioLinkKeyup] = []  # newest first
     meta: AudioDiagnosticsMeta
 
 

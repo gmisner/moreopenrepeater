@@ -6,6 +6,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from .audio import AudioLinkKeyup
 from .types import HOMEASSISTANT_TARGET, TranscriptionEngine
 
 class AuditEntryResponse(BaseModel):
@@ -202,6 +203,11 @@ class LinkRadioStatus(BaseModel):
     mode: Literal["link", "remote_base"] = "link"
     rig_error: Optional[str] = None  # remote base CAT control
     tuned: bool = False  # the radio was set to the saved frequency, shift and tone
+    stream_restarts: int = 0  # times the audio was reopened after a drop, since the core started
+    ptt_keyed_count: int = 0  # key-ups of the linked radio's transmitter still in the history
+    ptt_last_keyed_seconds_ago: Optional[float] = None
+    keyups: list[AudioLinkKeyup] = []  # newest first
+    utc_offset_minutes: int = 0  # the radio's clock, so key-up times read in local time
 
 
 class MonitorReceiverStatus(BaseModel):

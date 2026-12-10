@@ -45,6 +45,7 @@ maps Arc media/control toward that world — not a second full EchoLink stack.
 | 4 | Connect/disconnect mapping (audited; no blind DTMF macros) | Done (`arc_echolink_link_mirror`) |
 | 5 | Operator docs + dashboard live card | Done (Arc page + this note) |
 | 6 | Dedicated `LinkAudio` (`set_arc_echolink`, node `arc-echolink`) | Done (opt-in attach) |
+| 7 | Config auto-attach mixer slot when enabled | Done (`reconcile_gateway_link_audio`) |
 
 ### Link mirror notes (phase 4)
 

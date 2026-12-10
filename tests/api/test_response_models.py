@@ -142,6 +142,9 @@ def test_no_get_route_drops_a_key_its_handler_returns(monkeypatch):
 LINK_RADIO_INTERNAL = {
     "crossing": "served by GET /api/audio/diagnostics, which reads LinkRadio.status() itself",
     "stream_restarted_seconds_ago": "served by GET /api/audio/diagnostics, which reads LinkRadio.status() itself",
+    "stream_restarts": "served by GET /api/audio/diagnostics, which reads LinkRadio.status() itself",
+    "ptt_keyed_count": "served by GET /api/audio/diagnostics, which reads LinkRadio.status() itself",
+    "ptt_last_keyed_seconds_ago": "served by GET /api/audio/diagnostics, which reads LinkRadio.status() itself",
 }
 
 

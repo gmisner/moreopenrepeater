@@ -165,6 +165,7 @@ class AudioEngineResponse(BaseModel):
     hardware_ptt: Optional[str]  # "cm108", "gpio" or "serial"
     listeners: int = 0
     lost_for_seconds: Optional[float] = None  # the sound card dropped out under a running engine and is not back
+    stream_restarts: int = 0  # times the audio was reopened after a drop, since the core started
 
 
 class AudioDiagnosticsCounters(BaseModel):

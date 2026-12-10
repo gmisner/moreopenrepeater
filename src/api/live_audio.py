@@ -238,6 +238,7 @@ class LiveAudio:
         # Audio glitches with what the repeater was doing, newest last.
         self.glitches: collections.deque[dict] = collections.deque(maxlen=GLITCHES_KEPT)
         self._last_stream_recover = float("-inf")
+        self._stream_restarts = 0  # times the audio was reopened (tried again) after a drop, since the core started
         self._retry_delay = STREAM_RECOVER_COOLDOWN
         self._retry_at: Optional[float] = None
         self._retry_handle: Optional[asyncio.TimerHandle] = None
@@ -333,6 +334,7 @@ class LiveAudio:
             "ptt_error": (engine.ptt_error if engine else None) or self._stopped_ptt_error,
             "retry_in_seconds": max(0.0, retry_at - self._monotonic()) if retry_at is not None else None,
             "lost_for_seconds": self._monotonic() - lost_at if lost_at is not None else None,
+            "stream_restarts": self._stream_restarts,
             "input_device": config.audio_input_device,
             "output_device": config.audio_output_device,
             "sample_rate": self._renderer.sample_rate,
@@ -641,6 +643,7 @@ class LiveAudio:
         self._retry_handle = None
         self._retry_at = None
         self._last_stream_recover = self._monotonic()
+        self._stream_restarts += 1
         log_event(_logger, logging.INFO, "audio.restarting", "restarting live audio after the stream died", target="live", facts_in_text=False)
         self._start_engine(config, recovering=True)
         if self.engine is None:

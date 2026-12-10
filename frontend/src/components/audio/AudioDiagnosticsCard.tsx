@@ -34,6 +34,14 @@ function rateText(side: Side): string {
   return `device ${device / 1000} kHz → ${side.sample_rate / 1000} kHz`;
 }
 
+/** "never", "12 s ago", "3 min ago": how long ago something last happened. */
+export function agoText(seconds: number | null): string {
+  if (seconds == null) return "never";
+  if (seconds < 90) return `${Math.max(0, Math.round(seconds))} s ago`;
+  if (seconds < 5400) return `${Math.round(seconds / 60)} min ago`;
+  return `${Math.round(seconds / 3600)} h ago`;
+}
+
 function SideCard({
   title,
   side,
@@ -104,6 +112,26 @@ function SideCard({
                 </Table.Tr>
               );
             })}
+            <Table.Tr>
+              <Table.Td>Audio restarts since the core started</Table.Td>
+              <Table.Td className="mor-num" ta="right">
+                {side.stream_restarts}
+              </Table.Td>
+              <Table.Td />
+            </Table.Tr>
+            {"ptt_keyed_count" in side ? (
+              <Table.Tr>
+                <Table.Td>Times keyed since the core started</Table.Td>
+                <Table.Td className="mor-num" ta="right">
+                  {side.ptt_keyed_count}
+                </Table.Td>
+                <Table.Td w={110}>
+                  <Text size="xs" c="dimmed">
+                    last {agoText(side.ptt_last_keyed_seconds_ago)}
+                  </Text>
+                </Table.Td>
+              </Table.Tr>
+            ) : null}
           </Table.Tbody>
         </Table>
       </Stack>
@@ -117,6 +145,12 @@ function CrossingRow({ label, direction }: { label: string; direction: AudioCros
       <Table.Td>{label}</Table.Td>
       <Table.Td className="mor-num">{direction.waiting_blocks}</Table.Td>
       <Table.Td className="mor-num">{direction.overwritten_blocks}</Table.Td>
+      <Table.Td className="mor-num">
+        {direction.moved_blocks === 0
+          ? "none yet"
+          : `${direction.moved_blocks} (last ${agoText(direction.last_moved_seconds_ago)})`}
+      </Table.Td>
+      <Table.Td className="mor-num">{direction.played_ms.toFixed(0)} ms</Table.Td>
       <Table.Td className="mor-num">{direction.queued_ms.toFixed(0)} ms</Table.Td>
       <Table.Td className="mor-num">{direction.dropped_ms.toFixed(0)} ms</Table.Td>
     </Table.Tr>
@@ -240,7 +274,9 @@ export function AudioDiagnosticsCard({ active }: { active: boolean }) {
                   "Between the two radios",
                   <>
                     Audio crosses between the repeater and the linked radio in 20 ms blocks. Late blocks mean the
-                    software fell behind; dropped audio means one side was running ahead of the other.
+                    software fell behind; dropped audio means one side was running ahead of the other. Zero late and
+                    dropped only counts if audio crossed: check Crossed and Played out went up while someone was
+                    talking.
                   </>,
                 )}
               </Text>
@@ -251,6 +287,8 @@ export function AudioDiagnosticsCard({ active }: { active: boolean }) {
                       <Table.Th>Direction</Table.Th>
                       <Table.Th>Waiting</Table.Th>
                       <Table.Th>Late blocks</Table.Th>
+                      <Table.Th>Crossed</Table.Th>
+                      <Table.Th>Played out</Table.Th>
                       <Table.Th>Queued</Table.Th>
                       <Table.Th>Dropped</Table.Th>
                     </Table.Tr>

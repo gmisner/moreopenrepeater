@@ -31,6 +31,7 @@ function snapshot(linkOverflows: number): AudioDiagnostics {
       controller_state: "idle",
       retry_in_seconds: null,
       lost_for_seconds: null,
+      stream_restarts: 0,
       ...COUNTERS,
       starved_output_blocks: 2,
       glitch_events: [
@@ -55,12 +56,31 @@ function snapshot(linkOverflows: number): AudioDiagnostics {
       transmitting: true,
       receiving: false,
       stream_restarted_seconds_ago: null,
+      stream_restarts: 2,
+      ptt_keyed_count: 4,
+      ptt_last_keyed_seconds_ago: 30,
       ...COUNTERS,
       input_overflows: linkOverflows,
     },
     crossing: {
-      repeater_to_link: { waiting_blocks: 1, overwritten_blocks: 0, queued_ms: 0, dropped_ms: 0 },
-      link_to_repeater: { waiting_blocks: 0, overwritten_blocks: 3, queued_ms: 40, dropped_ms: 0 },
+      repeater_to_link: {
+        waiting_blocks: 1,
+        overwritten_blocks: 0,
+        moved_blocks: 400,
+        last_moved_seconds_ago: 12,
+        queued_ms: 0,
+        dropped_ms: 0,
+        played_ms: 8000,
+      },
+      link_to_repeater: {
+        waiting_blocks: 0,
+        overwritten_blocks: 3,
+        moved_blocks: 0,
+        last_moved_seconds_ago: null,
+        queued_ms: 40,
+        dropped_ms: 0,
+        played_ms: 0,
+      },
     },
     meta: { live_audio_enabled: true, link_radio_enabled: true, hints: [] },
   };
@@ -96,6 +116,22 @@ describe("AudioDiagnosticsCard", () => {
     expect(screen.getByText("courtesy tone")).toBeInTheDocument();
     expect(screen.getByText("Linked radio → repeater")).toBeInTheDocument();
     expect(api).toHaveBeenCalledWith("/api/audio/diagnostics");
+  });
+
+  it("shows how much audio crossed, the link's key-ups and the audio restarts", async () => {
+    vi.mocked(api).mockResolvedValue(snapshot(0));
+    renderCard();
+
+    const link = (await screen.findByRole("heading", { name: "Linked radio" })).closest(".mantine-Card-root");
+    expect(within(link as HTMLElement).getByText("Times keyed since the core started")).toBeInTheDocument();
+    expect(within(link as HTMLElement).getByText("4")).toBeInTheDocument();
+    expect(within(link as HTMLElement).getByText("last 30 s ago")).toBeInTheDocument();
+    expect(within(link as HTMLElement).getByText("2")).toBeInTheDocument(); // audio restarts
+    const repeater = screen.getByRole("heading", { name: "Repeater" }).closest(".mantine-Card-root");
+    expect(within(repeater as HTMLElement).queryByText("Times keyed since the core started")).toBeNull();
+    expect(screen.getByText("400 (last 12 s ago)")).toBeInTheDocument();
+    expect(screen.getByText("none yet")).toBeInTheDocument();
+    expect(screen.getByText("8000 ms")).toBeInTheDocument();
   });
 
   it("marks counters that went up since the last reading", async () => {

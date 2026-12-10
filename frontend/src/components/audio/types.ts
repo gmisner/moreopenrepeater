@@ -94,8 +94,11 @@ type DiagnosticsSide = Record<GlitchCounter, number> & {
 export type AudioCrossingDirection = {
   waiting_blocks: number;
   overwritten_blocks: number;
+  moved_blocks: number;
+  last_moved_seconds_ago: number | null;
   queued_ms: number;
   dropped_ms: number;
+  played_ms: number;
 };
 
 /** GET /api/audio/diagnostics: both audio engines side by side. */
@@ -107,11 +110,15 @@ export type AudioDiagnostics = {
     controller_state: string | null;
     retry_in_seconds: number | null;
     lost_for_seconds: number | null;
+    stream_restarts: number;
     glitch_events: AudioGlitchEvent[];
   };
   linked_radio: DiagnosticsSide & {
     receiving: boolean;
     stream_restarted_seconds_ago: number | null;
+    stream_restarts: number;
+    ptt_keyed_count: number;
+    ptt_last_keyed_seconds_ago: number | null;
   };
   crossing: { repeater_to_link: AudioCrossingDirection; link_to_repeater: AudioCrossingDirection } | null;
   meta: { live_audio_enabled: boolean; link_radio_enabled: boolean; hints: string[] };

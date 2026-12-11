@@ -25,6 +25,9 @@ def test_default_config_is_disabled():
     assert cfg.arc.arc_allstar_gateway_enabled is False
     assert cfg.arc.arc_dmr_gateway_enabled is False
     assert cfg.arc.arc_echolink_gateway_enabled is False
+    assert cfg.arc.arc_allstar_lab_usrp_node == ""
+    assert cfg.arc.arc_dmr_lab_usrp_node == ""
+    assert cfg.arc.arc_echolink_lab_usrp_node == ""
 
 
 def test_status_disabled_by_default():
@@ -153,3 +156,76 @@ def test_reconcile_gateway_link_audio_skips_gmrs():
     mod.reconcile_gateway_link_audio()
     assert mod.status()["dmr_gateway"]["wanted"] is False
     assert mod.status()["dmr_gateway"]["link_audio"] == "dedicated"
+
+
+def test_reconcile_gateway_labs_requires_endpoints():
+    """Enable alone does not open lab UDP; node + arc_peer host:port required (ADR 0013)."""
+    import asyncio
+
+    class FakeService:
+        audio_output = type("O", (), {})()
+        renderer = type("R", (), {"sample_rate": 16000})()
+
+        def handle_link_event(self, event) -> None:
+            return None
+
+    async def scenario() -> None:
+        cfg = {"arc_dmr_gateway_enabled": True}
+        mod = ArcModule(lambda: cfg, service=FakeService())
+        await mod.reconcile_gateway_labs()
+        assert mod.status()["dmr_gateway"]["running"] is False
+
+        cfg["arc_dmr_lab_usrp_node"] = "127.0.0.1:34111"
+        cfg["arc_dmr_lab_arc_peer"] = "127.0.0.1:32111"
+        await mod.reconcile_gateway_labs()
+        assert mod.status()["dmr_gateway"]["running"] is True
+        assert mod._lab_bindings.get("dmr") == ("", "127.0.0.1:34111", "127.0.0.1:32111")
+
+        # Idempotent — same key leaves the lab running.
+        await mod.reconcile_gateway_labs()
+        assert mod.status()["dmr_gateway"]["running"] is True
+
+        cfg["arc_dmr_lab_usrp_node"] = ""
+        await mod.reconcile_gateway_labs()
+        assert mod.status()["dmr_gateway"]["running"] is False
+        assert "dmr" not in mod._lab_bindings
+
+    asyncio.run(scenario())
+
+
+def test_reconcile_gateway_labs_skips_gmrs():
+    import asyncio
+
+    class FakeService:
+        audio_output = type("O", (), {})()
+        renderer = type("R", (), {"sample_rate": 16000})()
+
+        def handle_link_event(self, event) -> None:
+            return None
+
+    async def scenario() -> None:
+        mod = ArcModule(
+            lambda: {
+                "arc_dmr_gateway_enabled": True,
+                "gmrs_mode": True,
+                "arc_dmr_lab_usrp_node": "127.0.0.1:34111",
+                "arc_dmr_lab_arc_peer": "127.0.0.1:32111",
+            },
+            service=FakeService(),
+        )
+        await mod.reconcile_gateway_labs()
+        assert mod.status()["dmr_gateway"]["wanted"] is False
+        assert mod.status()["dmr_gateway"]["running"] is False
+
+    asyncio.run(scenario())
+
+
+def test_parse_host_port():
+    from api.arc_usrp_lab import parse_host_port
+
+    assert parse_host_port("") is None
+    assert parse_host_port("bogus") is None
+    assert parse_host_port(":abc") is None
+    assert parse_host_port("127.0.0.1:99999") is None
+    assert parse_host_port("127.0.0.1:34101") == ("127.0.0.1", 34101)
+    assert parse_host_port(":0") == ("127.0.0.1", 0)

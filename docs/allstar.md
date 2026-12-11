@@ -296,13 +296,16 @@ On the Arc page:
 - A live **AllStar gateway** card appears when the gateway is enabled
   (lab idle/running, AMI mirror state, translate-face keyup).
 - Settings live under **Optional bridges**:
-  - **Enable Arc↔AllStar gateway** — status + localhost USRP lab only until a
-    later `LinkAudio` wiring decision.
+  - **Enable Arc↔AllStar gateway** — status + dedicated LinkAudio auto-attach
+    when enabled (ADR 0012).
   - **Mirror Arc link commands over AMI** — maps Arc `link.connect` /
     `link.disconnect` to AllStar `ilink` (connect / monitor / disconnect).
     Never runs `rpt fun` / DTMF macros from Arc.
   - **Allow AMI disconnect-all** — off by default; when on, Arc
     `link.disconnect_all` may clear every AllStar link.
+  - **Lab USRP listen / node / Arc peer** (`host:port`) — config auto-bind
+    for localhost translate (ADR 0013). Empty node/peer keeps lab UDP off;
+    enable alone does not open sockets. Stay off production USRP 34001.
 
 GMRS mode refuses the voice gateway. The AMI mirror stays inject-only: the
 gateway does not open AMI by itself; a `NodeLinkClient` (or lab fake) must be

@@ -42,6 +42,7 @@ for OpenArc, and without folding DMR PTT policy into the MOR core.
 | 5 | Operator docs + dashboard row | Done (`docs/dmr.md`, Arc live card) |
 | 6 | Dedicated `LinkAudio` (`set_arc_dmr_gw`, node `arc-dmr`) | Done (opt-in; not production `set_dmr`) |
 | 7 | Config auto-attach mixer slot when enabled | Done (`reconcile_gateway_link_audio`; not production `set_dmr`) |
+| 8 | Config USRP lab auto-bind from endpoints | Done (`reconcile_gateway_labs` / ADR [0013](../adr/0013-arc-gateway-lab-autobind.md); empty = off) |
 
 ### Link mirror notes (phase 4)
 

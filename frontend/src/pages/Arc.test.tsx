@@ -324,4 +324,32 @@ describe("Arc", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("saves lab USRP auto-bind endpoints under Optional bridges", async () => {
+    const user = userEvent.setup();
+    const save = vi.fn().mockResolvedValue({});
+    renderArc(
+      {
+        arc_allstar_gateway_enabled: true,
+        arc_allstar_lab_usrp_listen: "",
+        arc_allstar_lab_usrp_node: "",
+        arc_allstar_lab_arc_peer: "",
+      },
+      save,
+    );
+
+    await waitFor(() => expect(screen.getByText(/^Optional bridges$/i)).toBeInTheDocument());
+    await user.click(screen.getByText(/^Optional bridges$/i));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /^Lab USRP node/i })).toBeInTheDocument(),
+    );
+    await user.type(screen.getByRole("textbox", { name: /^Lab USRP node/i }), "127.0.0.1:34001");
+    await user.type(screen.getByRole("textbox", { name: /^Lab Arc peer/i }), "127.0.0.1:32101");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const patch = save.mock.calls[0][0] as Config;
+    expect(patch.arc_allstar_lab_usrp_node).toBe("127.0.0.1:34001");
+    expect(patch.arc_allstar_lab_arc_peer).toBe("127.0.0.1:32101");
+  });
 });

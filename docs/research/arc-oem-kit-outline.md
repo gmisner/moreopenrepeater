@@ -5,7 +5,8 @@ Status: **research outline only** — stage 7 under
 cert mark registration, or reference-lib license text has been approved.
 Commercial counsel must review before any public kit. Parent product decisions:
 ADR [0010](../adr/0010-arc-inter-repeater-protocol.md) /
-[0011](../adr/0011-arc-operations-and-placement.md).
+[0011](../adr/0011-arc-operations-and-placement.md). Proposed legal defaults:
+ADR [0016](../adr/0016-openarc-oem-kit-legal.md).
 
 This is not legal advice.
 
@@ -77,7 +78,8 @@ from AllStar/app_rpt or EchoLink clean-room fog.
 
 Full MOR controller license stays as today; only the extractable protocol
 library + conformance runner need the OEM-friendly choice. **Decision:
-deferred** pending counsel.
+proposed Apache-2.0** in ADR [0016](../adr/0016-openarc-oem-kit-legal.md);
+still pending counsel accept.
 
 ## Optional hosted directory / relay
 

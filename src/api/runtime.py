@@ -1342,7 +1342,8 @@ class AppRuntime:
                     elif arc_mesh_started:
                         await arc.stop_meshtastic()
                         arc_mesh_started = False
-                    # Dedicated LinkAudio slots from gateway enable flags (never set_arc).
+                    # Dedicated LinkAudio slots + optional USRP lab bind (never set_arc).
+                    await arc.reconcile_gateway_labs()
                     arc.reconcile_gateway_link_audio()
 
                 async def arc_reconcile_loop() -> None:

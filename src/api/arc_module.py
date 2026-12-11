@@ -66,6 +66,8 @@ class ArcModule:
         self._allstar_gateway = ArcAllStarGateway(config)
         self._dmr_gateway = ArcDmrGateway(config)
         self._echolink_gateway = ArcEchoLinkGateway(config)
+        # Last successfully bound lab endpoint key per gateway (ADR 0013).
+        self._lab_bindings: dict[str, tuple[str, str, str]] = {}
         if service is not None:
             self._rebuild_sessions()
 
@@ -510,8 +512,7 @@ class ArcModule:
         """Attach/detach dedicated LinkAudio buses from gateway enable flags (ADR 0012).
 
         When ``arc_*_gateway_enabled`` is on and GMRS does not refuse, register the
-        gateway's mixer slot on the live engine. Does not start USRP lab faces —
-        those stay opt-in via ``start_lab``. Safe to call from the Arc reconcile loop.
+        gateway's mixer slot on the live engine. Safe to call from the Arc reconcile loop.
         """
         service = self._service
         if service is None:
@@ -525,6 +526,68 @@ class ArcModule:
                     _logger.warning("arc.gateway_link_audio_refused: %s", exc)
             else:
                 gateway.detach_link_audio()
+
+    def _lab_endpoint_key(self, prefix: str) -> Optional[tuple[str, str, str]]:
+        """Return (listen, node, arc_peer) strings when node + arc_peer are set."""
+        from .arc_usrp_lab import parse_host_port
+
+        node = str(self._field(f"arc_{prefix}_lab_usrp_node", "") or "").strip()
+        peer = str(self._field(f"arc_{prefix}_lab_arc_peer", "") or "").strip()
+        if parse_host_port(node) is None or parse_host_port(peer) is None:
+            return None
+        listen = str(self._field(f"arc_{prefix}_lab_usrp_listen", "") or "").strip()
+        if listen and parse_host_port(listen) is None:
+            return None
+        return (listen, node, peer)
+
+    async def reconcile_gateway_labs(self) -> None:
+        """Start/stop USRP translate labs from config endpoints (ADR 0013).
+
+        Enable alone does not open sockets — ``lab_usrp_node`` and ``lab_arc_peer``
+        must be non-empty ``host:port``. Empty clears / stops. GMRS refuse skips.
+        Idempotent when the binding key is unchanged and the lab is already running.
+        """
+        from .arc_usrp_lab import parse_host_port
+
+        service = self._service
+        rate = self._sample_rate()
+        gateways = (
+            ("allstar", self._allstar_gateway),
+            ("dmr", self._dmr_gateway),
+            ("echolink", self._echolink_gateway),
+        )
+        for prefix, gateway in gateways:
+            key = self._lab_endpoint_key(prefix) if gateway.wanted() else None
+            running = bool(gateway.status().get("running"))
+            if key is None:
+                if running or prefix in self._lab_bindings:
+                    await gateway.stop()
+                    self._lab_bindings.pop(prefix, None)
+                continue
+            if running and self._lab_bindings.get(prefix) == key:
+                continue
+            listen_raw, node_raw, peer_raw = key
+            usrp_node = parse_host_port(node_raw)
+            arc_peer = parse_host_port(peer_raw)
+            assert usrp_node is not None and arc_peer is not None
+            usrp_listen = parse_host_port(listen_raw) if listen_raw else ("127.0.0.1", 0)
+            if usrp_listen is None:
+                usrp_listen = ("127.0.0.1", 0)
+            try:
+                await gateway.start_lab(
+                    usrp_listen=usrp_listen,
+                    arc_peer=arc_peer,
+                    usrp_node=usrp_node,
+                    session_id=self.site_id or 1,
+                    from_site_id=self.site_id or 1,
+                    talkgroup_id=self.talkgroup_id,
+                    service=service,
+                    sample_rate=rate,
+                )
+                self._lab_bindings[prefix] = key
+            except Exception as exc:  # noqa: BLE001 — keep reconcile loop alive
+                _logger.warning("arc.gateway_lab_start_failed gateway=%s error=%s", prefix, exc)
+                self._lab_bindings.pop(prefix, None)
 
     def _wanted_session_keys(self) -> list[str]:
         dialable = self.dialable_peers()

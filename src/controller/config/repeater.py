@@ -51,7 +51,7 @@ FACET_FIELD_NAMES: dict[str, tuple[str, ...]] = {
     'gpio_fan': ('gpio_pins', 'gpio_schedules', 'fan_output', 'fan_cm108_pin', 'fan_gpio_pin', 'fan_polarity', 'fan_run_on_minutes', 'fan_temp_c'),
     'homeassistant': ('homeassistant_url', 'homeassistant_say_result'),
     'linking': ('link_favorites', 'link_schedules', 'dmr_talkgroup_favorites', 'gmrs_mode'),
-    'arc': ('arc_enabled', 'arc_site_id', 'arc_spike_loopback', 'arc_peer_host', 'arc_peer_port', 'arc_listen_port', 'arc_noise_initiator', 'arc_noise_pattern', 'arc_site_static_key', 'arc_peer_static_pubkey', 'arc_rx_gain_db', 'arc_rx_ceiling', 'arc_relay_enabled', 'arc_relay_listen_port', 'arc_outbound_relay_host', 'arc_outbound_relay_port', 'arc_peer_site_id', 'arc_talkgroup_id', 'arc_presence_enabled', 'arc_tx_codec', 'arc_meshtastic_enabled', 'arc_meshtastic_transport', 'arc_meshtastic_host', 'arc_meshtastic_port', 'arc_meshtastic_serial_port', 'arc_peers', 'arc_allstar_gateway_enabled', 'arc_allstar_ami_mirror', 'arc_allstar_ami_allow_disconnect_all', 'arc_dmr_gateway_enabled', 'arc_dmr_link_mirror', 'arc_dmr_allow_disconnect_all', 'arc_echolink_gateway_enabled', 'arc_echolink_link_mirror', 'arc_echolink_allow_disconnect_all', 'arc_deny_site_ids', 'arc_deny_pubkey_hashes', 'arc_degraded_loss_ratio', 'arc_degraded_jitter_ms', 'arc_handshake_rate_limit', 'arc_media_rate_limit', 'arc_accept_dtmf_from_link'),
+    'arc': ('arc_enabled', 'arc_site_id', 'arc_spike_loopback', 'arc_peer_host', 'arc_peer_port', 'arc_listen_port', 'arc_noise_initiator', 'arc_noise_pattern', 'arc_site_static_key', 'arc_peer_static_pubkey', 'arc_rx_gain_db', 'arc_rx_ceiling', 'arc_relay_enabled', 'arc_relay_listen_port', 'arc_outbound_relay_host', 'arc_outbound_relay_port', 'arc_peer_site_id', 'arc_talkgroup_id', 'arc_presence_enabled', 'arc_tx_codec', 'arc_meshtastic_enabled', 'arc_meshtastic_transport', 'arc_meshtastic_host', 'arc_meshtastic_port', 'arc_meshtastic_serial_port', 'arc_peers', 'arc_allstar_gateway_enabled', 'arc_allstar_ami_mirror', 'arc_allstar_ami_allow_disconnect_all', 'arc_allstar_lab_usrp_listen', 'arc_allstar_lab_usrp_node', 'arc_allstar_lab_arc_peer', 'arc_dmr_gateway_enabled', 'arc_dmr_link_mirror', 'arc_dmr_allow_disconnect_all', 'arc_dmr_lab_usrp_listen', 'arc_dmr_lab_usrp_node', 'arc_dmr_lab_arc_peer', 'arc_echolink_gateway_enabled', 'arc_echolink_link_mirror', 'arc_echolink_allow_disconnect_all', 'arc_echolink_lab_usrp_listen', 'arc_echolink_lab_usrp_node', 'arc_echolink_lab_arc_peer', 'arc_deny_site_ids', 'arc_deny_pubkey_hashes', 'arc_degraded_loss_ratio', 'arc_degraded_jitter_ms', 'arc_handshake_rate_limit', 'arc_media_rate_limit', 'arc_accept_dtmf_from_link'),
     'backup': ('backup_enabled', 'backup_interval_hours', 'backup_keep', 'backup_include_recordings'),
     'transcription': ('transcription_engine', 'transcription_url', 'transcription_model'),
     'public_page': ('public_page_mode', 'public_page_text', 'public_page_audio', 'public_page_max_listeners'),
@@ -303,12 +303,21 @@ class RepeaterConfig:
     arc_allstar_gateway_enabled: bool = False
     arc_allstar_ami_mirror: bool = False
     arc_allstar_ami_allow_disconnect_all: bool = False
+    arc_allstar_lab_usrp_listen: str = ""
+    arc_allstar_lab_usrp_node: str = ""
+    arc_allstar_lab_arc_peer: str = ""
     arc_dmr_gateway_enabled: bool = False
     arc_dmr_link_mirror: bool = False
     arc_dmr_allow_disconnect_all: bool = False
+    arc_dmr_lab_usrp_listen: str = ""
+    arc_dmr_lab_usrp_node: str = ""
+    arc_dmr_lab_arc_peer: str = ""
     arc_echolink_gateway_enabled: bool = False
     arc_echolink_link_mirror: bool = False
     arc_echolink_allow_disconnect_all: bool = False
+    arc_echolink_lab_usrp_listen: str = ""
+    arc_echolink_lab_usrp_node: str = ""
+    arc_echolink_lab_arc_peer: str = ""
     arc_deny_site_ids: list[int] = field(default_factory=list)
     arc_deny_pubkey_hashes: list[str] = field(default_factory=list)
     arc_degraded_loss_ratio: float = 0.2
@@ -452,12 +461,21 @@ class RepeaterConfig:
             arc_allstar_gateway_enabled=self.arc_allstar_gateway_enabled,
             arc_allstar_ami_mirror=self.arc_allstar_ami_mirror,
             arc_allstar_ami_allow_disconnect_all=self.arc_allstar_ami_allow_disconnect_all,
+            arc_allstar_lab_usrp_listen=self.arc_allstar_lab_usrp_listen,
+            arc_allstar_lab_usrp_node=self.arc_allstar_lab_usrp_node,
+            arc_allstar_lab_arc_peer=self.arc_allstar_lab_arc_peer,
             arc_dmr_gateway_enabled=self.arc_dmr_gateway_enabled,
             arc_dmr_link_mirror=self.arc_dmr_link_mirror,
             arc_dmr_allow_disconnect_all=self.arc_dmr_allow_disconnect_all,
+            arc_dmr_lab_usrp_listen=self.arc_dmr_lab_usrp_listen,
+            arc_dmr_lab_usrp_node=self.arc_dmr_lab_usrp_node,
+            arc_dmr_lab_arc_peer=self.arc_dmr_lab_arc_peer,
             arc_echolink_gateway_enabled=self.arc_echolink_gateway_enabled,
             arc_echolink_link_mirror=self.arc_echolink_link_mirror,
             arc_echolink_allow_disconnect_all=self.arc_echolink_allow_disconnect_all,
+            arc_echolink_lab_usrp_listen=self.arc_echolink_lab_usrp_listen,
+            arc_echolink_lab_usrp_node=self.arc_echolink_lab_usrp_node,
+            arc_echolink_lab_arc_peer=self.arc_echolink_lab_arc_peer,
             arc_deny_site_ids=self.arc_deny_site_ids,
             arc_deny_pubkey_hashes=self.arc_deny_pubkey_hashes,
             arc_degraded_loss_ratio=self.arc_degraded_loss_ratio,

@@ -78,8 +78,8 @@ from AllStar/app_rpt or EchoLink clean-room fog.
 
 Full MOR controller license stays as today; only the extractable protocol
 library + conformance runner need the OEM-friendly choice. **Decision:
-proposed Apache-2.0** in ADR [0016](../adr/0016-openarc-oem-kit-legal.md);
-still pending counsel accept.
+Apache-2.0 engineering default** in ADR [0016](../adr/0016-openarc-oem-kit-legal.md);
+counsel still gates any public kit / mark filing.
 
 ## Optional hosted directory / relay
 

@@ -1,9 +1,9 @@
-# ADR 0016: OpenArc OEM kit legal defaults (proposed)
+# ADR 0016: OpenArc OEM kit legal defaults
 
-Status: **proposed** (2026-12-10, issue #393). Extends
+Status: **accepted** for engineering defaults (2026-12-11, issue #393). Extends
 [arc-oem-kit-outline.md](../research/arc-oem-kit-outline.md).
-**Not legal advice.** Needs counsel + maintainer accept before any public kit,
-cert mark filing, or reference-lib license text ships.
+**Not legal advice.** Counsel must still sign off before any public kit, cert
+mark filing, or reference-lib license text ships.
 
 ## Context
 
@@ -11,7 +11,7 @@ OpenArc aims to give OEMs a versioned interconnect without GPL AllStar/EchoLink
 in the reference stack. The research outline lists license options and a
 placeholder **OpenArc Certified** mark. Nothing is filed or frozen.
 
-## Proposed decisions (pending counsel)
+## Decisions (engineering; pending counsel)
 
 1. **Reference library + conformance runner license: Apache-2.0** as the
    default recommendation (patent grant; OEM-friendly). MIT remains acceptable
@@ -23,16 +23,16 @@ placeholder **OpenArc Certified** mark. Nothing is filed or frozen.
 4. **Conformance v0/v1 harnesses are not certification.** Passing MOR pytest
    is not “OpenArc Certified.” OEM cert requires a frozen case set + process
    (outline § “OpenArc Certified”).
-5. **No public OEM offer** until this ADR is accepted **and** counsel signs
-   off on license text + mark process.
+5. **No public OEM offer** until counsel signs off on license text + mark
+   process (this ADR freezes the engineering recommendation only).
 
 ## Checklist (maintainer + counsel)
 
-- [ ] Confirm Apache-2.0 (or MIT) for reference lib
-- [ ] Confirm MOR app license unchanged
-- [ ] Trademark search for OpenArc Certified / Arc Certified
-- [ ] Decide whether cert process is in-house or third-party lab
-- [ ] Explicit go/no-go on publishing an OEM kit page
+- [x] Confirm Apache-2.0 (or MIT) as the engineering default for reference lib
+- [x] Confirm MOR app license unchanged
+- [ ] Trademark search for OpenArc Certified / Arc Certified *(counsel)*
+- [ ] Decide whether cert process is in-house or third-party lab *(counsel)*
+- [ ] Explicit go/no-go on publishing an OEM kit page *(counsel + maintainer)*
 
 ## Non-goals
 

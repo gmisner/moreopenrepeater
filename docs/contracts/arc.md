@@ -66,14 +66,15 @@ wraps Noise/media in opaque ARCR. Production crypto is `noiseprotocol` via
 `api.arc_noise`. Bidirectional media for LPCM 8 kHz, Opus NB, and Opus WB
 (16 kHz) when libopus is present. TX preference is `arc_tx_codec` (`opus_nb` default).
 
-## Not done yet
+## Decisions accepted (docs)
 
-- OpenArc CA / public revoke — **proposed** ADR
-  [0014](../adr/0014-openarc-ca-and-revoke.md) (pin/TOFU + local deny stay v1)
-- Talkgroup id space — **proposed** ADR
-  [0015](../adr/0015-arc-talkgroup-id-space.md)
-- OEM kit legal — **proposed** ADR
-  [0016](../adr/0016-openarc-oem-kit-legal.md) (not legal advice; counsel gate)
+- OpenArc CA / public revoke — **accepted** ADR
+  [0014](../adr/0014-openarc-ca-and-revoke.md) (v1 = pin/TOFU + local deny)
+- Talkgroup id space — **accepted** ADR
+  [0015](../adr/0015-arc-talkgroup-id-space.md) (separate Arc namespace; operator-local)
+- OEM kit legal defaults — **accepted** ADR
+  [0016](../adr/0016-openarc-oem-kit-legal.md) (Apache-2.0 engineering default; counsel
+  gates remain before any public kit / mark)
 
 ## Gateway lab auto-bind (ADR 0013)
 

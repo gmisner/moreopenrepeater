@@ -85,6 +85,10 @@ stacked vertical list on the dashboard.
   operator job.
 - Phone tab bar stays the four most-used destinations plus More; do not grow
   it casually.
+- Mobile / iPad operators use the same dashboard as a **PWA** (manifest +
+  apple-touch meta in `frontend/index.html`). See
+  [mobile-operator-client.md](../research/mobile-operator-client.md) (#486).
+  The phone never owns local PTT/TOT/ID.
 
 ## Settings pages
 

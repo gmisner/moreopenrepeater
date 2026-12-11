@@ -51,7 +51,7 @@ voice link stays off.
 | Fingerprint status in API (no raw keys in logs) | In progress on #393 | Show hex fingerprints; never private keys or full static secrets |
 | TOFU with operator confirmation | ADR 0011 v1 intent | First-seen key needs an explicit accept UX — not “silent trust” |
 | Club / OEM intermediate CA | Deferred | Needed for multi-site scale; not required to enable a private mesh |
-| Public OpenArc CA + revoke | Proposed ADR [0014](../adr/0014-openarc-ca-and-revoke.md) | v1 stays pin/TOFU + local deny; hosted deny-list non-blocking if pursued |
+| Public OpenArc CA + revoke | Accepted ADR [0014](../adr/0014-openarc-ca-and-revoke.md) | v1 stays pin/TOFU + local deny; hosted deny-list non-blocking if pursued |
 
 ## Relays and gateways
 

@@ -1,7 +1,7 @@
-# ADR 0015: Arc talkgroup id space (proposed)
+# ADR 0015: Arc talkgroup id space
 
-Status: **proposed** (2026-12-10, issue #393). Extends ADR 0010 / 0011.
-Needs maintainer accept or amend before freezing OEM-facing id semantics.
+Status: **accepted** (2026-12-11, issue #393). Extends ADR 0010 / 0011.
+Maintainer accepted the proposed path after lab deploy closed backlog item 9.
 
 ## Context
 
@@ -11,7 +11,7 @@ EchoLink `3xxxxxx`). Open questions: who issues ids, whether BrandMeister /
 AllStar numbers are reused on the Arc face, and how collisions are avoided
 across clubs.
 
-## Proposed decisions
+## Decisions
 
 1. **Arc talkgroup ids are a separate namespace** from DMR TG / ASL node /
    EchoLink node numbers. Gateways translate via explicit maps
@@ -27,10 +27,10 @@ across clubs.
 
 ## Checklist (maintainer)
 
-- [ ] Accept separate Arc namespace + explicit gateway maps
-- [ ] Accept operator-local issuance for v1 (no global registry)
-- [ ] Accept or amend reserved ranges
-- [ ] Decide whether a future public TG directory is in-scope for OpenArc
+- [x] Accept separate Arc namespace + explicit gateway maps
+- [x] Accept operator-local issuance for v1 (no global registry)
+- [x] Accept reserved ranges (informative; code enforcement later if needed)
+- [x] Future public TG directory is **out of scope for v1** (revisit with OpenArc kit)
 
 ## Non-goals
 

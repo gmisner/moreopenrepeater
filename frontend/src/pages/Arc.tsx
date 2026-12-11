@@ -249,12 +249,21 @@ type ArcValues = {
   arc_allstar_gateway_enabled: boolean;
   arc_allstar_ami_mirror: boolean;
   arc_allstar_ami_allow_disconnect_all: boolean;
+  arc_allstar_lab_usrp_listen: string;
+  arc_allstar_lab_usrp_node: string;
+  arc_allstar_lab_arc_peer: string;
   arc_dmr_gateway_enabled: boolean;
   arc_dmr_link_mirror: boolean;
   arc_dmr_allow_disconnect_all: boolean;
+  arc_dmr_lab_usrp_listen: string;
+  arc_dmr_lab_usrp_node: string;
+  arc_dmr_lab_arc_peer: string;
   arc_echolink_gateway_enabled: boolean;
   arc_echolink_link_mirror: boolean;
   arc_echolink_allow_disconnect_all: boolean;
+  arc_echolink_lab_usrp_listen: string;
+  arc_echolink_lab_usrp_node: string;
+  arc_echolink_lab_arc_peer: string;
   arc_deny_site_ids: number[];
   arc_deny_pubkey_hashes: string[];
   arc_degraded_loss_ratio: number;
@@ -303,12 +312,21 @@ const ARC_KEYS = [
   "arc_allstar_gateway_enabled",
   "arc_allstar_ami_mirror",
   "arc_allstar_ami_allow_disconnect_all",
+  "arc_allstar_lab_usrp_listen",
+  "arc_allstar_lab_usrp_node",
+  "arc_allstar_lab_arc_peer",
   "arc_dmr_gateway_enabled",
   "arc_dmr_link_mirror",
   "arc_dmr_allow_disconnect_all",
+  "arc_dmr_lab_usrp_listen",
+  "arc_dmr_lab_usrp_node",
+  "arc_dmr_lab_arc_peer",
   "arc_echolink_gateway_enabled",
   "arc_echolink_link_mirror",
   "arc_echolink_allow_disconnect_all",
+  "arc_echolink_lab_usrp_listen",
+  "arc_echolink_lab_usrp_node",
+  "arc_echolink_lab_arc_peer",
   "arc_deny_site_ids",
   "arc_deny_pubkey_hashes",
   "arc_degraded_loss_ratio",
@@ -348,12 +366,21 @@ const ARC_DEFAULTS: ArcValues = {
   arc_allstar_gateway_enabled: false,
   arc_allstar_ami_mirror: false,
   arc_allstar_ami_allow_disconnect_all: false,
+  arc_allstar_lab_usrp_listen: "",
+  arc_allstar_lab_usrp_node: "",
+  arc_allstar_lab_arc_peer: "",
   arc_dmr_gateway_enabled: false,
   arc_dmr_link_mirror: false,
   arc_dmr_allow_disconnect_all: false,
+  arc_dmr_lab_usrp_listen: "",
+  arc_dmr_lab_usrp_node: "",
+  arc_dmr_lab_arc_peer: "",
   arc_echolink_gateway_enabled: false,
   arc_echolink_link_mirror: false,
   arc_echolink_allow_disconnect_all: false,
+  arc_echolink_lab_usrp_listen: "",
+  arc_echolink_lab_usrp_node: "",
+  arc_echolink_lab_arc_peer: "",
   arc_deny_site_ids: [],
   arc_deny_pubkey_hashes: [],
   arc_degraded_loss_ratio: 0.2,
@@ -1691,6 +1718,46 @@ export function Arc() {
                         )
                       }
                     />
+                    <Text size="sm" c="dimmed">
+                      Lab USRP auto-bind (ADR 0013). Empty node/peer keeps lab UDP off — enable alone
+                      does not open sockets. Stay off production AllStar USRP (34001). Suggested lab:
+                      listen 127.0.0.1:34101, peer 127.0.0.1:32101.
+                    </Text>
+                    <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
+                      <TextInput
+                        label={labeled(
+                          "Lab USRP listen",
+                          "host:port for the lab USRP face. Empty = ephemeral 127.0.0.1:0.",
+                        )}
+                        placeholder="127.0.0.1:34101"
+                        value={slice.values.arc_allstar_lab_usrp_listen}
+                        onChange={(event) =>
+                          slice.setField("arc_allstar_lab_usrp_listen", event.currentTarget.value)
+                        }
+                      />
+                      <TextInput
+                        label={labeled(
+                          "Lab USRP node",
+                          "host:port of the ASL/USRP peer. Required with Arc peer to bind.",
+                        )}
+                        placeholder="127.0.0.1:34001"
+                        value={slice.values.arc_allstar_lab_usrp_node}
+                        onChange={(event) =>
+                          slice.setField("arc_allstar_lab_usrp_node", event.currentTarget.value)
+                        }
+                      />
+                      <TextInput
+                        label={labeled(
+                          "Lab Arc peer",
+                          "host:port of the localhost Arc face peer. Required with USRP node to bind.",
+                        )}
+                        placeholder="127.0.0.1:32101"
+                        value={slice.values.arc_allstar_lab_arc_peer}
+                        onChange={(event) =>
+                          slice.setField("arc_allstar_lab_arc_peer", event.currentTarget.value)
+                        }
+                      />
+                    </SimpleGrid>
                     {gateway ? (
                       <Text size="sm" c="dimmed">
                         Phase {gateway.phase ?? "?"}
@@ -1740,6 +1807,45 @@ export function Arc() {
                         )
                       }
                     />
+                    <Text size="sm" c="dimmed">
+                      Lab USRP auto-bind (ADR 0013). Empty node/peer keeps lab off. Stay off production
+                      DMR USRP (34011). Suggested: listen 127.0.0.1:34111, peer 127.0.0.1:32111.
+                    </Text>
+                    <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
+                      <TextInput
+                        label={labeled(
+                          "DMR lab USRP listen",
+                          "host:port for the lab USRP face. Empty = ephemeral 127.0.0.1:0.",
+                        )}
+                        placeholder="127.0.0.1:34111"
+                        value={slice.values.arc_dmr_lab_usrp_listen}
+                        onChange={(event) =>
+                          slice.setField("arc_dmr_lab_usrp_listen", event.currentTarget.value)
+                        }
+                      />
+                      <TextInput
+                        label={labeled(
+                          "DMR lab USRP node",
+                          "host:port of the DVSwitch-shaped peer. Required with Arc peer to bind.",
+                        )}
+                        placeholder="127.0.0.1:34011"
+                        value={slice.values.arc_dmr_lab_usrp_node}
+                        onChange={(event) =>
+                          slice.setField("arc_dmr_lab_usrp_node", event.currentTarget.value)
+                        }
+                      />
+                      <TextInput
+                        label={labeled(
+                          "DMR lab Arc peer",
+                          "host:port of the localhost Arc face peer. Required with USRP node to bind.",
+                        )}
+                        placeholder="127.0.0.1:32111"
+                        value={slice.values.arc_dmr_lab_arc_peer}
+                        onChange={(event) =>
+                          slice.setField("arc_dmr_lab_arc_peer", event.currentTarget.value)
+                        }
+                      />
+                    </SimpleGrid>
                     {dmrGateway ? (
                       <Text size="sm" c="dimmed">
                         Phase {dmrGateway.phase ?? "?"}
@@ -1789,6 +1895,45 @@ export function Arc() {
                         )
                       }
                     />
+                    <Text size="sm" c="dimmed">
+                      Lab USRP auto-bind (ADR 0013). Empty node/peer keeps lab off. Suggested lab ports:
+                      listen 127.0.0.1:34121, peer 127.0.0.1:32121.
+                    </Text>
+                    <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
+                      <TextInput
+                        label={labeled(
+                          "EchoLink lab USRP listen",
+                          "host:port for the lab USRP face. Empty = ephemeral 127.0.0.1:0.",
+                        )}
+                        placeholder="127.0.0.1:34121"
+                        value={slice.values.arc_echolink_lab_usrp_listen}
+                        onChange={(event) =>
+                          slice.setField("arc_echolink_lab_usrp_listen", event.currentTarget.value)
+                        }
+                      />
+                      <TextInput
+                        label={labeled(
+                          "EchoLink lab USRP node",
+                          "host:port of the ASL-shaped peer. Required with Arc peer to bind.",
+                        )}
+                        placeholder="127.0.0.1:34021"
+                        value={slice.values.arc_echolink_lab_usrp_node}
+                        onChange={(event) =>
+                          slice.setField("arc_echolink_lab_usrp_node", event.currentTarget.value)
+                        }
+                      />
+                      <TextInput
+                        label={labeled(
+                          "EchoLink lab Arc peer",
+                          "host:port of the localhost Arc face peer. Required with USRP node to bind.",
+                        )}
+                        placeholder="127.0.0.1:32121"
+                        value={slice.values.arc_echolink_lab_arc_peer}
+                        onChange={(event) =>
+                          slice.setField("arc_echolink_lab_arc_peer", event.currentTarget.value)
+                        }
+                      />
+                    </SimpleGrid>
                     {echolinkGateway ? (
                       <Text size="sm" c="dimmed">
                         Phase {echolinkGateway.phase ?? "?"}

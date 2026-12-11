@@ -455,6 +455,15 @@ class ConfigUpdateRequest(BaseModel):
     arc_echolink_gateway_enabled: Optional[bool] = None
     arc_echolink_link_mirror: Optional[bool] = None
     arc_echolink_allow_disconnect_all: Optional[bool] = None
+    arc_allstar_lab_usrp_listen: Optional[str] = Field(default=None, max_length=255)
+    arc_allstar_lab_usrp_node: Optional[str] = Field(default=None, max_length=255)
+    arc_allstar_lab_arc_peer: Optional[str] = Field(default=None, max_length=255)
+    arc_dmr_lab_usrp_listen: Optional[str] = Field(default=None, max_length=255)
+    arc_dmr_lab_usrp_node: Optional[str] = Field(default=None, max_length=255)
+    arc_dmr_lab_arc_peer: Optional[str] = Field(default=None, max_length=255)
+    arc_echolink_lab_usrp_listen: Optional[str] = Field(default=None, max_length=255)
+    arc_echolink_lab_usrp_node: Optional[str] = Field(default=None, max_length=255)
+    arc_echolink_lab_arc_peer: Optional[str] = Field(default=None, max_length=255)
     arc_deny_site_ids: Optional[list[int]] = Field(default=None, max_length=256)
     arc_deny_pubkey_hashes: Optional[list[str]] = Field(default=None, max_length=256)
     arc_degraded_loss_ratio: Optional[float] = Field(default=None, ge=0, le=1)

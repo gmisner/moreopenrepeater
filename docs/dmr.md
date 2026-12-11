@@ -87,10 +87,12 @@ On the Arc page:
 
 - A live **DMR gateway** card appears when the gateway is enabled.
 - Settings under **Optional bridges**:
-  - **Enable Arc↔DMR gateway** — status + localhost USRP lab (DVSwitch-shaped).
+  - **Enable Arc↔DMR gateway** — status + dedicated LinkAudio auto-attach.
   - **Mirror Arc link commands to DMR talkgroups** — audited inject-only
     talkgroup connect/disconnect (`arc_dmr_link_mirror`).
   - **Allow DMR disconnect-all** — off by default.
+  - **Lab USRP listen / node / Arc peer** (`host:port`) — config auto-bind
+    (ADR 0013). Empty node/peer keeps lab UDP off; stay off production 34011.
 
-When production wiring lands, this gateway gets a **dedicated** `LinkAudio`
-bus (not the shared Arc peer mixer). GMRS mode refuses the voice gateway.
+This gateway uses a **dedicated** `LinkAudio` bus (not the shared Arc peer
+mixer / not production `set_dmr`). GMRS mode refuses the voice gateway.

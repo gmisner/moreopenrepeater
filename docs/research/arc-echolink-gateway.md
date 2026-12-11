@@ -46,6 +46,7 @@ maps Arc media/control toward that world — not a second full EchoLink stack.
 | 5 | Operator docs + dashboard live card | Done (Arc page + this note) |
 | 6 | Dedicated `LinkAudio` (`set_arc_echolink`, node `arc-echolink`) | Done (opt-in attach) |
 | 7 | Config auto-attach mixer slot when enabled | Done (`reconcile_gateway_link_audio`) |
+| 8 | Config USRP lab auto-bind from endpoints | Done (`reconcile_gateway_labs` / ADR [0013](../adr/0013-arc-gateway-lab-autobind.md); empty = off) |
 
 ### Link mirror notes (phase 4)
 

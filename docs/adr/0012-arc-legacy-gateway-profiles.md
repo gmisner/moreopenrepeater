@@ -39,6 +39,8 @@ OpenArc profiles, and what to build next.
 - Dedicated buses land as opt-in `attach_link_audio` / `set_arc_allstar` /
   `set_arc_dmr_gw` / `set_arc_echolink` (never `set_arc`); gateways stay default
   off. Classic AllStar (`set_link`) and DVSwitch (`set_dmr`) slots unchanged.
+- Lab USRP auto-bind from config endpoints is ADR
+  [0013](0013-arc-gateway-lab-autobind.md).
 
 ## Non-goals
 

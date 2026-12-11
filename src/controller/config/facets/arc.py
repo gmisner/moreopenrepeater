@@ -183,6 +183,16 @@ class ArcConfig:
     arc_echolink_gateway_enabled: bool = False
     arc_echolink_link_mirror: bool = False
     arc_echolink_allow_disconnect_all: bool = False
+    # Lab USRP auto-bind (ADR 0013). Empty node/peer = no lab UDP. host:port strings.
+    arc_allstar_lab_usrp_listen: str = ""
+    arc_allstar_lab_usrp_node: str = ""
+    arc_allstar_lab_arc_peer: str = ""
+    arc_dmr_lab_usrp_listen: str = ""
+    arc_dmr_lab_usrp_node: str = ""
+    arc_dmr_lab_arc_peer: str = ""
+    arc_echolink_lab_usrp_listen: str = ""
+    arc_echolink_lab_usrp_node: str = ""
+    arc_echolink_lab_arc_peer: str = ""
     # Local deny-list (ADR 0011 §9). Checked on session setup / while up.
     arc_deny_site_ids: list[int] = field(default_factory=list)
     arc_deny_pubkey_hashes: list[str] = field(default_factory=list)

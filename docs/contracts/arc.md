@@ -68,13 +68,21 @@ wraps Noise/media in opaque ARCR. Production crypto is `noiseprotocol` via
 
 ## Not done yet
 
-- OpenArc CA / public revoke (club CA + hosted deny-list ownership undecided)
-- Arc↔legacy **USRP lab auto-bind** from config endpoints (mixer slots now
-  auto-attach when `arc_*_gateway_enabled` via
-  `ArcModule.reconcile_gateway_link_audio`; lab UDP faces stay opt-in
-  `start_lab` — ADR [0012](../adr/0012-arc-legacy-gateway-profiles.md))
-- OEM kit legal (spec freeze, reference-lib license, OpenArc Certified mark —
-  [arc-oem-kit-outline.md](../research/arc-oem-kit-outline.md))
+- OpenArc CA / public revoke — **proposed** ADR
+  [0014](../adr/0014-openarc-ca-and-revoke.md) (pin/TOFU + local deny stay v1)
+- Talkgroup id space — **proposed** ADR
+  [0015](../adr/0015-arc-talkgroup-id-space.md)
+- OEM kit legal — **proposed** ADR
+  [0016](../adr/0016-openarc-oem-kit-legal.md) (not legal advice; counsel gate)
+
+## Gateway lab auto-bind (ADR 0013)
+
+Mixer slots auto-attach when `arc_*_gateway_enabled` via
+`ArcModule.reconcile_gateway_link_audio`. Lab UDP faces also reconcile from
+config (`arc_*_lab_usrp_listen` / `_node` / `_arc_peer` as `host:port`) via
+`reconcile_gateway_labs` — enable alone does **not** open sockets; empty
+node/peer keeps lab off. See ADR
+[0013](../adr/0013-arc-gateway-lab-autobind.md).
 
 ## Concurrent peers
 

@@ -1,7 +1,8 @@
-"""Shared Arc ↔ USRP UDP lab bridge (#393 / ADR 0012).
+"""Shared Arc ↔ USRP UDP lab bridge (#393 / ADR 0012 / 0013).
 
 Used by AllStar/DMR/EchoLink gateway labs. Translate only — never GPIO/PTT.
 Optional dedicated LinkAudio attach for production-style mixer wiring.
+Config-driven auto-bind: empty endpoint strings keep lab UDP off (ADR 0013).
 """
 from __future__ import annotations
 
@@ -18,6 +19,22 @@ from .arc_allstar_translate import (
     usrp_to_arc_media,
 )
 from .arc_gateway_link import ArcGatewayLinkAudio
+
+
+def parse_host_port(value: str) -> Optional[tuple[str, int]]:
+    """Parse ``host:port``. Empty or invalid → None (lab stays unbound)."""
+    text = (value or "").strip()
+    if not text or ":" not in text:
+        return None
+    host, _, port_text = text.rpartition(":")
+    host = host.strip() or "127.0.0.1"
+    try:
+        port = int(port_text)
+    except ValueError:
+        return None
+    if port < 0 or port > 65535:
+        return None
+    return host, port
 
 
 class _Face(asyncio.DatagramProtocol):

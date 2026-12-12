@@ -101,7 +101,7 @@ export function AppShell() {
       layout="alt"
       header={{ height: isPhone ? 56 : 72 }}
       navbar={{ width: 248, breakpoint: "md", collapsed: { mobile: !opened } }}
-      footer={{ height: isPhone ? 56 : 0 }}
+      footer={{ height: isPhone ? "calc(56px + env(safe-area-inset-bottom, 0px))" : 0 }}
       padding="lg"
     >
       <MantineAppShell.Header className="mor-shell-header" px="md">
@@ -171,8 +171,11 @@ export function AppShell() {
             <UnstyledButton
               key={item.id}
               className="mor-tabbar-btn"
+              aria-label={item.label}
+              aria-current={view === item.id ? "page" : undefined}
               onClick={() => {
-                navigate(`/${item.id}`);
+                // /listen is a top-level route outside the authed shell (listen-only UI).
+                navigate(item.id === "listen" ? "/listen" : `/${item.id}`);
                 close();
               }}
               style={{

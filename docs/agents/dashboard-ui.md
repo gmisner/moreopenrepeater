@@ -83,8 +83,8 @@ stacked vertical list on the dashboard.
 - Edit groups only in `NAV` / `TABBAR` in `nav.ts`.
 - New pages get an icon *and* a label; place them in the group that matches the
   operator job.
-- Phone tab bar stays the four most-used destinations plus More; do not grow
-  it casually.
+- Phone tab bar stays the four most-used destinations plus More
+  (Dashboard · Activity · Listen · Links); do not grow it casually.
 - Mobile / iPad operators use the same dashboard as a **PWA** (manifest +
   apple-touch meta in `frontend/index.html`). See
   [mobile-operator-client.md](../research/mobile-operator-client.md) (#486).

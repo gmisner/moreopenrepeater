@@ -13,6 +13,7 @@ import {
 import { useDisclosure, useMediaQuery } from "@mantine/hooks";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { usePublicListen } from "../audio/publicListen";
 import { Icon } from "../icons/Icon";
 import { NAV, PAGE_TITLES, TABBAR } from "../nav";
 import { useSession } from "../session";
@@ -30,6 +31,7 @@ import "./mor-brand.css";
 export function AppShell() {
   const { session, logout } = useSession();
   const callsign = useStatusCallsign();
+  const { listening: publicListening } = usePublicListen();
   const [opened, { toggle, close }] = useDisclosure(false);
   const isPhone = useMediaQuery("(max-width: 53.75em)");
   const location = useLocation();
@@ -167,32 +169,38 @@ export function AppShell() {
 
       <MantineAppShell.Footer hiddenFrom="md" px={0}>
         <Group h="100%" grow gap={0}>
-          {TABBAR.map((item) => (
-            <UnstyledButton
-              key={item.id}
-              className="mor-tabbar-btn"
-              aria-label={item.label}
-              aria-current={view === item.id ? "page" : undefined}
-              onClick={() => {
-                // /listen is a top-level route outside the authed shell (listen-only UI).
-                navigate(item.id === "listen" ? "/listen" : `/${item.id}`);
-                close();
-              }}
-              style={{
-                height: "100%",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                color: view === item.id ? "var(--mor-brand-blue)" : "var(--mantine-color-dimmed)",
-                fontSize: "0.72rem",
-                fontWeight: 600,
-              }}
-            >
-              <Icon name={item.icon} size={24} />
-              {item.label}
-            </UnstyledButton>
-          ))}
+          {TABBAR.map((item) => {
+            const listenLive = item.id === "listen" && publicListening;
+            return (
+              <UnstyledButton
+                key={item.id}
+                className="mor-tabbar-btn"
+                aria-label={listenLive ? `${item.label} (listening)` : item.label}
+                aria-current={view === item.id ? "page" : undefined}
+                onClick={() => {
+                  // /listen is a top-level route outside the authed shell (listen-only UI).
+                  navigate(item.id === "listen" ? "/listen" : `/${item.id}`);
+                  close();
+                }}
+                style={{
+                  height: "100%",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color:
+                    view === item.id || listenLive
+                      ? "var(--mor-brand-blue)"
+                      : "var(--mantine-color-dimmed)",
+                  fontSize: "0.72rem",
+                  fontWeight: 600,
+                }}
+              >
+                <Icon name={item.icon} size={24} />
+                {listenLive ? "Live" : item.label}
+              </UnstyledButton>
+            );
+          })}
           <UnstyledButton
             className="mor-tabbar-btn"
             onClick={toggle}

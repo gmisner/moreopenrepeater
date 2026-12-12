@@ -1,5 +1,6 @@
-import { Button, Card, Stack, Text, Title } from "@mantine/core";
+import { Anchor, Button, Card, Stack, Text, Title } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { BrandMark } from "../layout/BrandMark";
 
 type PublicStatus = {
@@ -121,7 +122,16 @@ export function Listen() {
         : "Quiet";
 
   return (
-    <Stack mih="100dvh" align="center" justify="center" p="md">
+    <Stack
+      mih="100dvh"
+      align="center"
+      justify="center"
+      p="md"
+      style={{
+        paddingTop: "max(1rem, env(safe-area-inset-top, 0px))",
+        paddingBottom: "max(1rem, env(safe-area-inset-bottom, 0px))",
+      }}
+    >
       <Card withBorder padding="xl" radius="lg" w="100%" maw={420}>
         <Stack gap="md">
           <BrandMark size={32} />
@@ -131,7 +141,7 @@ export function Listen() {
               <Text c="dimmed">{status.text}</Text>
             ) : null}
           </div>
-          <Title order={2} c={status?.on_air ? "green" : "dimmed"} style={{ fontSize: "1.5rem" }}>
+          <Title order={2} className="mor-title-plain" c={status?.on_air ? "green" : "dimmed"}>
             {stateLabel}
           </Title>
           {status?.net ? <Text c="dimmed">{status.net} is in session.</Text> : null}
@@ -140,7 +150,7 @@ export function Listen() {
               <Button
                 onClick={() => (listening ? stop() : void start())}
                 variant={listening ? "light" : "filled"}
-                color={listening ? "accent" : "accent"}
+                color="accent"
               >
                 {listening ? "Stop" : "Listen"}
               </Button>
@@ -157,6 +167,12 @@ export function Listen() {
               Signed in as {status.username}
             </Text>
           ) : null}
+          <Text size="sm" c="dimmed">
+            Listen only — this page never keys the transmitter.
+          </Text>
+          <Anchor component={Link} to="/dashboard" size="sm">
+            Back to dashboard
+          </Anchor>
         </Stack>
       </Card>
     </Stack>

@@ -18,14 +18,26 @@ Mantine dashboard — not a separate native RF stack.
 
 The phone **never owns** local TOT, ID, or PTT/GPIO. It is a remote operator
 surface only. Accidental key-up paths stay gated the same way as desktop
-(tokens / roles); no new phone-only TX owner.
+(tokens / roles); no new phone-only TX owner. The **Listen live** page is
+receive-only and says so on screen.
 
 ## Spike goals
 
 1. iPhone + iPad Safari (portrait + landscape): login, Dashboard status, Listen
 2. Standalone display (`display: standalone`) + apple-touch meta / safe areas
 3. Document “Add to Home Screen” for operators
-4. Keep phone tab bar as the four most-used destinations (`nav.ts` `TABBAR`)
+4. Phone tab bar: Dashboard · Activity · Listen · Links (+ More)
+
+## Install on iPhone / iPad (operator)
+
+1. Open the dashboard on Tailscale or LAN HTTPS (or HTTP on the LAN) in **Safari**.
+2. Sign in as usual.
+3. Tap **Share** → **Add to Home Screen** → Add.
+4. Open the **MOR** icon. It should run without Safari chrome (`standalone`).
+5. Use the bottom tab bar for Dashboard / Activity / Listen / Links. **More**
+   opens the full nav (including Arc, APRS map, settings).
+
+Listen is receive-only. There is no phone control that owns the transmitter.
 
 ## Non-goals (v1)
 

@@ -8,6 +8,7 @@ export const NAV: NavGroup[] = [
     items: [
       { id: "dashboard", label: "Dashboard", icon: "dashboard" },
       { id: "activity", label: "Activity", icon: "activity" },
+      { id: "listen", label: "Listen live", icon: "headphones" },
       { id: "recordings", label: "Recordings", icon: "play" },
       { id: "net", label: "Net", icon: "net" },
       { id: "map", label: "APRS map", icon: "pin" },
@@ -56,11 +57,12 @@ export const NAV: NavGroup[] = [
   },
 ];
 
+/** Phone tab bar: four most-used operator destinations (#486). Map stays in More. */
 export const TABBAR: NavItem[] = [
   { id: "dashboard", label: "Dashboard", icon: "dashboard" },
   { id: "activity", label: "Activity", icon: "activity" },
+  { id: "listen", label: "Listen", icon: "headphones" },
   { id: "allstar", label: "Links", icon: "links" },
-  { id: "map", label: "Map", icon: "pin" },
 ];
 
 export const PAGE_TITLES: Record<string, string> = Object.fromEntries(

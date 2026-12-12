@@ -7,15 +7,23 @@ import { Listen } from "./Listen";
 
 class FakeAudioContext {
   currentTime = 0;
+  sampleRate = 16000;
+  state = "running";
   resume = vi.fn().mockResolvedValue(undefined);
   suspend = vi.fn().mockResolvedValue(undefined);
-  createBuffer = vi.fn(() => ({ getChannelData: () => new Float32Array(1), duration: 0.02 }));
+  createBuffer = vi.fn((_channels: number, length: number, sampleRate: number) => ({
+    getChannelData: () => new Float32Array(length),
+    duration: length / sampleRate,
+  }));
   createBufferSource = vi.fn(() => ({
     buffer: null,
     connect: vi.fn(),
     start: vi.fn(),
   }));
   destination = {};
+  constructor(options?: { sampleRate?: number }) {
+    if (options?.sampleRate) this.sampleRate = options.sampleRate;
+  }
 }
 
 class FakeWebSocket {

@@ -1,6 +1,7 @@
 import { Anchor, Button, Card, Stack, Text, Title } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { ensureRunning, openListenAudioContext, pcm16ToAudioBuffer } from "../audio/pcmPlayer";
 import { BrandMark } from "../layout/BrandMark";
 
 type PublicStatus = {
@@ -66,8 +67,8 @@ export function Listen() {
 
   const start = async () => {
     try {
-      contextRef.current ??= new AudioContext();
-      await contextRef.current.resume();
+      contextRef.current ??= openListenAudioContext(sampleRateRef.current);
+      await ensureRunning(contextRef.current);
     } catch (error) {
       setListenNote(error instanceof Error ? error.message : String(error));
       return;
@@ -83,27 +84,32 @@ export function Listen() {
       setListenNote("Couldn't open the audio stream.");
     };
     ws.onmessage = (event) => {
-      if (typeof event.data === "string") {
-        sampleRateRef.current = JSON.parse(event.data).sample_rate;
-        setListenNote("Connected. You'll hear audio when the repeater transmits.");
-        return;
-      }
-      const ctx = contextRef.current;
-      if (!ctx) return;
-      const ints = new Int16Array(event.data as ArrayBuffer);
-      const buffer = ctx.createBuffer(1, ints.length, sampleRateRef.current);
-      const channel = buffer.getChannelData(0);
-      for (let i = 0; i < ints.length; i++) channel[i] = ints[i] / 32768;
-      const node = ctx.createBufferSource();
-      node.buffer = buffer;
-      node.connect(ctx.destination);
-      const now = ctx.currentTime;
-      if (nextTimeRef.current < now + 0.02 || nextTimeRef.current > now + MAX_LAG_SECONDS) {
-        nextTimeRef.current = now + LEAD_SECONDS;
-      }
-      node.start(nextTimeRef.current);
-      nextTimeRef.current += buffer.duration;
-      setListenNote("Listening to on-air audio.");
+      void (async () => {
+        if (typeof event.data === "string") {
+          sampleRateRef.current = JSON.parse(event.data).sample_rate;
+          setListenNote("Connected. You'll hear audio when the repeater transmits.");
+          return;
+        }
+        const ctx = contextRef.current;
+        if (!ctx) return;
+        try {
+          await ensureRunning(ctx);
+          const ints = new Int16Array(event.data as ArrayBuffer);
+          const buffer = pcm16ToAudioBuffer(ctx, ints, sampleRateRef.current);
+          const node = ctx.createBufferSource();
+          node.buffer = buffer;
+          node.connect(ctx.destination);
+          const now = ctx.currentTime;
+          if (nextTimeRef.current < now + 0.02 || nextTimeRef.current > now + MAX_LAG_SECONDS) {
+            nextTimeRef.current = now + LEAD_SECONDS;
+          }
+          node.start(nextTimeRef.current);
+          nextTimeRef.current += buffer.duration;
+          setListenNote("Listening to on-air audio.");
+        } catch (error) {
+          setListenNote(error instanceof Error ? error.message : String(error));
+        }
+      })();
     };
     ws.onclose = () => {
       if (socketRef.current === ws) stop();

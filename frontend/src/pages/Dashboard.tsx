@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { ensureRunning, openListenAudioContext, pcm16ToAudioBuffer } from "../audio/pcmPlayer";
 import { notifyError, notifySuccess } from "../config";
 import { fanText, gpioStateText, shortTime, type GpioPinStatus, type GpioStatus } from "../gpio";
 import { Page } from "../layout/AppShell";
@@ -374,8 +375,8 @@ export function Dashboard() {
 
     const run = async () => {
       try {
-        context = new AudioContext();
-        await context.resume();
+        context = openListenAudioContext(sampleRate);
+        await ensureRunning(context);
       } catch (error) {
         notifyError(error);
         setListening(false);
@@ -385,23 +386,28 @@ export function Dashboard() {
       socket = new WebSocket(`${protocol}//${location.host}/ws/audio?source=${listenSource}`);
       socket.binaryType = "arraybuffer";
       socket.onmessage = (event) => {
-        if (!context) return;
-        if (typeof event.data === "string") {
-          sampleRate = JSON.parse(event.data).sample_rate;
-          return;
-        }
-        const ints = new Int16Array(event.data as ArrayBuffer);
-        const buffer = context.createBuffer(1, ints.length, sampleRate);
-        const channel = buffer.getChannelData(0);
-        for (let i = 0; i < ints.length; i++) channel[i] = ints[i] / 32768;
-        const nodeSource = context.createBufferSource();
-        nodeSource.buffer = buffer;
-        nodeSource.connect(context.destination);
-        const now = context.currentTime;
-        if (nextTime < now + 0.02 || nextTime > now + 1) nextTime = now + 0.25;
-        nodeSource.start(nextTime);
-        nextTime += buffer.duration;
-        setListenNote(`Listening to ${listenSource === "rx" ? "the receiver" : "on-air audio"}.`);
+        void (async () => {
+          if (!context) return;
+          if (typeof event.data === "string") {
+            sampleRate = JSON.parse(event.data).sample_rate;
+            return;
+          }
+          try {
+            await ensureRunning(context);
+            const ints = new Int16Array(event.data as ArrayBuffer);
+            const buffer = pcm16ToAudioBuffer(context, ints, sampleRate);
+            const nodeSource = context.createBufferSource();
+            nodeSource.buffer = buffer;
+            nodeSource.connect(context.destination);
+            const now = context.currentTime;
+            if (nextTime < now + 0.02 || nextTime > now + 1) nextTime = now + 0.25;
+            nodeSource.start(nextTime);
+            nextTime += buffer.duration;
+            setListenNote(`Listening to ${listenSource === "rx" ? "the receiver" : "on-air audio"}.`);
+          } catch (error) {
+            notifyError(error);
+          }
+        })();
       };
       socket.onclose = () => {
         if (!cancelled) {

@@ -902,6 +902,23 @@ From a terminal: `gh workflow run promote.yml -f channel=beta` (or
 release, tagged by date (such as `v2026.10.02`), with notes listing the pull
 requests merged since the last one.
 
+### Keeping the native and container channels straight
+
+There is one codebase (`main`) and the channels are pointers into it. `docker` is for the container install and can follow
+`main` closely. `beta` and `stable` stay native-safe until the ADR 0009 gates are met, so the promote workflow refuses to move
+`beta` to container-first code (a commit with `docker/compose.yaml`) unless `native_gates_met` is set.
+
+A fix a native repeater needs now goes in as a small backport:
+
+1. Land the fix on `main` as usual.
+2. Open a backport PR against `stable` (branch it from `stable`, cherry-pick, and fix conflicts for what `stable` lacks).
+   Say in the description what differs from the `main` PR. Tests must pass on `stable`.
+3. Record it in `main` so history stays fast-forwardable: on a branch from `main`, run `git merge -s ours origin/stable` and
+   open a PR. The repo only allows squash merges, so turn merge commits on for that one merge (a squash drops the link) and
+   off again.
+
+Without step 3 the next promotion of `beta` or `stable` is refused as a non-fast-forward.
+
 ### Before promoting beta to stable
 
 Run the candidate on a **test** repeater on the beta channel long enough to

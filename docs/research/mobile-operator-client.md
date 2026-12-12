@@ -1,7 +1,8 @@
 # Mobile / iPad operator client (#486)
 
-Status: **approach chosen** (2026-12-11). Spike in progress under the existing
-Mantine dashboard — not a separate native RF stack.
+Status: **spike verified** (2026-12-12). Approach chosen 2026-12-11; lab phone
+check confirmed Add to Home Screen + Listen under the existing Mantine
+dashboard — not a separate native RF stack.
 
 ## Decision
 

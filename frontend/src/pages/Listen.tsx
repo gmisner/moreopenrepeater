@@ -1,7 +1,7 @@
 import { Anchor, Button, Card, Stack, Text, Title } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ensureRunning, openListenAudioContext, pcm16ToAudioBuffer } from "../audio/pcmPlayer";
+import { ensureRunning, openListenAudioContext, pcm16ToAudioBuffer, unlockAudioContext } from "../audio/pcmPlayer";
 import { BrandMark } from "../layout/BrandMark";
 
 type PublicStatus = {
@@ -68,7 +68,8 @@ export function Listen() {
   const start = async () => {
     try {
       contextRef.current ??= openListenAudioContext(sampleRateRef.current);
-      await ensureRunning(contextRef.current);
+      // Must play something in this click; later websocket frames are not a user gesture on iOS.
+      await unlockAudioContext(contextRef.current);
     } catch (error) {
       setListenNote(error instanceof Error ? error.message : String(error));
       return;

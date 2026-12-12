@@ -608,6 +608,8 @@ def test_an_allstar_node_keying_is_heard_by_a_core_in_another_process(core, sock
             assert core.service.controller.state == "receiving"
             ami.say(LinkStateChanged(node_id="53127", linked=True))
             wait_for(lambda: core.service.links.nodes == {"41520", "53127"})
+            # Clear before drop: reconnect must not re-seed links_now or wait_for(empty) races the new AMI session.
+            ami.links_now = {}
             ami.say("drop")  # app_rpt vanishes while 41520 is keyed
             wait_for(lambda: not core.service.controller.remote_keyed_nodes)  # it cannot stay "receiving"
             wait_for(lambda: core.service.links.nodes == set())

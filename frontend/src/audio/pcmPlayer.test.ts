@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { openListenAudioContext, pcm16ToAudioBuffer } from "./pcmPlayer";
+import { openListenAudioContext, pcm16ToAudioBuffer, unlockAudioContext } from "./pcmPlayer";
 
 class FakeAudioContext {
   sampleRate: number;
@@ -18,18 +18,32 @@ class FakeAudioContext {
       getChannelData: () => data,
     };
   }
+  createBufferSource() {
+    return {
+      buffer: null as AudioBuffer | null,
+      connect: vi.fn(),
+      start: vi.fn(),
+    };
+  }
   resume = vi.fn().mockResolvedValue(undefined);
 }
 
 describe("pcmPlayer", () => {
-  it("opens a context at the stream rate when the browser allows it", () => {
+  it("opens a context at the browser's native rate", () => {
     vi.stubGlobal("AudioContext", FakeAudioContext);
     const ctx = openListenAudioContext(16000);
-    expect(ctx.sampleRate).toBe(16000);
+    expect(ctx.sampleRate).toBe(48000);
   });
 
   it("copies PCM when the context already matches the stream rate", () => {
-    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal(
+      "AudioContext",
+      class extends FakeAudioContext {
+        constructor() {
+          super({ sampleRate: 16000 });
+        }
+      },
+    );
     const ctx = openListenAudioContext(16000);
     const pcm = Int16Array.from([0, 16384, -16384, 32767]);
     const buffer = pcm16ToAudioBuffer(ctx, pcm, 16000);
@@ -40,14 +54,7 @@ describe("pcmPlayer", () => {
   });
 
   it("resamples when the browser forces a different context rate", () => {
-    vi.stubGlobal(
-      "AudioContext",
-      class extends FakeAudioContext {
-        constructor() {
-          super({ sampleRate: 48000 });
-        }
-      },
-    );
+    vi.stubGlobal("AudioContext", FakeAudioContext);
     const ctx = openListenAudioContext(16000);
     expect(ctx.sampleRate).toBe(48000);
     const pcm = Int16Array.from([0, 32767]);
@@ -56,4 +63,20 @@ describe("pcmPlayer", () => {
     expect(buffer.length).toBe(6);
     expect(buffer.getChannelData(0)[0]).toBeCloseTo(0, 3);
   });
+
+  it("unlocks by starting a silent buffer after resume", async () => {
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    const ctx = openListenAudioContext();
+    const start = vi.fn();
+    const connect = vi.fn();
+    vi.spyOn(ctx, "createBufferSource").mockReturnValue({
+      buffer: null,
+      connect,
+      start,
+    } as unknown as AudioBufferSourceNode);
+    await unlockAudioContext(ctx);
+    expect(start).toHaveBeenCalledWith(0);
+    expect(connect).toHaveBeenCalled();
+  });
 });
+

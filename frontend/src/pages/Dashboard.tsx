@@ -13,7 +13,7 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { ensureRunning, openListenAudioContext, pcm16ToAudioBuffer } from "../audio/pcmPlayer";
+import { ensureRunning, openListenAudioContext, pcm16ToAudioBuffer, unlockAudioContext } from "../audio/pcmPlayer";
 import { notifyError, notifySuccess } from "../config";
 import { fanText, gpioStateText, shortTime, type GpioPinStatus, type GpioStatus } from "../gpio";
 import { Page } from "../layout/AppShell";
@@ -376,7 +376,7 @@ export function Dashboard() {
     const run = async () => {
       try {
         context = openListenAudioContext(sampleRate);
-        await ensureRunning(context);
+        await unlockAudioContext(context);
       } catch (error) {
         notifyError(error);
         setListening(false);

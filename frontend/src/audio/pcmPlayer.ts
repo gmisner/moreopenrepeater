@@ -1,12 +1,11 @@
 /** Play 16-bit little-endian mono PCM from the live-audio websocket. */
 
-export function openListenAudioContext(streamRate = 16000): AudioContext {
-  try {
-    return new AudioContext({ sampleRate: streamRate });
-  } catch {
-    // Some browsers reject a non-native rate; fall back and resample per frame.
-    return new AudioContext();
-  }
+/**
+ * Open at the device rate. Requesting 16 kHz can "succeed" on WebKit while
+ * 16 kHz buffers still play silent; `pcm16ToAudioBuffer` resamples instead.
+ */
+export function openListenAudioContext(_streamRate = 16000): AudioContext {
+  return new AudioContext();
 }
 
 /** Build an AudioBuffer at the context rate so Safari/WebKit actually auditions the clip. */
@@ -37,4 +36,18 @@ export function pcm16ToAudioBuffer(ctx: AudioContext, pcm: Int16Array, streamRat
 
 export async function ensureRunning(ctx: AudioContext): Promise<void> {
   if (ctx.state === "suspended") await ctx.resume();
+}
+
+/**
+ * Start a tiny silent buffer during the click that opens Listen.
+ * iOS/Safari often blocks BufferSource playback that starts later from a
+ * websocket handler unless the context has already played something in-gesture.
+ */
+export async function unlockAudioContext(ctx: AudioContext): Promise<void> {
+  await ensureRunning(ctx);
+  const buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(ctx.destination);
+  source.start(0);
 }

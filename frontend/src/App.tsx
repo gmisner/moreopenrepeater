@@ -1,6 +1,7 @@
 import { Center, Loader } from "@mantine/core";
 import { lazy, Suspense, type ComponentType } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { PublicListenProvider } from "./audio/publicListen";
 import { ErrorCard } from "./components/StateCards";
 import { ConfigProvider } from "./config";
 import { AppShell } from "./layout/AppShell";
@@ -133,25 +134,28 @@ function AuthedApp() {
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/login" element={<Login />} />
-        <Route
-          path="/listen"
-          element={
-            <Suspense fallback={<PageFallback />}>
-              <Listen />
-            </Suspense>
-          }
-        />
-        <Route
-          path="/*"
-          element={
-            <SessionProvider>
-              <AuthedApp />
-            </SessionProvider>
-          }
-        />
-      </Routes>
+      {/* Above /listen vs dashboard so phone tabs keep the public audio stream. */}
+      <PublicListenProvider>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route
+            path="/listen"
+            element={
+              <Suspense fallback={<PageFallback />}>
+                <Listen />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/*"
+            element={
+              <SessionProvider>
+                <AuthedApp />
+              </SessionProvider>
+            }
+          />
+        </Routes>
+      </PublicListenProvider>
     </BrowserRouter>
   );
 }

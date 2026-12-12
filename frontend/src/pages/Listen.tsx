@@ -1,7 +1,7 @@
 import { Anchor, Button, Card, Stack, Text, Title } from "@mantine/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ensureRunning, openListenAudioContext, pcm16ToAudioBuffer, unlockAudioContext } from "../audio/pcmPlayer";
+import { usePublicListen } from "../audio/publicListen";
 import { BrandMark } from "../layout/BrandMark";
 
 type PublicStatus = {
@@ -18,17 +18,10 @@ type PublicStatus = {
 };
 
 const POLL_MS = 2000;
-const LEAD_SECONDS = 0.25;
-const MAX_LAG_SECONDS = 1.0;
 
 export function Listen() {
   const [status, setStatus] = useState<PublicStatus | null>(null);
-  const [listening, setListening] = useState(false);
-  const [listenNote, setListenNote] = useState("");
-  const contextRef = useRef<AudioContext | null>(null);
-  const socketRef = useRef<WebSocket | null>(null);
-  const nextTimeRef = useRef(0);
-  const sampleRateRef = useRef(16000);
+  const { listening, note, start, stop } = usePublicListen();
 
   useEffect(() => {
     let cancelled = false;
@@ -53,73 +46,10 @@ export function Listen() {
     return () => {
       cancelled = true;
       window.clearInterval(timer);
-      socketRef.current?.close();
+      // Intentionally do not stop listening here — the session lives in PublicListenProvider
+      // so phone tab / dashboard navigation keeps the stream.
     };
   }, []);
-
-  const stop = () => {
-    socketRef.current?.close();
-    socketRef.current = null;
-    void contextRef.current?.suspend();
-    setListening(false);
-    setListenNote("");
-  };
-
-  const start = async () => {
-    try {
-      contextRef.current ??= openListenAudioContext(sampleRateRef.current);
-      // Must play something in this click; later websocket frames are not a user gesture on iOS.
-      await unlockAudioContext(contextRef.current);
-    } catch (error) {
-      setListenNote(error instanceof Error ? error.message : String(error));
-      return;
-    }
-    const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${protocol}//${location.host}/ws/public/audio`);
-    ws.binaryType = "arraybuffer";
-    ws.onopen = () => {
-      // Quiet repeaters send no frames until something is on the air — don't leave "Connecting…".
-      setListenNote("Connected. You'll hear audio when the repeater transmits.");
-    };
-    ws.onerror = () => {
-      setListenNote("Couldn't open the audio stream.");
-    };
-    ws.onmessage = (event) => {
-      void (async () => {
-        if (typeof event.data === "string") {
-          sampleRateRef.current = JSON.parse(event.data).sample_rate;
-          setListenNote("Connected. You'll hear audio when the repeater transmits.");
-          return;
-        }
-        const ctx = contextRef.current;
-        if (!ctx) return;
-        try {
-          await ensureRunning(ctx);
-          const ints = new Int16Array(event.data as ArrayBuffer);
-          const buffer = pcm16ToAudioBuffer(ctx, ints, sampleRateRef.current);
-          const node = ctx.createBufferSource();
-          node.buffer = buffer;
-          node.connect(ctx.destination);
-          const now = ctx.currentTime;
-          if (nextTimeRef.current < now + 0.02 || nextTimeRef.current > now + MAX_LAG_SECONDS) {
-            nextTimeRef.current = now + LEAD_SECONDS;
-          }
-          node.start(nextTimeRef.current);
-          nextTimeRef.current += buffer.duration;
-          setListenNote("Listening to on-air audio.");
-        } catch (error) {
-          setListenNote(error instanceof Error ? error.message : String(error));
-        }
-      })();
-    };
-    ws.onclose = () => {
-      if (socketRef.current === ws) stop();
-    };
-    socketRef.current = ws;
-    nextTimeRef.current = 0;
-    setListening(true);
-    setListenNote("Connecting…");
-  };
 
   useEffect(() => {
     if (status?.callsign) document.title = `${status.callsign} · Listen live`;
@@ -130,12 +60,12 @@ export function Listen() {
     : status.unavailable
       ? "Can't tell right now"
       : status.on_air
-      ? status.receiving
-        ? "Someone's talking"
-        : "On the air"
-      : status.text?.includes("turned off") || status.text?.includes("Can't reach")
-        ? status.text
-        : "Quiet";
+        ? status.receiving
+          ? "Someone's talking"
+          : "On the air"
+        : status.text?.includes("turned off") || status.text?.includes("Can't reach")
+          ? status.text
+          : "Quiet";
 
   return (
     <Stack
@@ -171,11 +101,16 @@ export function Listen() {
                 {listening ? "Stop" : "Listen"}
               </Button>
               <Text size="sm" c="dimmed">
-                {listenNote ||
+                {note ||
                   (status.listeners != null && status.max_listeners != null && status.listeners >= status.max_listeners
                     ? "Every listening spot is taken right now. Try again in a while."
                     : "")}
               </Text>
+              {listening ? (
+                <Text size="sm" c="dimmed">
+                  Stays on if you switch tabs in this app. Tap Stop to hang up the stream.
+                </Text>
+              ) : null}
             </Stack>
           ) : null}
           {status?.username ? (

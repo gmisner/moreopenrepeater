@@ -3,7 +3,20 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PublicListenProvider } from "../audio/publicListen";
 import { Listen } from "./Listen";
+
+function renderListen() {
+  return render(
+    <MantineProvider env="test">
+      <PublicListenProvider>
+        <MemoryRouter>
+          <Listen />
+        </MemoryRouter>
+      </PublicListenProvider>
+    </MantineProvider>,
+  );
+}
 
 class FakeAudioContext {
   currentTime = 0;
@@ -11,6 +24,7 @@ class FakeAudioContext {
   state = "running";
   resume = vi.fn().mockResolvedValue(undefined);
   suspend = vi.fn().mockResolvedValue(undefined);
+  close = vi.fn().mockResolvedValue(undefined);
   createBuffer = vi.fn((_channels: number, length: number, sampleRate: number) => ({
     getChannelData: () => new Float32Array(length),
     duration: length / sampleRate,
@@ -62,13 +76,7 @@ describe("Listen", () => {
   });
 
   it("shows listen-only safety copy and a path back to the dashboard", async () => {
-    render(
-      <MantineProvider env="test">
-        <MemoryRouter>
-          <Listen />
-        </MemoryRouter>
-      </MantineProvider>,
-    );
+    renderListen();
 
     await waitFor(() => expect(screen.getByText("W1AW")).toBeInTheDocument());
     expect(screen.getByText(/Listen only — this page never keys the transmitter/i)).toBeInTheDocument();
@@ -80,13 +88,7 @@ describe("Listen", () => {
 
   it("clears Connecting once the audio websocket opens", async () => {
     const user = userEvent.setup();
-    render(
-      <MantineProvider env="test">
-        <MemoryRouter>
-          <Listen />
-        </MemoryRouter>
-      </MantineProvider>,
-    );
+    renderListen();
 
     await waitFor(() => expect(screen.getByRole("button", { name: /^Listen$/i })).toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: /^Listen$/i }));

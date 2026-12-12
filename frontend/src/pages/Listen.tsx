@@ -75,9 +75,17 @@ export function Listen() {
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${protocol}//${location.host}/ws/public/audio`);
     ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+      // Quiet repeaters send no frames until something is on the air — don't leave "Connecting…".
+      setListenNote("Connected. You'll hear audio when the repeater transmits.");
+    };
+    ws.onerror = () => {
+      setListenNote("Couldn't open the audio stream.");
+    };
     ws.onmessage = (event) => {
       if (typeof event.data === "string") {
         sampleRateRef.current = JSON.parse(event.data).sample_rate;
+        setListenNote("Connected. You'll hear audio when the repeater transmits.");
         return;
       }
       const ctx = contextRef.current;
@@ -95,6 +103,7 @@ export function Listen() {
       }
       node.start(nextTimeRef.current);
       nextTimeRef.current += buffer.duration;
+      setListenNote("Listening to on-air audio.");
     };
     ws.onclose = () => {
       if (socketRef.current === ws) stop();

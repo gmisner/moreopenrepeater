@@ -1,8 +1,37 @@
 import { MantineProvider } from "@mantine/core";
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Listen } from "./Listen";
+
+class FakeAudioContext {
+  currentTime = 0;
+  resume = vi.fn().mockResolvedValue(undefined);
+  suspend = vi.fn().mockResolvedValue(undefined);
+  createBuffer = vi.fn(() => ({ getChannelData: () => new Float32Array(1), duration: 0.02 }));
+  createBufferSource = vi.fn(() => ({
+    buffer: null,
+    connect: vi.fn(),
+    start: vi.fn(),
+  }));
+  destination = {};
+}
+
+class FakeWebSocket {
+  static OPEN = 1;
+  binaryType = "";
+  onopen: ((ev?: Event) => void) | null = null;
+  onmessage: ((ev: MessageEvent) => void) | null = null;
+  onerror: ((ev?: Event) => void) | null = null;
+  onclose: ((ev?: CloseEvent) => void) | null = null;
+  close = vi.fn();
+  url: string;
+  constructor(url: string) {
+    this.url = url;
+    queueMicrotask(() => this.onopen?.(new Event("open")));
+  }
+}
 
 describe("Listen", () => {
   beforeEach(() => {
@@ -20,6 +49,8 @@ describe("Listen", () => {
         }),
       }),
     );
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("WebSocket", FakeWebSocket);
   });
 
   it("shows listen-only safety copy and a path back to the dashboard", async () => {
@@ -36,6 +67,25 @@ describe("Listen", () => {
     expect(screen.getByRole("link", { name: /Back to dashboard/i })).toHaveAttribute(
       "href",
       "/dashboard",
+    );
+  });
+
+  it("clears Connecting once the audio websocket opens", async () => {
+    const user = userEvent.setup();
+    render(
+      <MantineProvider env="test">
+        <MemoryRouter>
+          <Listen />
+        </MemoryRouter>
+      </MantineProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Listen$/i })).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /^Listen$/i }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Connected\. You'll hear audio when the repeater transmits/i),
+      ).toBeInTheDocument(),
     );
   });
 });

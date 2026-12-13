@@ -12,10 +12,9 @@ import {
 } from "@mantine/core";
 import { useDisclosure, useMediaQuery } from "@mantine/hooks";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { usePublicListen } from "../audio/publicListen";
+import { Link, useLocation } from "react-router-dom";
 import { Icon } from "../icons/Icon";
-import { NAV, PAGE_TITLES, TABBAR } from "../nav";
+import { NAV, PAGE_TITLES } from "../nav";
 import { useSession } from "../session";
 import { useStatusCallsign } from "../status";
 import { ConnectionBanner } from "../components/ConnectionBanner";
@@ -23,19 +22,21 @@ import { ServerUpdatedBanner } from "../components/ServerUpdatedBanner";
 import { BrandLockup, BrandMark } from "./BrandMark";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { MiniStatus } from "./MiniStatus";
+import { PhoneTabBar } from "./PhoneTabBar";
 import { RouteBoundary } from "./RouteBoundary";
 import { UserMenu } from "./UserMenu";
 import "./shell.css";
 import "./mor-brand.css";
 
+/** Phone + iPad (incl. landscape) and installed PWA — keep the operator tab bar (#486). */
+const TAB_BAR_MQ = "(max-width: 64em), (display-mode: standalone)";
+
 export function AppShell() {
   const { session, logout } = useSession();
   const callsign = useStatusCallsign();
-  const { listening: publicListening } = usePublicListen();
   const [opened, { toggle, close }] = useDisclosure(false);
-  const isPhone = useMediaQuery("(max-width: 53.75em)");
+  const showTabBar = useMediaQuery(TAB_BAR_MQ);
   const location = useLocation();
-  const navigate = useNavigate();
   const view = location.pathname.replace(/^\//, "") || "dashboard";
   const title = PAGE_TITLES[view] ?? "Dashboard";
 
@@ -101,9 +102,9 @@ export function AppShell() {
     <MantineAppShell
       className="mor-shell"
       layout="alt"
-      header={{ height: isPhone ? 56 : 72 }}
+      header={{ height: showTabBar ? 56 : 72 }}
       navbar={{ width: 248, breakpoint: "md", collapsed: { mobile: !opened } }}
-      footer={{ height: isPhone ? "calc(56px + env(safe-area-inset-bottom, 0px))" : 0 }}
+      footer={{ height: showTabBar ? "calc(56px + env(safe-area-inset-bottom, 0px))" : 0 }}
       padding="lg"
     >
       <MantineAppShell.Header className="mor-shell-header" px="md">
@@ -167,58 +168,8 @@ export function AppShell() {
         <RouteBoundary />
       </MantineAppShell.Main>
 
-      <MantineAppShell.Footer hiddenFrom="md" px={0}>
-        <Group h="100%" grow gap={0}>
-          {TABBAR.map((item) => {
-            const listenLive = item.id === "listen" && publicListening;
-            return (
-              <UnstyledButton
-                key={item.id}
-                className="mor-tabbar-btn"
-                aria-label={listenLive ? `${item.label} (listening)` : item.label}
-                aria-current={view === item.id ? "page" : undefined}
-                onClick={() => {
-                  // /listen is a top-level route outside the authed shell (listen-only UI).
-                  navigate(item.id === "listen" ? "/listen" : `/${item.id}`);
-                  close();
-                }}
-                style={{
-                  height: "100%",
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  color:
-                    view === item.id || listenLive
-                      ? "var(--mor-brand-blue)"
-                      : "var(--mantine-color-dimmed)",
-                  fontSize: "0.72rem",
-                  fontWeight: 600,
-                }}
-              >
-                <Icon name={item.icon} size={24} />
-                {listenLive ? "Live" : item.label}
-              </UnstyledButton>
-            );
-          })}
-          <UnstyledButton
-            className="mor-tabbar-btn"
-            onClick={toggle}
-            style={{
-              height: "100%",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              color: opened ? "var(--mor-brand-blue)" : "var(--mantine-color-dimmed)",
-              fontSize: "0.72rem",
-              fontWeight: 600,
-            }}
-          >
-            <Icon name="more" size={24} />
-            More
-          </UnstyledButton>
-        </Group>
+      <MantineAppShell.Footer className="mor-shell-footer" px={0}>
+        {showTabBar ? <PhoneTabBar onMore={toggle} moreOpen={opened} /> : null}
       </MantineAppShell.Footer>
     </MantineAppShell>
   );

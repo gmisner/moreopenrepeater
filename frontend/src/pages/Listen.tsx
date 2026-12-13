@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePublicListen } from "../audio/publicListen";
 import { BrandMark } from "../layout/BrandMark";
+import { PhoneTabBar } from "../layout/PhoneTabBar";
+import "../layout/shell.css";
 
 type PublicStatus = {
   callsign?: string;
@@ -68,64 +70,71 @@ export function Listen() {
           : "Quiet";
 
   return (
-    <Stack
-      mih="100dvh"
-      align="center"
-      justify="center"
-      p="md"
-      style={{
-        paddingTop: "max(1rem, env(safe-area-inset-top, 0px))",
-        paddingBottom: "max(1rem, env(safe-area-inset-bottom, 0px))",
-      }}
-    >
-      <Card withBorder padding="xl" radius="lg" w="100%" maw={420}>
-        <Stack gap="md">
-          <BrandMark size={32} />
-          <div>
-            <Title order={1}>{status?.callsign || "Repeater"}</Title>
-            {status?.text && !status.text.includes("turned off") && !status.text.includes("Can't reach") ? (
-              <Text c="dimmed">{status.text}</Text>
-            ) : null}
-          </div>
-          <Title order={2} className="mor-title-plain" c={status?.on_air ? "green" : "dimmed"}>
-            {stateLabel}
-          </Title>
-          {status?.net ? <Text c="dimmed">{status.net} is in session.</Text> : null}
-          {status?.audio ? (
-            <Stack gap="xs">
-              <Button
-                onClick={() => (listening ? stop() : void start())}
-                variant={listening ? "light" : "filled"}
-                color="accent"
-              >
-                {listening ? "Stop" : "Listen"}
-              </Button>
-              <Text size="sm" c="dimmed">
-                {note ||
-                  (status.listeners != null && status.max_listeners != null && status.listeners >= status.max_listeners
-                    ? "Every listening spot is taken right now. Try again in a while."
-                    : "")}
-              </Text>
-              {listening ? (
-                <Text size="sm" c="dimmed">
-                  Stays on if you switch tabs in this app. Tap Stop to hang up the stream.
-                </Text>
+    <div className="mor-listen-page">
+      <Stack
+        mih="100%"
+        align="center"
+        justify="center"
+        p="md"
+        style={{
+          paddingTop: "max(1rem, env(safe-area-inset-top, 0px))",
+          paddingBottom: "max(1rem, env(safe-area-inset-bottom, 0px))",
+        }}
+      >
+        <Card withBorder padding="xl" radius="lg" w="100%" maw={420}>
+          <Stack gap="md">
+            <BrandMark size={32} />
+            <div>
+              <Title order={1}>{status?.callsign || "Repeater"}</Title>
+              {status?.text && !status.text.includes("turned off") && !status.text.includes("Can't reach") ? (
+                <Text c="dimmed">{status.text}</Text>
               ) : null}
-            </Stack>
-          ) : null}
-          {status?.username ? (
+            </div>
+            <Title order={2} className="mor-title-plain" c={status?.on_air ? "green" : "dimmed"}>
+              {stateLabel}
+            </Title>
+            {status?.net ? <Text c="dimmed">{status.net} is in session.</Text> : null}
+            {status?.audio ? (
+              <Stack gap="xs">
+                <Button
+                  onClick={() => (listening ? stop() : void start())}
+                  variant={listening ? "light" : "filled"}
+                  color="accent"
+                >
+                  {listening ? "Stop" : "Listen"}
+                </Button>
+                <Text size="sm" c="dimmed">
+                  {note ||
+                    (status.listeners != null &&
+                    status.max_listeners != null &&
+                    status.listeners >= status.max_listeners
+                      ? "Every listening spot is taken right now. Try again in a while."
+                      : "")}
+                </Text>
+                {listening ? (
+                  <Text size="sm" c="dimmed">
+                    Stays on if you switch tabs in this app. Tap Stop to hang up the stream.
+                  </Text>
+                ) : null}
+              </Stack>
+            ) : null}
+            {status?.username ? (
+              <Text size="sm" c="dimmed">
+                Signed in as {status.username}
+              </Text>
+            ) : null}
             <Text size="sm" c="dimmed">
-              Signed in as {status.username}
+              Listen only — this page never keys the transmitter.
             </Text>
-          ) : null}
-          <Text size="sm" c="dimmed">
-            Listen only — this page never keys the transmitter.
-          </Text>
-          <Anchor component={Link} to="/dashboard" size="sm">
-            Back to dashboard
-          </Anchor>
-        </Stack>
-      </Card>
-    </Stack>
+            <Anchor component={Link} to="/dashboard" size="sm">
+              Back to dashboard
+            </Anchor>
+          </Stack>
+        </Card>
+      </Stack>
+      <footer className="mor-listen-tabbar" aria-label="Operator tabs">
+        <PhoneTabBar />
+      </footer>
+    </div>
   );
 }

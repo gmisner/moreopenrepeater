@@ -6,11 +6,14 @@ from pathlib import Path
 import httpx
 
 from api.service_health import (
+    ModuleEndpoint,
     allstar_service,
     collect_services,
     core_service,
     logd_service,
+    module_tcp_service,
     parse_health_report,
+    parse_module_health_env,
     services_attention,
     time_service,
     winlink_service,
@@ -182,3 +185,51 @@ def test_collect_services_appends_optional_modules():
         winlink_present=True,
     )
     assert [row["id"] for row in rows] == ["core", "api", "logd", "time", "allstar", "winlink"]
+
+
+def test_parse_module_health_env_skips_bad_entries():
+    endpoints = parse_module_health_env(
+        "reference@module-reference:9199, bad, other@host:80, dup@h:9200, dup@h:9201, Weird@Id:9300"
+    )
+    assert endpoints == [
+        ModuleEndpoint(id="reference", host="module-reference", port=9199),
+        ModuleEndpoint(id="dup", host="h", port=9200),  # second dup id skipped; port 80 / Weird rejected
+    ]
+
+
+def test_module_tcp_service_ok_and_unreachable():
+    endpoint = ModuleEndpoint(id="reference", host="module-reference", port=9199)
+
+    def fetch(base_url, path, *, timeout):
+        assert base_url == "http://module-reference:9199" and path == "/health" and timeout == 2.0
+        return {
+            "state": "ok",
+            "uptime_s": 9,
+            "checks": [{"name": "module.alive", "state": "ok"}],
+        }
+
+    row = module_tcp_service(endpoint, fetch=fetch)
+    assert row["id"] == "reference" and row["label"] == "Reference module"
+    assert row["state"] == "ok" and row["uptime_s"] == 9.0
+
+    def boom(*_args, **_kwargs):
+        raise httpx.ConnectError("connection refused")
+
+    failed = module_tcp_service(endpoint, fetch=boom)
+    assert failed["state"] == "failed"
+    assert "refused" in (failed["detail"] or "")
+
+
+def test_collect_services_appends_tcp_modules():
+    def fetch_tcp(base_url, path, *, timeout):
+        return {"state": "degraded", "uptime_s": 1, "checks": [{"name": "module.alive", "state": "degraded"}]}
+
+    rows = collect_services(
+        core_remote=False,
+        logd_configured=False,
+        module_endpoints=[ModuleEndpoint(id="reference", host="module-reference", port=9199)],
+        fetch_tcp=fetch_tcp,
+    )
+    assert [row["id"] for row in rows] == ["core", "api", "logd", "reference"]
+    assert rows[-1]["state"] == "degraded"
+    assert services_attention(rows)

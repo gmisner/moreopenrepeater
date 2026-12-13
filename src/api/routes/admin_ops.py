@@ -56,7 +56,7 @@ from ..service.core_handle import ApiCoreHandle
 from ..auto_update import AutoUpdater
 from ..log_history import LogHistory
 from ..remote_host_facts import RemoteHostFacts
-from ..service_health import collect_services, services_attention
+from ..service_health import MODULE_HEALTH_ENV, collect_services, parse_module_health_env, services_attention
 from ..support_bundle import bundle_callsign, runner_with_mixer, support_bundle_name, write_support_bundle
 from ..tailscale import TailscaleControl, read_log as read_tailscale_log
 from ..time_sync import TimeSync, read_container_status
@@ -369,6 +369,8 @@ def register(
             winlink_status=winlink_status,
             winlink_present=_winlink_present(winlink),
             allstar_status=_allstar_snapshot(allstar_node),
+            # Optional Stage 4 modules (TCP /health). Omitted when unset; unreachable → failed row.
+            module_endpoints=parse_module_health_env(os.environ.get(MODULE_HEALTH_ENV) or ""),
         )
 
     async def alerts_response() -> dict:

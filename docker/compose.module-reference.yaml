@@ -3,8 +3,13 @@
 #   docker compose -f compose.yaml -f compose.module-reference.yaml --profile module-reference up -d module-reference
 #
 # Owns no devices. Crash/restart is Docker's restart policy. Core and API do
-# not depend on it; an outage must not affect local repeating.
+# not depend on it; an outage must not affect local repeating. When this file
+# is in COMPOSE_FILE, the API polls the module's /health for Alerts & health.
 services:
+  api:
+    environment:
+      MOREOPENREPEATER_MODULE_HEALTH: "reference@module-reference:9199"
+
   module-reference:
     profiles: ["module-reference"]
     build:

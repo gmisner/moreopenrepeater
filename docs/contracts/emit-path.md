@@ -83,7 +83,9 @@ label values at runtime. The emit path registers:
 | `mor_log_queue_depth` | gauge | |
 
 `GET /health` on the same port returns a `HealthReport`. Serving these two
-paths is part of the Stage 4 module foundation, not this PR.
+paths is now part of the Stage 4 module foundation: see
+[module-foundation.md](module-foundation.md) (`contracts.module_http` and the
+fake reference module).
 
 ## Known limits (read before depending on this)
 

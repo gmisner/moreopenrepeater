@@ -1,13 +1,16 @@
 """Contracted service health for the Alerts & health ops page (#221).
 
 Reads each module's own `/health` over the sockets it already exposes (core,
-logd). Never talks to Docker. The response is shaped after
+logd) and, when configured, over TCP health ports for optional modules
+(Stage 4 / #230). Never talks to Docker. The response is shaped after
 `contracts.HealthReport` so the dashboard can trust the summary without
 importing the draft contracts package into the API process.
 """
 from __future__ import annotations
 
+import re
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Literal, Mapping, Optional, Sequence
 
@@ -21,6 +24,31 @@ REPORT_STATES = frozenset({"ok", "degraded", "failed", "starting"})
 
 CORE_TIMEOUT_SECONDS = 2.0
 LOGD_TIMEOUT_SECONDS = 2.0
+MODULE_TIMEOUT_SECONDS = 2.0
+
+#: `MOREOPENREPEATER_MODULE_HEALTH=reference@module-reference:9199,other@host:9200`
+MODULE_HEALTH_ENV = "MOREOPENREPEATER_MODULE_HEALTH"
+_MODULE_ID = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+_MODULE_HOST = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+@dataclass(frozen=True)
+class ModuleEndpoint:
+    """One optional module the API should poll for `/health` over TCP."""
+
+    id: str
+    host: str
+    port: int
+
+    @property
+    def label(self) -> str:
+        if self.id == "reference":
+            return "Reference module"
+        return self.id.replace("-", " ").replace("_", " ").title()
+
+    @property
+    def base_url(self) -> str:
+        return f"http://{self.host}:{self.port}"
 
 
 def _check(name: str, state: str, detail: Optional[str] = None) -> dict[str, Any]:
@@ -97,6 +125,64 @@ def fetch_unix_json(socket_path: Path, path: str, *, host: str, timeout: float) 
     if response.status_code != 200:
         raise OSError(f"answered HTTP {response.status_code}")
     return body
+
+
+def fetch_tcp_json(base_url: str, path: str, *, timeout: float) -> Any:
+    """GET JSON from a module's TCP health port. Bounded; never used on the radio path."""
+    with httpx.Client(base_url=base_url.rstrip("/"), timeout=timeout) as client:
+        response = client.get(path)
+    try:
+        body = response.json()
+    except ValueError as error:
+        raise OSError("the answer was not JSON") from error
+    if response.status_code != 200:
+        raise OSError(f"answered HTTP {response.status_code}")
+    return body
+
+
+def parse_module_health_env(raw: str) -> list[ModuleEndpoint]:
+    """Parse ``id@host:port`` entries. Bad entries are skipped (logged by the caller if needed)."""
+    endpoints: list[ModuleEndpoint] = []
+    seen: set[str] = set()
+    for part in raw.split(","):
+        item = part.strip()
+        if not item:
+            continue
+        if "@" not in item or ":" not in item.rsplit("@", 1)[-1]:
+            continue
+        module_id, address = item.split("@", 1)
+        module_id = module_id.strip()
+        host, _, port_text = address.strip().rpartition(":")
+        host = host.strip()
+        if not _MODULE_ID.match(module_id) or not host or not _MODULE_HOST.match(host):
+            continue
+        try:
+            port = int(port_text)
+        except ValueError:
+            continue
+        if not (1024 <= port <= 65535) or module_id in seen:
+            continue
+        seen.add(module_id)
+        endpoints.append(ModuleEndpoint(id=module_id, host=host, port=port))
+    return endpoints
+
+
+def module_tcp_service(
+    endpoint: ModuleEndpoint,
+    *,
+    fetch: Callable[..., Any] = fetch_tcp_json,
+) -> dict[str, Any]:
+    """Optional module over TCP. Unreachable → failed; omitted only when not configured."""
+    try:
+        body = fetch(endpoint.base_url, "/health", timeout=MODULE_TIMEOUT_SECONDS)
+    except (OSError, httpx.HTTPError) as error:
+        return _service(
+            id=endpoint.id,
+            label=endpoint.label,
+            state="failed",
+            detail=str(error) or "the module did not answer",
+        )
+    return parse_health_report(body, id=endpoint.id, label=endpoint.label)
 
 
 def core_service(
@@ -322,7 +408,9 @@ def collect_services(
     winlink_status: Optional[Mapping[str, Any]] = None,
     winlink_present: bool = False,
     allstar_status: Optional[Mapping[str, Any]] = None,
+    module_endpoints: Sequence[ModuleEndpoint] = (),
     fetch: Callable[..., Any] = fetch_unix_json,
+    fetch_tcp: Callable[..., Any] = fetch_tcp_json,
 ) -> list[dict[str, Any]]:
     """Ordered services for the ops view. Optional modules are omitted when not set up."""
     rows = [
@@ -339,4 +427,6 @@ def collect_services(
     winlink_row = winlink_service(winlink_status, present=winlink_present)
     if winlink_row is not None:
         rows.append(winlink_row)
+    for endpoint in module_endpoints:
+        rows.append(module_tcp_service(endpoint, fetch=fetch_tcp))
     return rows

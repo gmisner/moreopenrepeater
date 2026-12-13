@@ -1,9 +1,10 @@
 # Module foundation (Stage 4 of #221)
 
-Status: first slice. Issue [#230](https://github.com/gmisner/moreopenrepeater/issues/230).
-Contracts from Stage 2; emit/metrics from [emit-path.md](emit-path.md). This
-slice adds a **fake supervised reference module** and the shared HTTP helper
-modules use for `/health` and `/metrics`. It changes no core, audio or PTT
+Status: slices 1–2. Issue [#230](https://github.com/gmisner/moreopenrepeater/issues/230).
+Contracts from Stage 2; emit/metrics from [emit-path.md](emit-path.md). Slice 1
+adds a **fake supervised reference module** and the shared HTTP helper modules
+use for `/health` and `/metrics`. Slice 2 wires Alerts & health to poll
+configured module TCP health ports. Neither changes core, audio or PTT
 behavior.
 
 ## What landed
@@ -13,7 +14,9 @@ behavior.
 | Shared module HTTP (`/health`, `/metrics`, `/manifest`, optional POST) | `contracts.module_http.ModuleHttpServer` |
 | Fake reference module | `modules.reference` (`moreopenrepeater-module-reference`) |
 | Optional compose profile | `docker/compose.module-reference.yaml` (`--profile module-reference`) |
+| Alerts & health TCP poll | `api.service_health` + `MOREOPENREPEATER_MODULE_HEALTH` |
 | Tests (crash, hang, restart/reconnect, budget, queue flood, stale speak) | `tests/modules/test_reference.py` |
+| Tests (env parse, TCP ok/failed, collect_services append) | `tests/api/test_service_health.py` |
 
 ## Behavior
 
@@ -29,6 +32,10 @@ behavior.
   `depends_on` it. Docker `restart: unless-stopped` plus the manifest budget
   (`mem_limit` / `cpus`) stand in for supervised restart and resource caps in
   the lab.
+- When `compose.module-reference.yaml` is in `COMPOSE_FILE`, the API gets
+  `MOREOPENREPEATER_MODULE_HEALTH=reference@module-reference:9199` and the
+  Alerts & health page shows a **Reference module** row. Unset → omitted.
+  Unreachable → `failed` (2 s timeout). Polling never touches radio paths.
 
 ## Fault injection (lab/tests)
 
@@ -45,7 +52,6 @@ from these tests.
 
 ## Follow-ups
 
-- Wire API Alerts & health to poll module health ports (not only core/logd).
 - Lifecycle announce to a registry (without making the core depend on it).
 - Crash/hang/restart under real Compose on a Pi; measure CPU/RAM.
 - Pilot extraction of one real integration (Stage 5 / #221).

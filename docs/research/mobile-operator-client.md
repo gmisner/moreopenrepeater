@@ -27,7 +27,8 @@ receive-only and says so on screen.
 1. iPhone + iPad Safari (portrait + landscape): login, Dashboard status, Listen
 2. Standalone display (`display: standalone`) + apple-touch meta / safe areas
 3. Document “Add to Home Screen” for operators
-4. Phone tab bar: Dashboard · Activity · Listen · Links (+ More)
+4. Phone tab bar: Dashboard · Activity · Listen · Links (+ More) — also on
+   `/listen` and up through iPad landscape / standalone (`max-width: 64em`)
 
 ## Install on iPhone / iPad (operator)
 

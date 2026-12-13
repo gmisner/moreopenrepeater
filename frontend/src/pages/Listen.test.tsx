@@ -10,7 +10,7 @@ function renderListen() {
   return render(
     <MantineProvider env="test">
       <PublicListenProvider>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={["/listen"]}>
           <Listen />
         </MemoryRouter>
       </PublicListenProvider>
@@ -84,14 +84,17 @@ describe("Listen", () => {
       "href",
       "/dashboard",
     );
+    expect(screen.getByRole("contentinfo", { name: /Operator tabs/i })).toBeInTheDocument();
   });
 
   it("clears Connecting once the audio websocket opens", async () => {
     const user = userEvent.setup();
     renderListen();
 
-    await waitFor(() => expect(screen.getByRole("button", { name: /^Listen$/i })).toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: /^Listen$/i }));
+    // Main control (not the phone tab labelled Listen).
+    const start = () => screen.getAllByRole("button", { name: /^Listen$/i })[0]!;
+    await waitFor(() => expect(start()).toBeInTheDocument());
+    await user.click(start());
     await waitFor(() =>
       expect(
         screen.getByText(/Connected\. You'll hear audio when the repeater transmits/i),

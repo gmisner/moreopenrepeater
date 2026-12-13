@@ -136,6 +136,42 @@ button.mor-usermenu {
   height: 24px;
 }
 
+/* /listen is outside AppShell; mirror the phone/iPad tab bar there (#486). */
+.mor-listen-page {
+  min-height: 100dvh;
+  box-sizing: border-box;
+}
+
+.mor-listen-tabbar {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  height: calc(56px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--mor-panel, var(--mantine-color-body));
+  border-top: 1px solid var(--mor-border, var(--mantine-color-default-border));
+}
+
+@media (max-width: 64em), (display-mode: standalone) {
+  .mor-listen-tabbar {
+    display: block;
+  }
+
+  .mor-listen-page {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Landscape iPad / wide phones: keep tab icons readable without crowding. */
+@media (max-width: 64em) and (orientation: landscape) {
+  .mor-tabbar-btn {
+    font-size: 0.68rem;
+  }
+}
+
 .mor-page-title {
   font-size: 1.5rem;
   font-weight: 700;
@@ -209,7 +245,7 @@ html {
   background: var(--mor-amber);
 }
 
-@media (max-width: 53.75em) {
+@media (max-width: 64em), (display-mode: standalone) {
   .mor-savebar[data-dirty] {
     bottom: calc(56px + env(safe-area-inset-bottom, 0px));
   }

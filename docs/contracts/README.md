@@ -30,7 +30,9 @@ behavior. Design context: [ADR 0005](../adr/0005-container-module-runtime.md).
 
 The non-blocking emit path and the per-module metrics registry are designed in
 [emit-path.md](emit-path.md), with a standalone prototype (`contracts.Emitter`,
-`contracts.Metrics`) and `scripts/benchmark_emit.py`.
+`contracts.Metrics`) and `scripts/benchmark_emit.py`. Stage 4 (#230) adds a
+shared module HTTP helper and a fake supervised reference service — see
+[module-foundation.md](module-foundation.md).
 
 ## Rules
 

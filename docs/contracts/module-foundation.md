@@ -1,0 +1,51 @@
+# Module foundation (Stage 4 of #221)
+
+Status: first slice. Issue [#230](https://github.com/gmisner/moreopenrepeater/issues/230).
+Contracts from Stage 2; emit/metrics from [emit-path.md](emit-path.md). This
+slice adds a **fake supervised reference module** and the shared HTTP helper
+modules use for `/health` and `/metrics`. It changes no core, audio or PTT
+behavior.
+
+## What landed
+
+| Piece | Where |
+| --- | --- |
+| Shared module HTTP (`/health`, `/metrics`, `/manifest`, optional POST) | `contracts.module_http.ModuleHttpServer` |
+| Fake reference module | `modules.reference` (`moreopenrepeater-module-reference`) |
+| Optional compose profile | `docker/compose.module-reference.yaml` (`--profile module-reference`) |
+| Tests (crash, hang, restart/reconnect, budget, queue flood, stale speak) | `tests/modules/test_reference.py` |
+
+## Behavior
+
+- The reference module declares a `ModuleManifest` (id `reference`, resource
+  budget 64 MiB / 50 millicores, `health_port`, contract version matching
+  `CONTRACT_VERSION`) and announces it on `GET /manifest`.
+- `GET /health` returns a `HealthReport`. `GET /metrics` returns Prometheus
+  text from `contracts.Metrics` (including emit drop counters).
+- `POST /speak` applies `screen_speak_request` locally (expired / duplicate).
+  It does **not** talk to the core and never keys a transmitter. It exists so
+  reconnect and stale-command tests have a live endpoint.
+- Compose profile is optional and off by default. Core and API do not
+  `depends_on` it. Docker `restart: unless-stopped` plus the manifest budget
+  (`mem_limit` / `cpus`) stand in for supervised restart and resource caps in
+  the lab.
+
+## Fault injection (lab/tests)
+
+| Env | Effect |
+| --- | --- |
+| `MOREOPENREPEATER_REFERENCE_CRASH_AFTER_S` | Process exits after N seconds |
+| `MOREOPENREPEATER_REFERENCE_HANG_HEALTH=1` | `GET /health` never answers |
+
+## Radio safety
+
+No devices, no GPIO, no audio. An outage or crash of this module must not
+affect local repeating. Simulation only: do not claim hardware verification
+from these tests.
+
+## Follow-ups
+
+- Wire API Alerts & health to poll module health ports (not only core/logd).
+- Lifecycle announce to a registry (without making the core depend on it).
+- Crash/hang/restart under real Compose on a Pi; measure CPU/RAM.
+- Pilot extraction of one real integration (Stage 5 / #221).

@@ -1,0 +1,36 @@
+# Optional Stage 4 (#230) fake reference module. Off by default:
+#
+#   docker compose -f compose.yaml -f compose.module-reference.yaml --profile module-reference up -d module-reference
+#
+# Owns no devices. Crash/restart is Docker's restart policy. Core and API do
+# not depend on it; an outage must not affect local repeating.
+services:
+  module-reference:
+    profiles: ["module-reference"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.module-reference
+    image: ${MOR_REGISTRY:-}moreopenrepeater-module-reference:${MOR_TAG:-local}
+    restart: unless-stopped
+    init: true
+    user: "999:999"
+    networks:
+      - services
+    environment:
+      MOREOPENREPEATER_REFERENCE_HOST: 0.0.0.0
+      MOREOPENREPEATER_REFERENCE_PORT: "9199"
+    # Resource budget mirrors the ModuleManifest (64 MiB / 50 millicores).
+    mem_limit: 64m
+    cpus: 0.05
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    cpu_shares: 128
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+        max-file: "2"

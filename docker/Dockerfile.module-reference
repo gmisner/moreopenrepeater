@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1
+#
+# Fake supervised reference module for Stage 4 (#221 / #230). Lab/profile only:
+# no radio, audio or PTT. Serves /health, /metrics, /manifest and POST /speak.
+# Same pinned base and pydantic pins as logd.
+FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+RUN groupadd --system --gid 999 moreopenrepeater \
+    && useradd --system --uid 999 --gid 999 --home-dir /nonexistent --no-create-home \
+       --shell /usr/sbin/nologin moreopenrepeater
+
+COPY docker/logd-requirements.txt /tmp/logd-requirements.txt
+RUN pip install --require-hashes --only-binary=:all: -r /tmp/logd-requirements.txt
+
+COPY pyproject.toml /app/pyproject.toml
+COPY src /app/src
+RUN pip install --no-deps /app && rm -rf /app
+
+ENV MOREOPENREPEATER_REFERENCE_HOST=0.0.0.0 \
+    MOREOPENREPEATER_REFERENCE_PORT=9199
+
+USER 999:999
+EXPOSE 9199
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9199/health', timeout=3)"]
+
+ENTRYPOINT ["moreopenrepeater-module-reference"]

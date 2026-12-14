@@ -50,7 +50,10 @@ import Testing
     let sessionStore = ArcSessionStateStore(snapshot: ArcSessionSnapshot(phase: .active))
     let directory = ArcDirectoryStore()
     var stale = ipadOnlineChannel(id: "ch.stale", label: "Stale net")
-    stale.state = .stale
+    // applySnapshot re-resolves state from lastSeenAt + freshness policy
+    stale.lastSeenAt = ipadDispatchTestNow.addingTimeInterval(
+        -(ChannelFreshnessPolicy().staleAfterSeconds + 1)
+    )
     directory.applySnapshot(ipadLabSnapshot(channels: [stale]), now: ipadDispatchTestNow)
     let model = ArcDispatchConsoleModel(sessionStore: sessionStore, directoryStore: directory)
     let fixture = model.channelFixtures().first

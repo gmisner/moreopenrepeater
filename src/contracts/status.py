@@ -5,9 +5,12 @@ from datetime import datetime
 from enum import Enum
 from typing import Literal, Optional
 
-from pydantic import Field, model_validator
+import re
 
-from .common import Freshness, Message
+from pydantic import Field, field_validator, model_validator
+
+from .common import CODE_PATTERN, Freshness, MODULE_PATTERN, Message
+from .versioning import parse_version
 from .events import PttEvidence
 
 
@@ -38,6 +41,37 @@ class CoreStatus(Message):
     net_active: bool = False
     gmrs_mode: bool = False
     callsign: str = Field(default="", max_length=16)
+
+
+class ModuleStatus(Message):
+    """Lightweight heartbeat for optional modules (GET ``/status`` on the health port).
+
+    Smaller than ``/health`` for frequent polls: manifest fields plus uptime,
+    without per-check detail. Capabilities mirror the manifest so consumers
+    can see advertised endpoints without parsing ``/manifest``.
+    """
+
+    kind: Literal["module.status"] = "module.status"
+    module: str = Field(pattern=MODULE_PATTERN)
+    version: str = Field(min_length=1, max_length=32)
+    contract_version: str
+    capabilities: list[str] = Field(default_factory=list, max_length=50)
+    uptime_s: float = Field(ge=0)
+    health_port: int = Field(ge=1024, le=65535)
+
+    @field_validator("contract_version")
+    @classmethod
+    def _parses(cls, value: str) -> str:
+        parse_version(value)
+        return value
+
+    @field_validator("capabilities")
+    @classmethod
+    def _capability_names(cls, value: list[str]) -> list[str]:
+        bad = [c for c in value if not re.fullmatch(CODE_PATTERN, c)]
+        if bad:
+            raise ValueError(f"capabilities must be dotted lowercase names, got {bad[0]!r}")
+        return value
 
 
 class LocationSource(str, Enum):

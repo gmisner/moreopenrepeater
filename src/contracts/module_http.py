@@ -1,4 +1,4 @@
-"""Stdlib HTTP server for a module's `/health`, `/metrics` and `/manifest`.
+"""Stdlib HTTP server for a module's `/health`, `/metrics`, `/manifest` and `/status`.
 
 Stage 4 of #221 (#230). Every optional module declares a `health_port` on its
 manifest and serves these paths there. The server uses the standard library
@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 from .health import HealthReport
 from .manifest import ModuleAnnounce
 from .metrics import Metrics
+from .status import ModuleStatus
 
 MAX_BODY = 16 * 1024
 
@@ -57,6 +58,7 @@ class ModuleHttpServer:
         metrics: Metrics,
         announce: Callable[[], ModuleAnnounce],
         hang_health: Callable[[], bool] | None = None,
+        status: Callable[[], ModuleStatus] | None = None,
         on_post: Callable[[str, bytes], tuple[int, str, bytes]] | None = None,
         config_get: Callable[[], bytes] | None = None,
         config_post: Callable[[bytes], tuple[int, str, bytes]] | None = None,
@@ -67,6 +69,7 @@ class ModuleHttpServer:
         self._metrics = metrics
         self._announce = announce
         self._hang_health = hang_health or (lambda: False)
+        self._status = status
         self._on_post = on_post
         self._config_get = config_get
         self._config_post = config_post
@@ -102,6 +105,10 @@ class ModuleHttpServer:
                     return
                 if path == "/manifest":
                     body = owner._announce().model_dump_json().encode("utf-8")
+                    self._send(200, "application/json", body)
+                    return
+                if path == "/status" and owner._status is not None:
+                    body = owner._status().model_dump_json().encode("utf-8")
                     self._send(200, "application/json", body)
                     return
                 if path == "/config" and owner._config_get is not None:

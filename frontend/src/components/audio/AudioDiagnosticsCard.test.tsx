@@ -83,7 +83,7 @@ function snapshot(linkOverflows: number): AudioDiagnostics {
       },
     },
     link_keyups: [],
-    meta: { live_audio_enabled: true, link_radio_enabled: true, hints: [], utc_offset_minutes: 0 },
+    meta: { live_audio_enabled: true, link_radio_enabled: true, hints: [], mapped_devices: [], utc_offset_minutes: 0 },
   };
 }
 
@@ -159,5 +159,17 @@ describe("AudioDiagnosticsCard", () => {
     vi.mocked(api).mockResolvedValue(snapshot(0));
     renderCard(false);
     expect(api).not.toHaveBeenCalled();
+  });
+
+  it("warns when a mapped USB device node is gone", async () => {
+    const missing = snapshot(0);
+    missing.meta.mapped_devices = [{ role: "repeater_ptt", path: "/dev/moreopenrepeater-ptt", present: false }];
+    missing.meta.hints = [
+      "The repeater's PTT interface was mapped at /dev/moreopenrepeater-ptt, but that device node is not there now",
+    ];
+    vi.mocked(api).mockResolvedValue(missing);
+    renderCard();
+    expect(await screen.findByText("Mapped USB device missing")).toBeInTheDocument();
+    expect(screen.getByText(/device node is not there now/)).toBeInTheDocument();
   });
 });

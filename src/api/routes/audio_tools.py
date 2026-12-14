@@ -50,6 +50,7 @@ def register(
     renderer: ClipRenderer,
     live_audio: LiveAudio,
     link_radio: LinkRadio,
+    mapped_devices: object | None,
     audio_devices: Callable[[], list[dict]],
     serial_ports: Callable[[], list[dict]],
     apply_overrides: Callable[[RepeaterConfig, dict], RepeaterConfig],
@@ -118,7 +119,9 @@ def register(
     @app.get("/api/audio/diagnostics", response_model=AudioDiagnosticsResponse, dependencies=auth_dependencies)
     def get_audio_diagnostics() -> dict:
         """Both engines side by side: is broken audio the repeater's sound path, the linked radio's, or neither."""
-        return collect_audio_diagnostics(service, live_audio, link_radio, now=time.time())
+        return collect_audio_diagnostics(
+            service, live_audio, link_radio, mapped_devices=mapped_devices, now=time.time(),
+        )
 
     @app.post("/api/audio/score", response_model=AudioScoreResponse, dependencies=auth_dependencies)
     async def score_uploaded_wav(file: UploadFile = File(...)) -> dict:

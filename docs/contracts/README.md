@@ -1,8 +1,14 @@
-# Message contracts (Stage 2 of #221)
+# Message contracts (Stage 2)
 
-Status: draft. This is plain data and test fixtures. Nothing in production
-imports `src/contracts` yet, so it changes no core, audio, PTT or hardware
-behavior. Design context: [ADR 0005](../adr/0005-container-module-runtime.md).
+Tracking: [issue #228](https://github.com/gmisner/moreopenrepeater/issues/228),
+parent [#221](https://github.com/gmisner/moreopenrepeater/issues/221). Telemetry
+fixture and catalog drafts: sibling [PR #512](https://github.com/gmisner/moreopenrepeater/pull/512).
+
+Status: draft. Contract models and the `contracts.Emitter` prototype are test
+fixtures and the fake reference module — they are **not** wired into the live
+controller or audio paths. Core and API already use `observability` handlers for
+structured logs. Design context: draft
+[ADR 0005](https://github.com/gmisner/moreopenrepeater/pull/226) (Proposed, #226).
 
 ## What is here so far
 

@@ -1,0 +1,25 @@
+name: arc-design-system
+
+on:
+  pull_request:
+    paths:
+      - "apps/ArcCommand/DesignSystem/**"
+      - "scripts/check-arc-design-system.sh"
+      - ".github/workflows/arc-design-system.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/ArcCommand/DesignSystem/**"
+      - "scripts/check-arc-design-system.sh"
+      - ".github/workflows/arc-design-system.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  swift-tests:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Swift test (ArcCommandDesignSystem)
+        run: ./scripts/check-arc-design-system.sh

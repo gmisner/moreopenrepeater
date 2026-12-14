@@ -21,3 +21,7 @@ __pycache__/
 /docker/compose.serial.yaml
 /docker/link-rule.tmp
 /docker/packet-rule.tmp
+
+# ARC Command Swift package local builds
+apps/ArcCommand/DesignSystem/.build/
+apps/ArcCommand/**/.build/

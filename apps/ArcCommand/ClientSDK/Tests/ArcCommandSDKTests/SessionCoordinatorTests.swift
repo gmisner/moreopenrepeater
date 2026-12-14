@@ -23,6 +23,7 @@ import Testing
         )
     )
     let store = ArcSessionStateStore()
+    let directoryStore = ArcDirectoryStore()
     let config = ArcSessionConfiguration(
         hubBaseURL: URL(string: "https://hub.example-club")!,
         selectedHubID: template.hubID,
@@ -37,6 +38,7 @@ import Testing
     let coordinator = ArcSessionCoordinator(
         configuration: config,
         store: store,
+        directoryStore: directoryStore,
         discovery: discovery,
         signaling: clientTransport,
         now: { ArcCommandDates.parse("2026-12-14T20:01:00Z")! }
@@ -88,6 +90,7 @@ import Testing
         )
     )
     let store = ArcSessionStateStore()
+    let directoryStore = ArcDirectoryStore()
     let contractInstant = ArcCommandDates.parse("2026-12-14T20:01:00Z")!
     var config = ArcSessionConfiguration(
         hubBaseURL: URL(string: "https://hub.example-club")!,
@@ -103,6 +106,7 @@ import Testing
     let coordinator = ArcSessionCoordinator(
         configuration: config,
         store: store,
+        directoryStore: directoryStore,
         discovery: discovery,
         signaling: clientTransport,
         now: { contractInstant }

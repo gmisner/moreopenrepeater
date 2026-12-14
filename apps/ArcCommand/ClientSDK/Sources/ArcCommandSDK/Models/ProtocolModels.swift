@@ -113,6 +113,28 @@ public struct ChannelRef: Codable, Hashable, Sendable {
     public var freshness: Freshness?
     public var lastSeenAt: Date?
 
+    public init(
+        channelID: String,
+        siteID: String,
+        label: String,
+        talkgroupID: UInt32,
+        serviceClass: ServiceClass,
+        pttAllowed: Bool,
+        state: ChannelState,
+        freshness: Freshness? = nil,
+        lastSeenAt: Date? = nil
+    ) {
+        self.channelID = channelID
+        self.siteID = siteID
+        self.label = label
+        self.talkgroupID = talkgroupID
+        self.serviceClass = serviceClass
+        self.pttAllowed = pttAllowed
+        self.state = state
+        self.freshness = freshness
+        self.lastSeenAt = lastSeenAt
+    }
+
     enum CodingKeys: String, CodingKey {
         case channelID = "channel_id"
         case siteID = "site_id"

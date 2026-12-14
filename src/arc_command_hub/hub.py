@@ -12,9 +12,12 @@ from contracts.arc_command_client import (
     ARC_COMMAND_SCHEMA_VERSION,
     ActiveTxLeaseRegistry,
     ChannelFreshnessPolicy,
+    ChannelState,
     ClientAuthMethod,
     ClientCodec,
     ClientHello,
+    DirectorySnapshot,
+    DirectorySubscribe,
     HubAuthPolicy,
     HubWelcome,
     LeaseRegistry,
@@ -40,6 +43,7 @@ from contracts.arc_command_client import (
 from contracts.transmit import IdempotencyLedger
 
 from .auth import AuthenticatedPrincipal, HubAuthState, principal_allows_ptt_on_channel
+from .directory_catalog import channel_row_state, filter_directory_for_principal, lab_channel_catalog
 from .mock_sites import MockSiteDirectory
 
 HUB_VERSION = "0.0.1-scaffold"
@@ -151,6 +155,9 @@ class CommandHub:
         if isinstance(msg, TxRelease):
             self._handle_tx_release(msg)
             return []
+        if isinstance(msg, DirectorySubscribe):
+            snap = self._handle_directory_subscribe(msg)
+            return [snap.model_dump(mode="json")]
         raise ValueError(f"unsupported inbound kind for hub scaffold: {msg.kind}")
 
     def _handle_hello(self, hello: ClientHello) -> list[HubWelcome | SessionLeaseGrant | SessionLeaseDenied]:
@@ -293,6 +300,40 @@ class CommandHub:
 
     def _handle_heartbeat(self, beat: SessionHeartbeat) -> None:
         self._leases.heartbeat(beat.lease_token, self._now())
+
+    def _directory_catalog_rows(self) -> list:
+        now = self._now()
+        return lab_channel_catalog(site_ids=self.sites.site_ids, hub_id=self.hub_id, now=now)
+
+    def _handle_directory_subscribe(self, sub: DirectorySubscribe) -> DirectorySnapshot:
+        principal = self._admitted
+        if principal is None:
+            raise ValueError("directory.subscribe requires admission")
+        if LeaseScope.DIRECTORY_READ not in principal.scopes:
+            raise ValueError("directory.read scope required")
+        token = self._lease_token
+        if token is None or not self._leases.validate(token, LeaseScope.DIRECTORY_READ, self._now()):
+            raise ValueError("active session lease with directory.read required")
+        rows = filter_directory_for_principal(self._directory_catalog_rows(), principal)
+        if sub.channel_ids:
+            wanted = set(sub.channel_ids)
+            rows = [r for r in rows if r.channel_id in wanted]
+        if not sub.include_offline:
+            rows = [
+                r
+                for r in rows
+                if channel_row_state(r.channel_id, self.sites, self._monotonic()) is not ChannelState.OFFLINE
+            ]
+        updated: list = []
+        for ref in rows:
+            state = channel_row_state(ref.channel_id, self.sites, self._monotonic())
+            updated.append(ref.model_copy(update={"state": state, "last_seen_at": self._now()}))
+        return DirectorySnapshot(
+            header=self._header(request_id=sub.header.message_id),
+            channels=updated,
+            generated_at=self._now(),
+            freshness_policy=self.freshness_policy,
+        )
 
     def _handle_tx_request(self, request: TxRequest) -> TxDecision:
         header = self._header(request_id=request.header.message_id)

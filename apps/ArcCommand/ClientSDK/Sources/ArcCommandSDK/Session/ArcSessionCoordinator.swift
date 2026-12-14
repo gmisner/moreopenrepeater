@@ -5,11 +5,13 @@ public enum ArcSessionError: Error, Sendable {
     case unexpectedMessage(kind: String)
     case authFailed
     case mediaNegotiationFailed
+    case directoryTransmitDenied(ArcDirectorySelectionFailure)
 }
 
 /// Session lifecycle against injected transports (UI reads `ArcSessionStateStore` only).
 public final class ArcSessionCoordinator: @unchecked Sendable {
     public let store: ArcSessionStateStore
+    public let directoryStore: ArcDirectoryStore
     public private(set) var configuration: ArcSessionConfiguration
 
     private let discovery: HTTPSDiscoveryClient
@@ -21,6 +23,12 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     private let media: ArcMediaNegotiator
     private var inboundQueue = BoundedQueue<ArcCommandMessage>(capacity: 128)
     private var localLeases = LeaseRegistry()
+    private lazy var directoryCoordinator: ArcDirectoryCoordinator = ArcDirectoryCoordinator(
+        signaling: signaling,
+        leases: localLeases,
+        sessionBootID: { [weak self] in self?.configuration.sessionBootID ?? "" },
+        now: now
+    )
     private var activeTxLease: ActiveTxLeaseRegistry?
     private var heartbeatTask: Task<Void, Never>?
     private var renewTask: Task<Void, Never>?
@@ -29,6 +37,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     public init(
         configuration: ArcSessionConfiguration,
         store: ArcSessionStateStore,
+        directoryStore: ArcDirectoryStore,
         discovery: HTTPSDiscoveryClient,
         signaling: ArcSignalingTransport,
         auth: OIDCAuthClient = LabOIDCAuthClient(),
@@ -40,6 +49,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     ) {
         self.configuration = configuration
         self.store = store
+        self.directoryStore = directoryStore
         self.discovery = discovery
         self.signaling = signaling
         self.auth = auth
@@ -129,8 +139,35 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         try await connect()
     }
 
+    public func subscribeDirectory(channelIDs: [String] = [], includeOffline: Bool = true) async throws {
+        guard let token = await store.snapshot.sessionLeaseToken else { return }
+        try await directoryCoordinator.subscribe(
+            leaseToken: token,
+            channelIDs: channelIDs,
+            includeOffline: includeOffline
+        )
+    }
+
+    public func updateMonitorSelection(_ channelIDs: Set<String>) async throws {
+        await directoryStore.setMonitorChannelIDs(channelIDs)
+        guard let token = await store.snapshot.sessionLeaseToken else { return }
+        try await directoryCoordinator.publishMonitorSelection(
+            leaseToken: token,
+            monitoringChannelIDs: Array(channelIDs).sorted()
+        )
+    }
+
+  /// Sets TX destination; does not change monitor taps.
+    @discardableResult
+    public func setTransmitDestination(_ channelID: String?) async -> ArcDirectorySelectionFailure? {
+        await directoryStore.setTransmitDestination(channelID, now: now())
+    }
+
     public func requestPTT(channelID: String, idempotencyKey: String, wireNonce: String) async throws {
         guard let token = await store.snapshot.sessionLeaseToken else { return }
+        if let failure = await directoryStore.transmitFailure(for: channelID, now: now()) {
+            throw ArcSessionError.directoryTransmitDenied(failure)
+        }
         let emitted = now()
         let req = TxRequest(
             kind: TxRequest.kind,
@@ -234,6 +271,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                 now: now()
             )
             await store.apply { $0.sessionLeaseToken = grant.leaseToken }
+            if grant.scopes.contains(.directoryRead) {
+                try? await directoryCoordinator.subscribe(leaseToken: grant.leaseToken)
+            }
         case .txDecision(let decision):
             switch decision.status {
             case .granted:
@@ -261,11 +301,8 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                 activeTxLease = nil
             }
         case .directorySnapshot(let snap):
-            var map: [String: ChannelState] = [:]
-            for ch in snap.channels {
-                map[ch.channelID] = ch.state
-            }
-            await store.apply { $0.channelStates = map }
+            await directoryStore.applySnapshot(snap, now: now())
+            await store.apply { $0.channelStates = Dictionary(uniqueKeysWithValues: snap.channels.map { ($0.channelID, $0.state) }) }
         default:
             break
         }

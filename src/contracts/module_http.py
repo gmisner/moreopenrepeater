@@ -58,6 +58,8 @@ class ModuleHttpServer:
         announce: Callable[[], ModuleAnnounce],
         hang_health: Callable[[], bool] | None = None,
         on_post: Callable[[str, bytes], tuple[int, str, bytes]] | None = None,
+        config_get: Callable[[], bytes] | None = None,
+        config_post: Callable[[bytes], tuple[int, str, bytes]] | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -66,6 +68,8 @@ class ModuleHttpServer:
         self._announce = announce
         self._hang_health = hang_health or (lambda: False)
         self._on_post = on_post
+        self._config_get = config_get
+        self._config_post = config_post
         self._httpd: Optional[_ModuleHttpServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -100,10 +104,27 @@ class ModuleHttpServer:
                     body = owner._announce().model_dump_json().encode("utf-8")
                     self._send(200, "application/json", body)
                     return
+                if path == "/config" and owner._config_get is not None:
+                    body = owner._config_get()
+                    self._send(200, "application/json", body)
+                    return
                 self._send(404, "application/json", b'{"error":"not_found"}')
 
             def do_POST(self) -> None:  # noqa: N802
                 path = urlparse(self.path).path
+                if path == "/config" and owner._config_post is not None:
+                    length = int(self.headers.get("Content-Length") or "0")
+                    if length <= 0 or length > MAX_BODY:
+                        self._send(400, "application/json", b'{"error":"bad_body"}')
+                        return
+                    raw = self.rfile.read(length)
+                    try:
+                        status, content_type, body = owner._config_post(raw)
+                    except Exception:  # noqa: BLE001
+                        self._send(500, "application/json", b'{"error":"handler_failed"}')
+                        return
+                    self._send(status, content_type, body)
+                    return
                 if owner._on_post is None:
                     self._send(404, "application/json", b'{"error":"not_found"}')
                     return

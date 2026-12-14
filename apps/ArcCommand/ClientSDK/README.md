@@ -21,6 +21,7 @@ Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · S
 - `Policy/` — protocol compatibility, media negotiation, freshness, TX screening
 - `Lease/` — session and active-TX lease registries
 - `Session/` — coordinator + state store (transport injected)
+- `Directory/` — channel store, monitor vs TX selection, `directory.subscribe` coordinator (#531)
 - `Transport/` — signaling / discovery / media protocols + mock Hub
 - `Auth/` — OIDC + PKCE, network profiles, Keychain refresh, session credential vault
 - `Support/` — bounded queues, replay guard, idempotency ledger

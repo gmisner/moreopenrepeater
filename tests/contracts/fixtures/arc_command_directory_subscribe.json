@@ -1,0 +1,13 @@
+{
+  "kind": "directory.subscribe",
+  "header": {
+    "schema_version": 1,
+    "message_id": "dirsub00000000000000000001",
+    "emitted_at": "2026-12-14T20:01:00Z",
+    "boot_id": "boot000000000000000000000001",
+    "seq": 1,
+    "source": { "module": "arc-cmd-client", "version": "0.0.0-test" }
+  },
+  "channel_ids": [],
+  "include_offline": true
+}

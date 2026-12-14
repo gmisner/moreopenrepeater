@@ -11,17 +11,31 @@ public final class MockArcCommandHub: @unchecked Sendable {
 
     private let welcomeTemplate: HubWelcome
     private let sessionGrantScopes: Set<LeaseScope>
+    private let allowedSites: Set<String>?
+    private var channelCatalog: [ChannelRef]
     private var channelStates: [String: ChannelState]
     private var seq = 0
 
     public init(
         welcomeTemplate: HubWelcome,
+        channelCatalog: [ChannelRef]? = nil,
         initialChannelStates: [String: ChannelState] = [:],
-        sessionGrantScopes: Set<LeaseScope> = [.monitor, .directoryRead]
+        sessionGrantScopes: Set<LeaseScope> = [.monitor, .directoryRead],
+        allowedSites: Set<String>? = ["site_27175", "site_1999"]
     ) {
         self.transport = InMemorySignalingTransport(link: link, role: .hub)
         self.welcomeTemplate = welcomeTemplate
         self.sessionGrantScopes = sessionGrantScopes
+        self.allowedSites = allowedSites
+        let sites = welcomeTemplate.sites
+        let now = welcomeTemplate.header.emittedAt
+        self.channelCatalog =
+            channelCatalog
+            ?? MockDirectoryCatalog.defaultChannels(
+                siteIDs: sites,
+                hubID: welcomeTemplate.hubID,
+                now: now
+            )
         self.channelStates = initialChannelStates
     }
 
@@ -39,6 +53,8 @@ public final class MockArcCommandHub: @unchecked Sendable {
             try await handleHello(hello, now: now)
         case .sessionHeartbeat(let hb):
             _ = leases.heartbeat(token: hb.leaseToken, now: now)
+        case .directorySubscribe(let sub):
+            try await handleDirectorySubscribe(sub, now: now)
         case .txRequest(let req):
             try await handleTxRequest(req, now: now)
         case .txLeaseRenew(let renew):
@@ -93,7 +109,91 @@ public final class MockArcCommandHub: @unchecked Sendable {
         try await transport.send(ArcCommandMessageCodec.encode(.sessionLeaseGrant(grant)))
     }
 
+    private func handleDirectorySubscribe(_ sub: DirectorySubscribe, now: Date) async throws {
+        guard sessionGrantScopes.contains(.directoryRead) else { return }
+        let scoped = MockDirectoryCatalog.applyScope(
+            channels: channelCatalog,
+            allowedSites: allowedSites
+        )
+        var visible = MockDirectoryCatalog.filterVisible(
+            channels: scoped,
+            allowedSites: allowedSites
+        )
+        if !sub.includeOffline {
+            visible = visible.filter { channelStates[$0.channelID] ?? $0.state != .offline }
+        }
+        if !sub.channelIDs.isEmpty {
+            let filter = Set(sub.channelIDs)
+            visible = visible.filter { filter.contains($0.channelID) }
+        }
+        let rows = visible.map { ref -> ChannelRef in
+            var next = ref
+            if let forced = channelStates[ref.channelID] {
+                next.state = forced
+            }
+            next.lastSeenAt = channelStateLastSeen(for: next, now: now)
+            return next
+        }
+        seq += 1
+        let snap = DirectorySnapshot(
+            kind: DirectorySnapshot.kind,
+            header: MessageHeader(
+                schemaVersion: ArcCommandConstants.schemaVersion,
+                messageID: "dir\(String(format: "%04d", seq))",
+                emittedAt: now,
+                bootID: welcomeTemplate.header.bootID,
+                seq: seq,
+                source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock"),
+                requestID: sub.header.messageID
+            ),
+            channels: rows,
+            generatedAt: now,
+            freshnessPolicy: welcomeTemplate.freshnessPolicy
+        )
+        try await transport.send(ArcCommandMessageCodec.encode(.directorySnapshot(snap)))
+    }
+
+    private func channelStateLastSeen(for ref: ChannelRef, now: Date) -> Date? {
+        let state = channelStates[ref.channelID] ?? ref.state
+        switch state {
+        case .online, .degraded:
+            return now
+        case .stale:
+            return now.addingTimeInterval(-welcomeTemplate.freshnessPolicy.staleAfterSeconds - 1)
+        case .offline:
+            return now.addingTimeInterval(-welcomeTemplate.freshnessPolicy.offlineAfterSeconds - 1)
+        case .unknown:
+            return nil
+        }
+    }
+
     private func handleTxRequest(_ req: TxRequest, now: Date) async throws {
+        if let allowedSites, !allowedSites.contains(siteID(from: req.channelID)) {
+            seq += 1
+            let decision = TxDecision(
+                kind: TxDecision.kind,
+                header: MessageHeader(
+                    schemaVersion: ArcCommandConstants.schemaVersion,
+                    messageID: "txdec\(String(format: "%04d", seq))",
+                    emittedAt: now,
+                    bootID: welcomeTemplate.header.bootID,
+                    seq: seq,
+                    source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock"),
+                    requestID: req.header.messageID
+                ),
+                status: .denied,
+                grantID: nil,
+                txLeaseExpiresAt: nil,
+                txLeaseRenewalSeconds: nil,
+                error: StructuredError(
+                    code: "auth.site_scope_denied",
+                    message: "Operator lacks PTT scope for this site/channel.",
+                    retryable: false
+                )
+            )
+            try await transport.send(ArcCommandMessageCodec.encode(.txDecision(decision)))
+            return
+        }
         let channelState = channelStates[req.channelID] ?? .unknown
         let (status, err) = TxScreening.screenTxRequest(
             req,
@@ -131,8 +231,19 @@ public final class MockArcCommandHub: @unchecked Sendable {
         try await transport.send(ArcCommandMessageCodec.encode(.txDecision(decision)))
     }
 
+    private func siteID(from channelID: String) -> String {
+        if let dot = channelID.firstIndex(of: ".") {
+            return String(channelID[..<dot])
+        }
+        return channelID
+    }
+
     public func setChannelState(_ channelID: String, _ state: ChannelState) {
         channelStates[channelID] = state
+    }
+
+    public func updateCatalog(_ channels: [ChannelRef]) {
+        channelCatalog = channels
     }
 
     public func revokeSession() {

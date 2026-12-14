@@ -36,6 +36,7 @@ import Testing
         )
     )
     let store = ArcSessionStateStore()
+    let directoryStore = ArcDirectoryStore()
     let labToken = "lab-bearer-token-abc"
     let config = ArcSessionConfiguration(
         hubBaseURL: URL(string: "https://hub.example-club")!,
@@ -52,6 +53,7 @@ import Testing
     let coordinator = ArcSessionCoordinator(
         configuration: config,
         store: store,
+        directoryStore: directoryStore,
         discovery: discovery,
         signaling: clientTransport,
         auth: LabOIDCAuthClient(accessToken: labToken),

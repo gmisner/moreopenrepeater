@@ -232,6 +232,24 @@ class AudioDiagnosticsMeta(BaseModel):
     hints: list[str]  # stream drops and restarts already tracked, in plain words
 
 
+class AudioUsbDropEvent(BaseModel):
+    at: float
+    seconds_ago: float
+    kind: str  # disconnect, reopen, stream_died, restarting, watchdog_stalled, reset, kernel_usb
+    source: str  # cm108, audio, watchdog, kernel
+    detail: str
+    target: Optional[str] = None
+    device: Optional[str] = None
+    reason: Optional[str] = None
+    correlation_id: Optional[str] = None
+    paired_disconnect_seconds_ago: Optional[float] = None
+
+
+class AudioUsbTimeline(BaseModel):
+    events: list[AudioUsbDropEvent]
+    kernel_error: Optional[str] = None
+
+
 class AudioDiagnosticsResponse(BaseModel):
     version: int
     generated_at: float
@@ -239,6 +257,7 @@ class AudioDiagnosticsResponse(BaseModel):
     linked_radio: AudioDiagnosticsLinkedRadio
     crossing: Optional[AudioCrossing]  # None while the linked radio is not running
     link_keyups: list[AudioLinkKeyup] = []  # newest first
+    usb_timeline: AudioUsbTimeline
     meta: AudioDiagnosticsMeta
 
 

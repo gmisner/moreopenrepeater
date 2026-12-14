@@ -494,6 +494,21 @@ class RepeaterService:
     async def recent_link_events(self, limit: int = 50) -> list[dict]:
         return self.links.recent_events(limit)
 
+    def usb_drop_snapshot(self) -> dict:
+        """Recent USB disconnect/reopen signals for Diagnostics (#459)."""
+        import time
+
+        from core import host_facts
+
+        from ..usb_drop_timeline import build_snapshot
+
+        def read_kernel() -> tuple[Optional[list[str]], Optional[str], Optional[float]]:
+            btime = host_facts.boot_time()
+            log, error = host_facts.read_kernel_log(host_facts.KMSG_PATH, btime=btime)
+            return log, error, btime
+
+        return build_snapshot(now=time.time(), read_kernel=read_kernel)
+
     async def command(self, name: str, **params: object) -> None:
         """The same commands a remote core takes, applied in process."""
         handlers = {

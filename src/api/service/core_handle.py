@@ -174,6 +174,12 @@ class ApiCoreHandle(Protocol):
     # Backup and restore (restoring is `command("import_snapshot", ...)`).
     def export_snapshot(self) -> dict: ...
 
+    def usb_drop_snapshot(self) -> dict:
+        """Recent USB disconnect/reopen signals for Diagnostics (#459). In process this
+        merges the in-memory timeline with a bounded `/dev/kmsg` read. Against a remote core
+        it returns the last control-socket snapshot."""
+        ...
+
 
 @runtime_checkable
 class CoreHandle(ApiCoreHandle, Protocol):

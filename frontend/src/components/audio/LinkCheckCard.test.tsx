@@ -75,6 +75,7 @@ function snapshot(keyups: LinkKeyup[], link: Partial<AudioDiagnostics["linked_ra
       link_to_repeater: { ...DIRECTION },
     },
     link_keyups: keyups,
+    usb_timeline: { events: [], kernel_error: null },
     meta: { live_audio_enabled: true, link_radio_enabled: true, hints: [], utc_offset_minutes: -300 },
   };
 }

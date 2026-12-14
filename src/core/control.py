@@ -60,6 +60,7 @@ from contracts import (
     CoreCommand,
     CoreHardware,
     CoreHostFacts,
+    UsbDropEvents,
     CoreLogs,
     LinkEvents,
     ProgrammingState,
@@ -189,7 +190,7 @@ class ControlServer:
         self._get: dict[str, Callable[[], dict]] = {
             "/health": self._health, "/status": self._status, "/config": self._config_state,
             "/programming": self._programming_state, "/link-events": self._link_events,
-            "/hardware": self._hardware, "/host-facts": self._host_facts,
+            "/usb-drops": self._usb_drops, "/hardware": self._hardware, "/host-facts": self._host_facts,
         }
         self._post: dict[str, Callable[[bytes], Awaitable[dict]]] = {
             "/speak": self._speak, "/config": self._config_change, "/command": self._command,
@@ -828,6 +829,21 @@ class ControlServer:
     def _link_events(self) -> dict:
         """`GET /link-events`: recent link activity, newest first (all the core keeps)."""
         message = LinkEvents(header=self._header(), events=self._service.links.recent_events(500))
+        return json.loads(message.model_dump_json())
+
+    def _usb_drops(self) -> dict:
+        """`GET /usb-drops`: recent USB disconnect/reopen signals for Diagnostics (#459)."""
+        from api.usb_drop_timeline import build_snapshot
+
+        def read_kernel() -> tuple[Optional[list[str]], Optional[str], Optional[float]]:
+            btime = host_facts.boot_time()
+            log, error = host_facts.read_kernel_log(self._kernel_log_path, btime=btime)
+            return log, error, btime
+
+        body = build_snapshot(now=time.time(), read_kernel=read_kernel)
+        message = UsbDropEvents(
+            header=self._header(), events=body["events"], kernel_error=body.get("kernel_error"),
+        )
         return json.loads(message.model_dump_json())
 
     def _programming_state(self) -> dict:

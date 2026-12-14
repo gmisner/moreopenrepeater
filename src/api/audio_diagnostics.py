@@ -87,6 +87,7 @@ def audio_diagnostics(
     *,
     controller_state: Optional[str],
     now: float,
+    usb_timeline: Optional[dict] = None,
 ) -> dict:
     """The snapshot from each engine's status (an empty dict when it cannot be read: the core is away) and the
     repeater's glitch events, newest first."""
@@ -106,19 +107,26 @@ def audio_diagnostics(
             # The radio's own zone, for matching a key-up to a listener's report from somewhere else.
             "utc_offset_minutes": int(link_status.get("utc_offset_minutes") or 0),
         },
+        "usb_timeline": usb_timeline or {"events": [], "kernel_error": None},
     }
 
 
-def collect_audio_diagnostics(service: Any, live_audio: Any, link_radio: Any, *, now: float) -> dict:
+def collect_audio_diagnostics(
+    service: Any, live_audio: Any, link_radio: Any, *, now: float, usb_timeline: Optional[dict] = None,
+) -> dict:
     """The snapshot from the running parts. Never raises for a core that is away: that side reads as unavailable."""
     try:
         controller_state: Optional[str] = service.snapshot().state
     except CoreError:
         controller_state = None
+    timeline = usb_timeline
+    if timeline is None and hasattr(service, "usb_drop_snapshot"):
+        timeline = service.usb_drop_snapshot()
     return audio_diagnostics(
         safe_status(live_audio),
         safe_status(link_radio) if link_radio is not None else {},
         list(reversed(live_audio.glitches)),
         controller_state=controller_state,
         now=now,
+        usb_timeline=timeline,
     )

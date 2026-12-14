@@ -4,6 +4,7 @@
 speak Arc `ARC1` site-to-site wire in v1; the hub bridges to per-site management
 and core-mediated PTT using existing Arc/API boundaries where applicable.
 
+Normative transport/auth/freshness defaults reflect maintainer freeze (PR #545).
 See docs/contracts/arc-command-client.md.
 """
 from __future__ import annotations
@@ -26,7 +27,7 @@ from .transmit import IDEMPOTENCY_KEY_PATTERN, IdempotencyLedger, MAX_LIFETIME
 
 #: Integer on every control message `header.schema_version`.
 ARC_COMMAND_SCHEMA_VERSION = 1
-#: Negotiated product protocol `major.minor` (draft 0.x until normative freeze).
+#: Negotiated product protocol `major.minor` (draft 0.x; decisions frozen in v0.1).
 CLIENT_PROTOCOL_MAJOR = 0
 CLIENT_PROTOCOL_MINOR = 1
 
@@ -34,18 +35,63 @@ OPERATOR_REF_PATTERN = r"^[A-Za-z0-9._:@-]{1,128}$"
 SITE_REF_PATTERN = r"^[A-Za-z0-9._:-]{1,64}$"
 CHANNEL_REF_PATTERN = r"^[A-Za-z0-9._:-]{1,128}$"
 HUB_REF_PATTERN = r"^[A-Za-z0-9._:-]{1,64}$"
+SPEAKER_REF_PATTERN = r"^speaker:[A-Za-z0-9._:-]{8,128}$"
 
 LEASE_TOKEN_PATTERN = r"^[A-Za-z0-9_-]{16,128}$"
 NONCE_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
 
+# Session operator lease (hub ↔ client)
+SESSION_LEASE_WALL_S = 300.0
 DEFAULT_HEARTBEAT_INTERVAL_S = 2.0
 DEFAULT_HEARTBEAT_MISS_LIMIT = 2
-MAX_LEASE_WALL_S = 300.0
+
+# Core-enforced active TX lease (site path)
+ACTIVE_TX_LEASE_INITIAL_S = 1.0
+ACTIVE_TX_LEASE_RENEWAL_S = 0.25
+
+# Channel / site freshness defaults (~2s site update cadence)
+DEFAULT_STALE_AFTER_S = 5.0
+DEFAULT_OFFLINE_AFTER_S = 15.0
+
+# Aliases for older references in tests
+MAX_LEASE_WALL_S = SESSION_LEASE_WALL_S
+
+
+class SignalingTransport(str, Enum):
+    """Versioned ARC Command control plane."""
+
+    WSS = "wss"
+
+
+class MediaTransport(str, Enum):
+    """Real-time media plane."""
+
+    WEBRTC_RTP_SRTP_OPUS = "webrtc.rtp.srtp.opus"
+    QUIC_RESERVED = "quic.reserved"  # not selected for v1; evaluation only
+
+
+class DiscoveryTransport(str, Enum):
+    HTTPS = "https"
+
+
+class ClientAuthMethod(str, Enum):
+    """Allowed handset→hub auth paths. Privileged dashboard tokens are excluded."""
+
+    OIDC_AUTH_CODE_PKCE = "oidc.authorization_code.pkce"
+    LOCAL_SELF_HOSTED = "auth.local.self_hosted"
+
+
+FORBIDDEN_CLIENT_AUTH_METHODS = frozenset(
+    {
+        "dashboard.token",
+        "dashboard.session",
+        "api.dashboard_bearer",
+        "dashboard.bearer",
+    }
+)
 
 
 class ClientCodec(str, Enum):
-    """Handset media wire preference order is hub policy; Opus primary per ADR 0017."""
-
     OPUS_NB = "opus_nb"
     OPUS_WB = "opus_wb"
     LPCM16_8K = "lpcm16_8k"
@@ -74,11 +120,45 @@ class LeaseScope(str, Enum):
     DIRECTORY_READ = "directory.read"
 
 
+class SpeakerSourceType(str, Enum):
+    LOCAL_RF = "local.rf"
+    ARC_LINK = "arc.link"
+    REMOTE_COMMAND = "remote.command"
+
+
+class SpeakerVerificationLevel(str, Enum):
+    UNVERIFIED = "unverified"
+    OPERATOR_ASSERTED = "operator.asserted"
+    SITE_ATTESTED = "site.attested"
+
+
 class ProtocolVersion(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     major: int = Field(ge=0, le=255)
     minor: int = Field(ge=0, le=255)
+
+
+class ChannelFreshnessPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    stale_after_s: float = Field(default=DEFAULT_STALE_AFTER_S, gt=0)
+    offline_after_s: float = Field(default=DEFAULT_OFFLINE_AFTER_S, gt=0)
+
+    @model_validator(mode="after")
+    def _offline_after_stale(self) -> "ChannelFreshnessPolicy":
+        if self.offline_after_s < self.stale_after_s:
+            raise ValueError("offline_after_s must be >= stale_after_s")
+        return self
+
+
+class HubAuthPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    allowed_methods: list[ClientAuthMethod] = Field(min_length=1, max_length=8)
+    oidc_issuer: Optional[str] = Field(default=None, max_length=256)
+    local_auth_enabled: bool = False
+    dashboard_token_permitted: Literal[False] = False
 
 
 class MediaProfile(BaseModel):
@@ -87,6 +167,7 @@ class MediaProfile(BaseModel):
     codec: ClientCodec
     frame_ms: int = Field(default=20, ge=5, le=60)
     sample_rate_hz: int = Field(default=8000, ge=8000, le=48000)
+    media_transport: MediaTransport = MediaTransport.WEBRTC_RTP_SRTP_OPUS
 
 
 class MediaOffer(BaseModel):
@@ -94,6 +175,27 @@ class MediaOffer(BaseModel):
 
     codecs: list[ClientCodec] = Field(min_length=1, max_length=8)
     frame_ms: int = Field(default=20, ge=5, le=60)
+    media_transport: MediaTransport = MediaTransport.WEBRTC_RTP_SRTP_OPUS
+
+
+class SpeakerVerification(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    level: SpeakerVerificationLevel = SpeakerVerificationLevel.UNVERIFIED
+    verified_at: Optional[UtcDatetime] = None
+
+
+class SpeakerIdentity(BaseModel):
+    """Opaque `speaker_ref` for logs/events; human fields separate for UI."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    speaker_ref: str = Field(pattern=SPEAKER_REF_PATTERN)
+    callsign: Optional[str] = Field(default=None, max_length=32)
+    display_name: Optional[str] = Field(default=None, max_length=64)
+    source_site_id: str = Field(pattern=SITE_REF_PATTERN)
+    source_type: SpeakerSourceType
+    verification: SpeakerVerification = Field(default_factory=SpeakerVerification)
 
 
 class ChannelRef(BaseModel):
@@ -107,29 +209,42 @@ class ChannelRef(BaseModel):
     ptt_allowed: bool = True
     state: ChannelState = ChannelState.OFFLINE
     freshness: Optional[Freshness] = None
+    last_seen_at: Optional[UtcDatetime] = None
 
 
 class ClientHello(Message):
-    """First control message after transport connect (TLS expected in production)."""
+    """First control message after HTTPS discovery and OIDC/local auth setup."""
 
     SCHEMA_VERSION: ClassVar[int] = ARC_COMMAND_SCHEMA_VERSION
     kind: Literal["client.hello"] = "client.hello"
     client_install_id: str = Field(pattern=ID_PATTERN)
     device_model: str = Field(max_length=80)
     protocol: ProtocolVersion
+    selected_hub_id: str = Field(pattern=HUB_REF_PATTERN)
+    signaling_transport: SignalingTransport = SignalingTransport.WSS
+    media_transport: MediaTransport = MediaTransport.WEBRTC_RTP_SRTP_OPUS
+    auth_method: ClientAuthMethod
     media_offer: MediaOffer
-    #: Opaque operator handle from hub-issued profile — not an Arc site key.
     operator_ref: Optional[str] = Field(default=None, pattern=OPERATOR_REF_PATTERN)
-    #: Monotonic per-client boot; pairs with `header.boot_id` for ordering.
     session_boot_id: str = Field(pattern=ID_PATTERN)
+    #: v1: one active hub session per client; affinity token for reconnect.
+    session_affinity_hint: Optional[str] = Field(default=None, pattern=ID_PATTERN)
 
 
 class HubWelcome(Message):
     kind: Literal["hub.welcome"] = "hub.welcome"
     hub_id: str = Field(pattern=HUB_REF_PATTERN)
     protocol: ProtocolVersion
+    signaling_transport: SignalingTransport = SignalingTransport.WSS
+    media_transport: MediaTransport = MediaTransport.WEBRTC_RTP_SRTP_OPUS
     media_profile: MediaProfile
+    auth_policy: HubAuthPolicy
+    freshness_policy: ChannelFreshnessPolicy = Field(default_factory=ChannelFreshnessPolicy)
+    session_lease_wall_s: float = Field(default=SESSION_LEASE_WALL_S, gt=0, le=SESSION_LEASE_WALL_S)
     heartbeat_interval_s: float = Field(default=DEFAULT_HEARTBEAT_INTERVAL_S, gt=0, le=60)
+    tx_lease_initial_s: float = Field(default=ACTIVE_TX_LEASE_INITIAL_S, gt=0, le=30)
+    tx_lease_renewal_s: float = Field(default=ACTIVE_TX_LEASE_RENEWAL_S, gt=0, le=5)
+    session_affinity_id: str = Field(pattern=ID_PATTERN)
     sites: list[str] = Field(default_factory=list, max_length=64)
     capabilities: list[str] = Field(default_factory=list, max_length=32)
 
@@ -150,6 +265,7 @@ class DirectorySnapshot(Message):
     kind: Literal["directory.snapshot"] = "directory.snapshot"
     channels: list[ChannelRef] = Field(max_length=256)
     generated_at: UtcDatetime
+    freshness_policy: ChannelFreshnessPolicy = Field(default_factory=ChannelFreshnessPolicy)
 
     @model_validator(mode="after")
     def _reply(self) -> "DirectorySnapshot":
@@ -171,7 +287,7 @@ class SitePresenceRow(BaseModel):
     state: ChannelState
     last_seen_at: UtcDatetime
     freshness: Freshness
-    active_speaker_ref: Optional[str] = Field(default=None, max_length=128)
+    active_speaker: Optional[SpeakerIdentity] = None
 
 
 class SitePresenceBatch(Message):
@@ -184,15 +300,17 @@ class SessionLeaseGrant(Message):
     lease_token: str = Field(pattern=LEASE_TOKEN_PATTERN)
     expires_at: UtcDatetime
     scopes: list[LeaseScope] = Field(min_length=1, max_length=8)
+    renewable: bool = True
     heartbeat_interval_s: float = Field(default=DEFAULT_HEARTBEAT_INTERVAL_S, gt=0, le=60)
+    session_lease_wall_s: float = Field(default=SESSION_LEASE_WALL_S, gt=0, le=SESSION_LEASE_WALL_S)
 
     @model_validator(mode="after")
     def _lease_window(self) -> "SessionLeaseGrant":
         lifetime = self.expires_at - self.header.emitted_at
         if lifetime <= timedelta(0):
             raise ValueError("expires_at must be after emitted_at")
-        if lifetime > timedelta(seconds=MAX_LEASE_WALL_S):
-            raise ValueError(f"lease wall is {MAX_LEASE_WALL_S}s")
+        if lifetime > timedelta(seconds=self.session_lease_wall_s):
+            raise ValueError(f"lease exceeds session_lease_wall_s ({self.session_lease_wall_s}s)")
         return self
 
 
@@ -238,7 +356,6 @@ class TxRequest(Message):
     channel_id: str = Field(pattern=CHANNEL_REF_PATTERN)
     idempotency_key: str = Field(pattern=IDEMPOTENCY_KEY_PATTERN)
     deadline: UtcDatetime
-    #: Replay rejection: each request carries a fresh nonce; hub rejects reuse.
     wire_nonce: str = Field(pattern=NONCE_PATTERN)
 
     @model_validator(mode="after")
@@ -258,17 +375,29 @@ class TxDecision(Message):
     kind: Literal["tx.decision"] = "tx.decision"
     status: TxStatus
     grant_id: Optional[str] = Field(default=None, pattern=ID_PATTERN)
+    tx_lease_expires_at: Optional[UtcDatetime] = None
+    tx_lease_renewal_s: Optional[float] = Field(default=None, gt=0, le=5)
     error: Optional[StructuredError] = None
 
     @model_validator(mode="after")
     def _fields_match_status(self) -> "TxDecision":
         if self.header.request_id is None:
             raise ValueError("tx.decision must set header.request_id")
-        if self.status is TxStatus.GRANTED and self.grant_id is None:
-            raise ValueError("granted decision needs grant_id")
+        if self.status is TxStatus.GRANTED:
+            if self.grant_id is None:
+                raise ValueError("granted decision needs grant_id")
+            if self.tx_lease_expires_at is None or self.tx_lease_renewal_s is None:
+                raise ValueError("granted decision needs active TX lease fields")
         if self.status is TxStatus.DENIED and self.error is None:
             raise ValueError("denied decision needs error")
         return self
+
+
+class TxLeaseRenew(Message):
+    kind: Literal["tx.lease.renew"] = "tx.lease.renew"
+    lease_token: str = Field(pattern=LEASE_TOKEN_PATTERN)
+    grant_id: str = Field(pattern=ID_PATTERN)
+    wire_nonce: str = Field(pattern=NONCE_PATTERN)
 
 
 class TxRelease(Message):
@@ -293,6 +422,7 @@ ArcCommandMessage = Annotated[
         MediaNegotiateAnswer,
         TxRequest,
         TxDecision,
+        TxLeaseRenew,
         TxRelease,
     ],
     Field(discriminator="kind"),
@@ -305,18 +435,54 @@ def parse_arc_command_message(data: dict[str, Any]) -> Any:
     return arc_command_adapter.validate_python(data)
 
 
+def client_auth_method_allowed(method: str) -> bool:
+    """Reject privileged dashboard token bridges."""
+    normalized = method.strip().lower()
+    if normalized in FORBIDDEN_CLIENT_AUTH_METHODS or normalized.startswith("dashboard."):
+        return False
+    try:
+        ClientAuthMethod(normalized)
+    except ValueError:
+        return False
+    return True
+
+
+def channel_state_from_last_seen(
+    last_seen_at: datetime,
+    now: datetime,
+    *,
+    policy: ChannelFreshnessPolicy | None = None,
+    disconnected: bool = False,
+) -> ChannelState:
+    if disconnected:
+        return ChannelState.OFFLINE
+    policy = policy or ChannelFreshnessPolicy()
+    age = (_to_utc(now) - _to_utc(last_seen_at)).total_seconds()
+    if age >= policy.offline_after_s:
+        return ChannelState.OFFLINE
+    if age >= policy.stale_after_s:
+        return ChannelState.STALE
+    return ChannelState.ONLINE
+
+
+def channel_allows_tx_grant(state: ChannelState) -> bool:
+    return state in (ChannelState.ONLINE, ChannelState.DEGRADED)
+
+
 def negotiate_media(offer: MediaOffer, hub_prefers: list[ClientCodec]) -> MediaProfile:
-    """Pick the first codec both sides list; draft helper for fixtures/tests."""
     for codec in hub_prefers:
         if codec in offer.codecs:
             rate = 16000 if codec in (ClientCodec.OPUS_WB, ClientCodec.LPCM16_16K) else 8000
-            return MediaProfile(codec=codec, frame_ms=offer.frame_ms, sample_rate_hz=rate)
+            return MediaProfile(
+                codec=codec,
+                frame_ms=offer.frame_ms,
+                sample_rate_hz=rate,
+                media_transport=offer.media_transport,
+            )
     raise ValueError("no_codec_overlap")
 
 
 class ReplayGuard:
-    """Reject duplicated `wire_nonce` or `message_id` within a bounded window."""
-
     def __init__(self, max_entries: int = 4096, ttl_s: float = 3600.0) -> None:
         self.max_entries = max_entries
         self.ttl_s = ttl_s
@@ -328,7 +494,6 @@ class ReplayGuard:
             del self._seen_at[key]
 
     def check_and_record(self, key: str, now: datetime) -> bool:
-        """Return False if `key` was already seen (replay)."""
         now = _to_utc(now)
         self._prune(now)
         if key in self._seen_at:
@@ -364,8 +529,6 @@ class LeaseRecord:
 
 
 class LeaseRegistry:
-    """Simulation-only lease table for contract tests — not a security boundary."""
-
     def __init__(
         self,
         heartbeat_interval_s: float = DEFAULT_HEARTBEAT_INTERVAL_S,
@@ -397,14 +560,52 @@ class LeaseRegistry:
         return scope in rec.scopes
 
 
+class ActiveTxLeaseRecord:
+    __slots__ = ("grant_id", "expires_at")
+
+    def __init__(self, grant_id: str, expires_at: datetime) -> None:
+        self.grant_id = grant_id
+        self.expires_at = _to_utc(expires_at)
+
+
+class ActiveTxLeaseRegistry:
+    """Simulation of core-enforced short TX lease + renewal."""
+
+    def __init__(
+        self,
+        initial_s: float = ACTIVE_TX_LEASE_INITIAL_S,
+        renewal_s: float = ACTIVE_TX_LEASE_RENEWAL_S,
+    ) -> None:
+        self.initial_s = initial_s
+        self.renewal_s = renewal_s
+        self._grants: dict[str, ActiveTxLeaseRecord] = {}
+
+    def issue(self, grant_id: str, now: datetime) -> datetime:
+        expires = _to_utc(now) + timedelta(seconds=self.initial_s)
+        self._grants[grant_id] = ActiveTxLeaseRecord(grant_id, expires)
+        return expires
+
+    def renew(self, grant_id: str, now: datetime) -> bool:
+        rec = self._grants.get(grant_id)
+        if rec is None or _to_utc(now) >= rec.expires_at:
+            return False
+        rec.expires_at = _to_utc(now) + timedelta(seconds=self.renewal_s)
+        return True
+
+    def is_valid(self, grant_id: str, now: datetime) -> bool:
+        rec = self._grants.get(grant_id)
+        return rec is not None and _to_utc(now) < rec.expires_at
+
+
 def screen_tx_request(
     request: TxRequest,
     now: datetime,
     ledger: IdempotencyLedger,
     replay: ReplayGuard,
     leases: LeaseRegistry,
+    *,
+    channel_state: ChannelState = ChannelState.ONLINE,
 ) -> tuple[TxStatus, Optional[StructuredError]]:
-    """Rules every hub applies before forwarding PTT intent to a site (simulation)."""
     if not replay.check_and_record(request.wire_nonce, now):
         return TxStatus.DENIED, StructuredError(
             code="tx.replay_rejected",
@@ -415,6 +616,14 @@ def screen_tx_request(
         return TxStatus.EXPIRED, StructuredError(
             code="tx.expired",
             message="The TX deadline passed before the hub could act.",
+        )
+    if not channel_allows_tx_grant(channel_state):
+        code = "tx.destination_offline" if channel_state is ChannelState.OFFLINE else "tx.destination_stale"
+        return TxStatus.DENIED, StructuredError(
+            code=code,
+            message="Destination is stale or offline; new TX grants are not issued.",
+            retryable=channel_state is ChannelState.STALE,
+            retry_after_s=DEFAULT_STALE_AFTER_S if channel_state is ChannelState.STALE else None,
         )
     if not leases.validate(request.lease_token, LeaseScope.PTT_REQUEST, now):
         return TxStatus.DENIED, StructuredError(
@@ -429,5 +638,4 @@ def screen_tx_request(
 
 
 def is_protocol_compatible(client: ProtocolVersion, hub: ProtocolVersion) -> bool:
-    """Major must match; client minor must not exceed hub."""
     return client.major == hub.major and client.minor <= hub.minor

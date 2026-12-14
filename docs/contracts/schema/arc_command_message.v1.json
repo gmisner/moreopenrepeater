@@ -1,5 +1,24 @@
 {
   "$defs": {
+    "ChannelFreshnessPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "offline_after_s": {
+          "default": 15.0,
+          "exclusiveMinimum": 0,
+          "title": "Offline After S",
+          "type": "number"
+        },
+        "stale_after_s": {
+          "default": 5.0,
+          "exclusiveMinimum": 0,
+          "title": "Stale After S",
+          "type": "number"
+        }
+      },
+      "title": "ChannelFreshnessPolicy",
+      "type": "object"
+    },
     "ChannelRef": {
       "additionalProperties": false,
       "properties": {
@@ -23,6 +42,19 @@
           "maxLength": 120,
           "title": "Label",
           "type": "string"
+        },
+        "last_seen_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Seen At"
         },
         "ptt_allowed": {
           "default": true,
@@ -75,8 +107,16 @@
       "title": "ChannelState",
       "type": "string"
     },
+    "ClientAuthMethod": {
+      "description": "Allowed handset\u2192hub auth paths. Privileged dashboard tokens are excluded.",
+      "enum": [
+        "oidc.authorization_code.pkce",
+        "auth.local.self_hosted"
+      ],
+      "title": "ClientAuthMethod",
+      "type": "string"
+    },
     "ClientCodec": {
-      "description": "Handset media wire preference order is hub policy; Opus primary per ADR 0017.",
       "enum": [
         "opus_nb",
         "opus_wb",
@@ -88,8 +128,11 @@
     },
     "ClientHello": {
       "additionalProperties": false,
-      "description": "First control message after transport connect (TLS expected in production).",
+      "description": "First control message after HTTPS discovery and OIDC/local auth setup.",
       "properties": {
+        "auth_method": {
+          "$ref": "#/$defs/ClientAuthMethod"
+        },
         "client_install_id": {
           "pattern": "^[A-Za-z0-9_-]{8,64}$",
           "title": "Client Install Id",
@@ -112,6 +155,10 @@
         "media_offer": {
           "$ref": "#/$defs/MediaOffer"
         },
+        "media_transport": {
+          "$ref": "#/$defs/MediaTransport",
+          "default": "webrtc.rtp.srtp.opus"
+        },
         "operator_ref": {
           "anyOf": [
             {
@@ -128,10 +175,32 @@
         "protocol": {
           "$ref": "#/$defs/ProtocolVersion"
         },
+        "selected_hub_id": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "Selected Hub Id",
+          "type": "string"
+        },
+        "session_affinity_hint": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Affinity Hint"
+        },
         "session_boot_id": {
           "pattern": "^[A-Za-z0-9_-]{8,64}$",
           "title": "Session Boot Id",
           "type": "string"
+        },
+        "signaling_transport": {
+          "$ref": "#/$defs/SignalingTransport",
+          "default": "wss"
         }
       },
       "required": [
@@ -139,6 +208,8 @@
         "client_install_id",
         "device_model",
         "protocol",
+        "selected_hub_id",
+        "auth_method",
         "media_offer",
         "session_boot_id"
       ],
@@ -187,6 +258,9 @@
           "maxItems": 256,
           "title": "Channels",
           "type": "array"
+        },
+        "freshness_policy": {
+          "$ref": "#/$defs/ChannelFreshnessPolicy"
         },
         "generated_at": {
           "format": "date-time",
@@ -335,9 +409,55 @@
       "title": "Header",
       "type": "object"
     },
+    "HubAuthPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_methods": {
+          "items": {
+            "$ref": "#/$defs/ClientAuthMethod"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Allowed Methods",
+          "type": "array"
+        },
+        "dashboard_token_permitted": {
+          "const": false,
+          "default": false,
+          "title": "Dashboard Token Permitted",
+          "type": "boolean"
+        },
+        "local_auth_enabled": {
+          "default": false,
+          "title": "Local Auth Enabled",
+          "type": "boolean"
+        },
+        "oidc_issuer": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oidc Issuer"
+        }
+      },
+      "required": [
+        "allowed_methods"
+      ],
+      "title": "HubAuthPolicy",
+      "type": "object"
+    },
     "HubWelcome": {
       "additionalProperties": false,
       "properties": {
+        "auth_policy": {
+          "$ref": "#/$defs/HubAuthPolicy"
+        },
         "capabilities": {
           "items": {
             "type": "string"
@@ -345,6 +465,9 @@
           "maxItems": 32,
           "title": "Capabilities",
           "type": "array"
+        },
+        "freshness_policy": {
+          "$ref": "#/$defs/ChannelFreshnessPolicy"
         },
         "header": {
           "$ref": "#/$defs/Header"
@@ -370,8 +493,28 @@
         "media_profile": {
           "$ref": "#/$defs/MediaProfile"
         },
+        "media_transport": {
+          "$ref": "#/$defs/MediaTransport",
+          "default": "webrtc.rtp.srtp.opus"
+        },
         "protocol": {
           "$ref": "#/$defs/ProtocolVersion"
+        },
+        "session_affinity_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Session Affinity Id",
+          "type": "string"
+        },
+        "session_lease_wall_s": {
+          "default": 300.0,
+          "exclusiveMinimum": 0,
+          "maximum": 300.0,
+          "title": "Session Lease Wall S",
+          "type": "number"
+        },
+        "signaling_transport": {
+          "$ref": "#/$defs/SignalingTransport",
+          "default": "wss"
         },
         "sites": {
           "items": {
@@ -380,13 +523,29 @@
           "maxItems": 64,
           "title": "Sites",
           "type": "array"
+        },
+        "tx_lease_initial_s": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "maximum": 30,
+          "title": "Tx Lease Initial S",
+          "type": "number"
+        },
+        "tx_lease_renewal_s": {
+          "default": 0.25,
+          "exclusiveMinimum": 0,
+          "maximum": 5,
+          "title": "Tx Lease Renewal S",
+          "type": "number"
         }
       },
       "required": [
         "header",
         "hub_id",
         "protocol",
-        "media_profile"
+        "media_profile",
+        "auth_policy",
+        "session_affinity_id"
       ],
       "title": "HubWelcome",
       "type": "object"
@@ -470,6 +629,10 @@
           "minimum": 5,
           "title": "Frame Ms",
           "type": "integer"
+        },
+        "media_transport": {
+          "$ref": "#/$defs/MediaTransport",
+          "default": "webrtc.rtp.srtp.opus"
         }
       },
       "required": [
@@ -491,6 +654,10 @@
           "title": "Frame Ms",
           "type": "integer"
         },
+        "media_transport": {
+          "$ref": "#/$defs/MediaTransport",
+          "default": "webrtc.rtp.srtp.opus"
+        },
         "sample_rate_hz": {
           "default": 8000,
           "maximum": 48000,
@@ -504,6 +671,15 @@
       ],
       "title": "MediaProfile",
       "type": "object"
+    },
+    "MediaTransport": {
+      "description": "Real-time media plane.",
+      "enum": [
+        "webrtc.rtp.srtp.opus",
+        "quic.reserved"
+      ],
+      "title": "MediaTransport",
+      "type": "string"
     },
     "ProtocolVersion": {
       "additionalProperties": false,
@@ -605,6 +781,11 @@
           "title": "Lease Token",
           "type": "string"
         },
+        "renewable": {
+          "default": true,
+          "title": "Renewable",
+          "type": "boolean"
+        },
         "scopes": {
           "items": {
             "$ref": "#/$defs/LeaseScope"
@@ -613,6 +794,13 @@
           "minItems": 1,
           "title": "Scopes",
           "type": "array"
+        },
+        "session_lease_wall_s": {
+          "default": 300.0,
+          "exclusiveMinimum": 0,
+          "maximum": 300.0,
+          "title": "Session Lease Wall S",
+          "type": "number"
         }
       },
       "required": [
@@ -623,6 +811,14 @@
       ],
       "title": "SessionLeaseGrant",
       "type": "object"
+    },
+    "SignalingTransport": {
+      "description": "Versioned ARC Command control plane.",
+      "enum": [
+        "wss"
+      ],
+      "title": "SignalingTransport",
+      "type": "string"
     },
     "SitePresenceBatch": {
       "additionalProperties": false,
@@ -655,18 +851,16 @@
     "SitePresenceRow": {
       "additionalProperties": false,
       "properties": {
-        "active_speaker_ref": {
+        "active_speaker": {
           "anyOf": [
             {
-              "maxLength": 128,
-              "type": "string"
+              "$ref": "#/$defs/SpeakerIdentity"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Active Speaker Ref"
+          "default": null
         },
         "freshness": {
           "$ref": "#/$defs/Freshness"
@@ -715,6 +909,103 @@
       ],
       "title": "Source",
       "type": "object"
+    },
+    "SpeakerIdentity": {
+      "additionalProperties": false,
+      "description": "Opaque `speaker_ref` for logs/events; human fields separate for UI.",
+      "properties": {
+        "callsign": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Callsign"
+        },
+        "display_name": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Display Name"
+        },
+        "source_site_id": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "Source Site Id",
+          "type": "string"
+        },
+        "source_type": {
+          "$ref": "#/$defs/SpeakerSourceType"
+        },
+        "speaker_ref": {
+          "pattern": "^speaker:[A-Za-z0-9._:-]{8,128}$",
+          "title": "Speaker Ref",
+          "type": "string"
+        },
+        "verification": {
+          "$ref": "#/$defs/SpeakerVerification"
+        }
+      },
+      "required": [
+        "speaker_ref",
+        "source_site_id",
+        "source_type"
+      ],
+      "title": "SpeakerIdentity",
+      "type": "object"
+    },
+    "SpeakerSourceType": {
+      "enum": [
+        "local.rf",
+        "arc.link",
+        "remote.command"
+      ],
+      "title": "SpeakerSourceType",
+      "type": "string"
+    },
+    "SpeakerVerification": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "$ref": "#/$defs/SpeakerVerificationLevel",
+          "default": "unverified"
+        },
+        "verified_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Verified At"
+        }
+      },
+      "title": "SpeakerVerification",
+      "type": "object"
+    },
+    "SpeakerVerificationLevel": {
+      "enum": [
+        "unverified",
+        "operator.asserted",
+        "site.attested"
+      ],
+      "title": "SpeakerVerificationLevel",
+      "type": "string"
     },
     "StructuredError": {
       "additionalProperties": false,
@@ -799,6 +1090,33 @@
         },
         "status": {
           "$ref": "#/$defs/TxStatus"
+        },
+        "tx_lease_expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tx Lease Expires At"
+        },
+        "tx_lease_renewal_s": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tx Lease Renewal S"
         }
       },
       "required": [
@@ -806,6 +1124,43 @@
         "status"
       ],
       "title": "TxDecision",
+      "type": "object"
+    },
+    "TxLeaseRenew": {
+      "additionalProperties": false,
+      "properties": {
+        "grant_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Grant Id",
+          "type": "string"
+        },
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "kind": {
+          "const": "tx.lease.renew",
+          "default": "tx.lease.renew",
+          "title": "Kind",
+          "type": "string"
+        },
+        "lease_token": {
+          "pattern": "^[A-Za-z0-9_-]{16,128}$",
+          "title": "Lease Token",
+          "type": "string"
+        },
+        "wire_nonce": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Wire Nonce",
+          "type": "string"
+        }
+      },
+      "required": [
+        "header",
+        "lease_token",
+        "grant_id",
+        "wire_nonce"
+      ],
+      "title": "TxLeaseRenew",
       "type": "object"
     },
     "TxRelease": {
@@ -922,6 +1277,7 @@
       "presence.sites": "#/$defs/SitePresenceBatch",
       "session.heartbeat": "#/$defs/SessionHeartbeat",
       "tx.decision": "#/$defs/TxDecision",
+      "tx.lease.renew": "#/$defs/TxLeaseRenew",
       "tx.release": "#/$defs/TxRelease",
       "tx.request": "#/$defs/TxRequest"
     },
@@ -966,6 +1322,9 @@
     },
     {
       "$ref": "#/$defs/TxDecision"
+    },
+    {
+      "$ref": "#/$defs/TxLeaseRenew"
     },
     {
       "$ref": "#/$defs/TxRelease"

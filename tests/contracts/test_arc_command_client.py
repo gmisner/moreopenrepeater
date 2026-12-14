@@ -9,18 +9,30 @@ import pytest
 from pydantic import ValidationError
 
 from contracts.arc_command_client import (
+    ACTIVE_TX_LEASE_INITIAL_S,
+    ACTIVE_TX_LEASE_RENEWAL_S,
     ARC_COMMAND_SCHEMA_VERSION,
+    DEFAULT_OFFLINE_AFTER_S,
+    DEFAULT_STALE_AFTER_S,
+    ActiveTxLeaseRegistry,
+    ChannelFreshnessPolicy,
+    ChannelState,
+    ClientAuthMethod,
     ClientCodec,
     ClientHello,
     HubWelcome,
     LeaseRegistry,
     LeaseScope,
     MediaOffer,
+    MediaTransport,
     ProtocolVersion,
     ReplayGuard,
+    SpeakerIdentity,
     TxRequest,
     TxStatus,
     arc_command_adapter,
+    channel_state_from_last_seen,
+    client_auth_method_allowed,
     is_protocol_compatible,
     negotiate_media,
     parse_arc_command_message,
@@ -45,7 +57,6 @@ def _load(name: str) -> dict:
     ],
 )
 def test_acc_c_001_golden_fixtures_round_trip(fixture_name, model):
-    """ACC-C-001: golden JSON parses and round-trips."""
     data = _load(fixture_name)
     msg = model.model_validate(data)
     again = model.model_validate_json(msg.model_dump_json())
@@ -53,7 +64,6 @@ def test_acc_c_001_golden_fixtures_round_trip(fixture_name, model):
 
 
 def test_acc_c_002_protocol_compatibility():
-    """ACC-C-002: major must match; client minor cannot exceed hub."""
     hub = ProtocolVersion(major=0, minor=1)
     assert is_protocol_compatible(ProtocolVersion(major=0, minor=1), hub)
     assert is_protocol_compatible(ProtocolVersion(major=0, minor=0), hub)
@@ -62,10 +72,14 @@ def test_acc_c_002_protocol_compatibility():
 
 
 def test_acc_c_003_negotiate_media_prefers_hub_order():
-    """ACC-C-003: codec overlap picks hub preference order."""
-    offer = MediaOffer(codecs=[ClientCodec.LPCM16_8K, ClientCodec.OPUS_NB], frame_ms=20)
+    offer = MediaOffer(
+        codecs=[ClientCodec.LPCM16_8K, ClientCodec.OPUS_NB],
+        frame_ms=20,
+        media_transport=MediaTransport.WEBRTC_RTP_SRTP_OPUS,
+    )
     profile = negotiate_media(offer, [ClientCodec.OPUS_WB, ClientCodec.OPUS_NB])
     assert profile.codec is ClientCodec.OPUS_NB
+    assert profile.media_transport is MediaTransport.WEBRTC_RTP_SRTP_OPUS
     with pytest.raises(ValueError, match="no_codec_overlap"):
         negotiate_media(MediaOffer(codecs=[ClientCodec.LPCM16_16K], frame_ms=20), [ClientCodec.OPUS_NB])
 
@@ -76,11 +90,7 @@ def _tx_request(**overrides) -> TxRequest:
     return TxRequest.model_validate(base)
 
 
-def test_acc_c_004_tx_expired():
-    """ACC-C-004: past deadline → expired."""
-    req = _tx_request()
-    ledger = IdempotencyLedger()
-    replay = ReplayGuard()
+def _grant_lease(req: TxRequest) -> LeaseRegistry:
     leases = LeaseRegistry()
     leases.grant(
         req.lease_token,
@@ -88,6 +98,14 @@ def test_acc_c_004_tx_expired():
         {LeaseScope.PTT_REQUEST},
         NOW,
     )
+    return leases
+
+
+def test_acc_c_004_tx_expired():
+    req = _tx_request()
+    ledger = IdempotencyLedger()
+    replay = ReplayGuard()
+    leases = _grant_lease(req)
     late = NOW + timedelta(seconds=35)
     leases.heartbeat(req.lease_token, NOW + timedelta(seconds=10))
     status, err = screen_tx_request(req, late, ledger, replay, leases)
@@ -96,17 +114,10 @@ def test_acc_c_004_tx_expired():
 
 
 def test_acc_c_005_tx_duplicate_idempotency():
-    """ACC-C-005: repeated idempotency key → duplicate."""
     req = _tx_request()
     ledger = IdempotencyLedger()
     replay = ReplayGuard()
-    leases = LeaseRegistry()
-    leases.grant(
-        req.lease_token,
-        NOW + timedelta(minutes=5),
-        {LeaseScope.PTT_REQUEST},
-        NOW,
-    )
+    leases = _grant_lease(req)
     s1, _ = screen_tx_request(req, NOW, ledger, replay, leases)
     assert s1 is TxStatus.GRANTED
     req2 = _tx_request(wire_nonce="nonce998877665544")
@@ -115,14 +126,12 @@ def test_acc_c_005_tx_duplicate_idempotency():
 
 
 def test_acc_c_006_replay_guard_rejects_nonce():
-    """ACC-C-006: duplicate wire_nonce → denied replay."""
     replay = ReplayGuard()
     assert replay.check_and_record("nonce001122334455", NOW)
     assert not replay.check_and_record("nonce001122334455", NOW)
 
 
 def test_acc_c_007_lease_expiry_and_heartbeat():
-    """ACC-C-007: missed heartbeats invalidate lease."""
     leases = LeaseRegistry(heartbeat_interval_s=2.0, miss_limit=2)
     token = "lease_token_abc123def456ghi789"
     leases.grant(token, NOW + timedelta(minutes=5), {LeaseScope.PTT_REQUEST}, NOW)
@@ -132,17 +141,10 @@ def test_acc_c_007_lease_expiry_and_heartbeat():
 
 
 def test_acc_c_008_reconnect_revokes_leases():
-    """ACC-C-008: after hub revoke_all, TX denied."""
     req = _tx_request()
     ledger = IdempotencyLedger()
     replay = ReplayGuard()
-    leases = LeaseRegistry()
-    leases.grant(
-        req.lease_token,
-        NOW + timedelta(minutes=5),
-        {LeaseScope.PTT_REQUEST},
-        NOW,
-    )
+    leases = _grant_lease(req)
     leases.revoke_all()
     status, err = screen_tx_request(req, NOW, ledger, replay, leases)
     assert status is TxStatus.DENIED
@@ -150,7 +152,6 @@ def test_acc_c_008_reconnect_revokes_leases():
 
 
 def test_acc_c_009_malformed_messages_rejected():
-    """ACC-C-009: wrong kind / missing fields fail validation."""
     hello = _load("arc_command_client_hello.json")
     hello["kind"] = "tx.request"
     with pytest.raises(ValidationError):
@@ -163,27 +164,97 @@ def test_acc_c_009_malformed_messages_rejected():
 
 
 def test_acc_c_010_schema_shape_matches_models():
-    """ACC-C-010: published schema discriminator kinds match adapter."""
     schema = json.loads(
         (Path(__file__).resolve().parents[2] / "docs/contracts/schema/arc_command_message.v1.json").read_text()
     )
     kinds = set(schema.get("discriminator", {}).get("mapping", {}))
     assert "client.hello" in kinds
-    assert "tx.request" in kinds
+    assert "tx.lease.renew" in kinds
     assert kinds == set(arc_command_adapter.json_schema()["discriminator"]["mapping"])
+
+
+def test_acc_c_011_channel_freshness_thresholds():
+    policy = ChannelFreshnessPolicy(stale_after_s=DEFAULT_STALE_AFTER_S, offline_after_s=DEFAULT_OFFLINE_AFTER_S)
+    seen = NOW - timedelta(seconds=3)
+    assert channel_state_from_last_seen(seen, NOW, policy=policy) is ChannelState.ONLINE
+    assert (
+        channel_state_from_last_seen(NOW - timedelta(seconds=6), NOW, policy=policy) is ChannelState.STALE
+    )
+    assert (
+        channel_state_from_last_seen(NOW - timedelta(seconds=16), NOW, policy=policy) is ChannelState.OFFLINE
+    )
+    assert channel_state_from_last_seen(seen, NOW, disconnected=True) is ChannelState.OFFLINE
+
+
+def test_acc_c_012_stale_and_offline_deny_tx_grant():
+    leases = LeaseRegistry()
+    leases.grant(
+        "lease_token_abc123def456ghi789",
+        NOW + timedelta(minutes=5),
+        {LeaseScope.PTT_REQUEST},
+        NOW,
+    )
+    for n, (state, code) in enumerate(
+        (
+            (ChannelState.STALE, "tx.destination_stale"),
+            (ChannelState.OFFLINE, "tx.destination_offline"),
+        )
+    ):
+        req = _tx_request(wire_nonce=f"nonce_stale_test_{n:02d}", idempotency_key=f"ptt-stale-test-key-{n:02d}0001")
+        status, err = screen_tx_request(
+            req, NOW, IdempotencyLedger(), ReplayGuard(), leases, channel_state=state
+        )
+        assert status is TxStatus.DENIED
+        assert err is not None and err.code == code
+
+
+def test_acc_c_013_active_tx_lease_renewal():
+    reg = ActiveTxLeaseRegistry(
+        initial_s=ACTIVE_TX_LEASE_INITIAL_S,
+        renewal_s=ACTIVE_TX_LEASE_RENEWAL_S,
+    )
+    grant_id = "grant00112233445566778899aabbccdd"
+    expires = reg.issue(grant_id, NOW)
+    assert reg.is_valid(grant_id, NOW)
+    assert expires == NOW + timedelta(seconds=1)
+    assert not reg.is_valid(grant_id, NOW + timedelta(seconds=1.05))
+    assert reg.renew(grant_id, NOW + timedelta(seconds=0.8))
+    assert reg.is_valid(grant_id, NOW + timedelta(seconds=1.0))
+
+
+def test_acc_c_014_speaker_ref_opaque_namespace():
+    speaker = SpeakerIdentity.model_validate(_load("arc_command_speaker_identity.json"))
+    assert speaker.speaker_ref.startswith("speaker:")
+    assert speaker.callsign == "K7GMR"
+    with pytest.raises(ValidationError):
+        SpeakerIdentity.model_validate({**speaker.model_dump(), "speaker_ref": "K7GMR"})
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "dashboard.token",
+        "dashboard.session",
+        "api.dashboard_bearer",
+    ],
+)
+def test_acc_c_015_dashboard_auth_rejected(method):
+    assert not client_auth_method_allowed(method)
+    assert ClientAuthMethod.OIDC_AUTH_CODE_PKCE.value == "oidc.authorization_code.pkce"
+    assert client_auth_method_allowed(ClientAuthMethod.LOCAL_SELF_HOSTED.value)
+
+
+def test_acc_c_016_welcome_auth_policy_forbids_dashboard_tokens():
+    welcome = HubWelcome.model_validate(_load("arc_command_hub_welcome.json"))
+    assert welcome.auth_policy.dashboard_token_permitted is False
+    assert ClientAuthMethod.OIDC_AUTH_CODE_PKCE in welcome.auth_policy.allowed_methods
 
 
 def test_replay_denied_via_screen_tx():
     req = _tx_request()
     ledger = IdempotencyLedger()
     replay = ReplayGuard()
-    leases = LeaseRegistry()
-    leases.grant(
-        req.lease_token,
-        NOW + timedelta(minutes=5),
-        {LeaseScope.PTT_REQUEST},
-        NOW,
-    )
+    leases = _grant_lease(req)
     status, err = screen_tx_request(req, NOW, ledger, replay, leases)
     assert status is TxStatus.GRANTED
     status2, err2 = screen_tx_request(req, NOW, ledger, replay, leases)
@@ -195,3 +266,4 @@ def test_schema_version_constant():
     assert ARC_COMMAND_SCHEMA_VERSION == 1
     hello = ClientHello.model_validate(_load("arc_command_client_hello.json"))
     assert hello.header.schema_version == ARC_COMMAND_SCHEMA_VERSION
+    assert hello.selected_hub_id == "hub_dispatch_1"

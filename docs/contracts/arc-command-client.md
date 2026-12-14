@@ -1,150 +1,102 @@
 # ARC Command client protocol (handset ↔ Command Hub)
 
-Status: **draft** (issue [#523](https://github.com/gmisner/moreopenrepeater/issues/523),
-parent epic [#521](https://github.com/gmisner/moreopenrepeater/issues/521)).
-Product architecture: **accepted** ADR
-[0017](../adr/0017-arc-command-mobile-clients.md) ([#522](https://github.com/gmisner/moreopenrepeater/issues/522),
-PR [#542](https://github.com/gmisner/moreopenrepeater/pull/542)).
+Status: **draft v0.1** with **maintainer protocol freeze** (issue [#523](https://github.com/gmisner/moreopenrepeater/issues/523),
+PR [#545](https://github.com/gmisner/moreopenrepeater/pull/545); parent epic [#521](https://github.com/gmisner/moreopenrepeater/issues/521)).
+Product architecture: ADR [0017](../adr/0017-arc-command-mobile-clients.md).
 
 Implemented as plain data in `contracts.arc_command_client`. **Not wired** into
-FastAPI, the core, GPIO, or live RF. The PWA ([#486](https://github.com/gmisner/moreopenrepeater/issues/486))
-and autonomous repeating are unchanged.
+FastAPI, the core, GPIO, or live RF. PWA ([#486](https://github.com/gmisner/moreopenrepeater/issues/486))
+and Arc inter-repeater ([#393](https://github.com/gmisner/moreopenrepeater/issues/393))
+remain separate planes.
 
 ## Scope and boundaries
 
 | Plane | Owner | Notes |
 | --- | --- | --- |
-| Handset ↔ **ARC Command Hub** | Versioned **client protocol** (this doc) | TLS expected; Opus primary on media wire per ADR 0017 |
-| Hub ↔ MOR site | Existing dashboard/API patterns; **Arc site-to-site** where hub aggregates Arc topology | Reuse [arc.md](arc.md) — do not redefine `ARC1` / CBOR signaling casually |
-| Site RF / PTT | **Core** only | Handsets send **requests**; grant/deny/release + leases; no GPIO from iOS |
+| Handset ↔ **ARC Command Hub** | This client protocol | WSS signaling; WebRTC RTP/SRTP Opus media; HTTPS discovery/auth |
+| Hub ↔ MOR site | Site API + optional **Arc** site-to-site | Reuse [arc.md](arc.md); optional **mTLS** hub↔site; not handset `ARC1` |
+| Site RF / PTT | **Core** only | Short **active TX lease** on site; TOT/ID authoritative on core |
 
-Handsets are **not** Arc `site_id` peers in v1. Operator identity and leases live
-on the client protocol; repeater Arc keys stay on sites.
+Handsets are **not** Arc peers. Command Hub is a **#221 sidecar**; FastAPI is
+management/config only.
 
-Real-time media and PTT arbitration run in a **modular Command Hub sidecar**
-([#221](https://github.com/gmisner/moreopenrepeater/issues/221)). FastAPI may
-configure and report status; it must not own the real-time client media loop.
+## Decision record (frozen for draft v0.x)
 
-Recording and transcription are **out of MVP** (metadata only per ADR 0017).
+| # | Topic | Decision |
+| --- | --- | --- |
+| 1 | **Media transport** | **WebRTC RTP/SRTP** with **Opus** for real-time media. **WSS** for versioned signaling/control. **HTTPS** for auth and discovery. **QUIC** (`quic.reserved`) not selected in v1 — future evaluation only. Validate WebRTC resource use on Pi before production media freeze ([#529](https://github.com/gmisner/moreopenrepeater/issues/529)). |
+| 2 | **Hub auth** | **OIDC/OAuth 2.0 authorization code + PKCE** for native clients. Support external IdPs **and** lightweight self-hosted local auth. Scoped credentials, secure storage, expiration, revocation. Optional **mTLS** hub↔site. **Do not** reuse privileged **dashboard** session/API tokens on the client protocol (`HubAuthPolicy.dashboard_token_permitted` is always false). |
+| 3 | **Speaker identity** | Stable opaque namespaced `speaker_ref` (`speaker:…`) with separate callsign, display name, `source_site_id`, `source_type`, and `verification` metadata. Logs/events use `speaker_ref`; UI may show display fields. Apply [redaction.md](redaction.md) for callsign/coarse location as needed. |
+| 4 | **Freshness** | Configurable defaults: **`stale_after_s` = 5**, **`offline_after_s` = 15** (≈2s site update cadence). Explicit disconnect → **offline immediately**. **Stale/offline** destinations **cannot** receive new TX grants (`tx.destination_stale` / `tx.destination_offline`). |
+| 5 | **Leases** | **Operator session lease:** **300s** wall, **renewable**, heartbeat **2s**, **2** misses → revoke + fail-safe unkey. **Active TX lease** (core-enforced): initial **1s**, renew every **250ms** via `tx.lease.renew`. Site **TOT** remains authoritative. Weak-network/crash/RF bench validation required before production TX. **No automatic TX after reconnect.** |
+| 6 | **Multi-hub** | **Explicit hub selection** (`selected_hub_id` on `client.hello`). Stable `hub_id`, **`session_affinity_id`** on welcome for reconnect. **One active hub session per client in v1.** Design for future federation/failover; **never migrate active TX grants** between hubs. |
 
 ## Versioning
 
 | Field | Meaning |
 | --- | --- |
-| `header.schema_version` | Integer on every message (`ARC_COMMAND_SCHEMA_VERSION`, currently **1**) |
-| `protocol.major` / `protocol.minor` on hello/welcome | Negotiated product protocol (`CLIENT_PROTOCOL_MAJOR.MINOR`, draft **0.1**) |
+| `header.schema_version` | `ARC_COMMAND_SCHEMA_VERSION` (**1**) |
+| `protocol.major` / `minor` | Product protocol (**0.1** draft with frozen decisions above) |
 
-Major mismatch → reject session. Client minor newer than hub → reject. Optional
-fields may be added on minor bumps; renames or semantic changes require a new
-major.
+JSON Schema: [schema/arc_command_message.v1.json](schema/arc_command_message.v1.json).
 
-JSON Schema (generated): [schema/arc_command_message.v1.json](schema/arc_command_message.v1.json).
+## Transports
 
-## Identity and discovery
+```text
+  Discovery / OIDC     HTTPS  (.well-known, auth endpoints)
+  Signaling/control    WSS    (versioned JSON messages in this contract)
+  Real-time media      WebRTC RTP/SRTP Opus (negotiated profile)
+  Hub ↔ site           Site API TLS (+ optional mTLS); Arc #393 where applicable
+```
 
-1. **Transport connect** — operator-run Hub endpoint (LAN / VPN / TestFlight-backed
-   staging). Production assumes TLS; lab fixtures may use plain WebSocket/TCP in
-   spikes only.
-2. **`client.hello`** — `client_install_id`, `device_model`, `protocol`,
-   `media_offer`, optional `operator_ref` (hub profile handle, **not** an Arc static
-   key), `session_boot_id`.
-3. **`hub.welcome`** — `hub_id`, matching `protocol`, chosen `media_profile`,
-   `heartbeat_interval_s`, aggregated `sites[]`, hub `capabilities[]`.
+## Identity, discovery, multi-hub
 
-Multi-hub federation is **future**; messages carry a single `hub_id` today.
-Hubs may be self-hosted on the same LAN as sites or on a dispatcher VPN with no
-mandatory public cloud.
+1. Client loads hub discovery document over **HTTPS** (operator-configured base URL).
+2. Native auth via **PKCE** or **local self-hosted** auth — not dashboard tokens.
+3. **`client.hello`** on **WSS** includes `selected_hub_id`, `auth_method`, transports,
+   `media_offer`, `session_boot_id`, optional `session_affinity_hint` on reconnect.
+4. **`hub.welcome`** confirms `hub_id`, `auth_policy`, `freshness_policy`, lease timings,
+   `session_affinity_id`, `media_profile`, aggregated `sites[]`.
 
-## Presence and directory
+Only one hub session per client in v1; switching hubs requires ending the prior session
+(no TX grant migration).
 
-- **`directory.subscribe`** — channel id filter (empty = all authorized).
-- **`directory.snapshot`** — `ChannelRef` rows: site, label, talkgroup id,
-  service class, `ptt_allowed`, `state` (`online` \| `degraded` \| `offline` \|
-  `stale`), optional `Freshness`.
-- **`presence.client`** — foreground flag + monitored channel ids (scan/mix hints).
-- **`presence.sites`** — hub-aggregated rows with `last_seen_at`, `Freshness`,
-  optional `active_speaker_ref` (metadata only — no audio content).
+## Directory, presence, telemetry
 
-Stale/offline: consumers treat `Freshness.is_stale(now)` and `state=stale` as
-untrusted for PTT destination selection. Hub marks sites offline when site API
-or Arc presence exceeds configured thresholds (exact thresholds — open question
-for protocol owner).
-
-## Telemetry freshness
-
-Directory and presence carry `Freshness` (`observed_at`, `max_age_s`) from
-Stage 2 [README.md](README.md). Activity and RF metadata on the hub plane are
-**not** a replacement for site `contracts.arc` `telemetry.report`; hub may
-forward/redact summaries per site policy.
+- **`directory.snapshot`** — `ChannelRef` with `state`, `last_seen_at`, `Freshness`.
+- **`presence.sites`** — `SpeakerIdentity` in `active_speaker` (metadata only).
+- Hub derives `state` using `channel_state_from_last_seen` and `ChannelFreshnessPolicy`.
 
 ## Media negotiation
 
-- Handset **`media_offer`**: ordered `ClientCodec` list (`opus_nb`, `opus_wb`,
-  `lpcm16_8k`, `lpcm16_16k`); default frame 20 ms.
-- Hub **`media_profile`** in welcome and **`media.negotiate`** / **`media.negotiate.answer`**:
-  single chosen codec + `sample_rate_hz`.
-- **Opus primary** on the handset wire; **PCM** for internal hub/site processing,
-  diagnostics, and optional compatibility paths.
-- Normative codec freeze requires latency/quality/Pi benchmarks ([#529](https://github.com/gmisner/moreopenrepeater/issues/529));
-  negotiation fields are present in drafts before benchmarks complete.
+`media_offer` / `media.negotiate` carry `media_transport` (v1: `webrtc.rtp.srtp.opus`).
+Opus codec choice as today; PCM remains for internal hub/site paths and diagnostics.
 
-Binary media framing on the client plane is **not** frozen in this issue — control
-messages in this contract set; media bytes follow the negotiated profile in a
-separate draft (WebRTC data channel vs QUIC vs WebSocket binary TBD — see open
-questions on #523).
+## Session lease and TX
 
-## Session lease, heartbeat, auth
-
-After welcome, hub issues **`lease.granted`**: `lease_token`, `expires_at`,
-`scopes` (`monitor`, `ptt.request`, `directory.read`), `heartbeat_interval_s`.
-
-- **`session.heartbeat`** — must arrive within `heartbeat_interval_s`; **two**
-  consecutive misses revoke the lease (fail-safe unkey at site — ADR 0017 / #221).
-- **`lease.denied`** — `StructuredError` (auth failure, policy, unknown operator).
-
-Disconnect, hub crash, or lease expiry → **no auto-TX after reconnect**; client
-must obtain a new lease and a **new** TX grant. Pattern reference: proposed
-[ADR 0007](../adr/0007-shared-radio-lease.md) (core-mediated leases — instructive,
-not normative for Command until approved separately).
-
-Replay: each **`tx.request`** and **`tx.release`** carries `wire_nonce`; hub
-rejects duplicates via `ReplayGuard` (`tx.replay_rejected`).
-
-## TX request / grant / deny / release
-
-| Message | Role |
+| Lease | Role |
 | --- | --- |
-| `tx.request` | Idempotent PTT intent: `lease_token`, `channel_id`, `idempotency_key`, `deadline`, `wire_nonce` |
-| `tx.decision` | `granted` (+ `grant_id`), `denied`, `duplicate`, `expired`, `revoked` |
-| `tx.release` | End hold-to-talk; references `grant_id` + fresh `wire_nonce` |
+| Session (`lease.granted`) | Operator scopes; 300s renewable; 2s heartbeat × 2 misses |
+| Active TX (`tx.decision` + `tx.lease.renew`) | 1s initial; 250ms renewal while keyed; core owns RF |
 
-Hub applies `screen_tx_request` (expiry, idempotency ledger, lease scope, replay)
-before forwarding intent to the site path. Site **core** still arbitrates RF
-(same invariant as `SpeakRequest` / Arc `RemoteKeyed`).
+`screen_tx_request` enforces replay, expiry, session lease, and **channel state**
+before grant.
 
-GMRS: channels with `service_class=gmrs` or `ptt_allowed=false` must not receive
-grants (align with `voice_link_allowed` on Arc — hub enforces before site).
+## Hub ↔ site
 
-## Hub ↔ site (reuse Arc / API)
-
-| Need | Reuse |
+| Need | Path |
 | --- | --- |
-| Site list, roles, tokens | Existing dashboard hub / per-site API auth |
-| Arc link topology / health | `GET /api/arc`, Arc presence/telemetry contracts where applicable |
-| RF keying | Core only — hub adapter requests through scoped site channel, not handset `ARC1` |
+| Operator roles | Hub auth — **not** dashboard token replay |
+| Site credentials | Hub/server only; optional mTLS to site |
+| Arc topology | Existing Arc/API contracts |
+| PTT | Core arbitration; hub forwards granted intent |
 
-Do not embed Arc Noise static keys on handsets. Hub holds site credentials; handsets
-hold operator leases only.
+## Conformance
 
-## Conformance harness (simulation)
-
-Case IDs in [arc-command-client-conformance.md](../research/arc-command-client-conformance.md)
-and `tests/contracts/test_arc_command_client.py`. Golden JSON under
-`tests/contracts/fixtures/arc_command_*.json`.
+[arc-command-client-conformance.md](../research/arc-command-client-conformance.md),
+`tests/contracts/test_arc_command_client.py` (simulation only).
 
 ## Related
 
-- [arc.md](arc.md) — site-to-site Arc
-- [arc-threat-model.md](../research/arc-threat-model.md)
-- [arc-command-client-spikes.md](../research/arc-command-client-spikes.md) — Apple PTT, multi-channel cost, Opus-on-Pi plan
-- Research inventory: [arc-command-mobile-inventory.md](../research/arc-command-mobile-inventory.md) (when ADR 0017 lands on `main`)
+- [arc.md](arc.md), [arc-threat-model.md](../research/arc-threat-model.md)
+- [arc-command-client-spikes.md](../research/arc-command-client-spikes.md)

@@ -11,8 +11,26 @@
   },
   "hub_id": "hub_dispatch_1",
   "protocol": {"major": 0, "minor": 1},
-  "media_profile": {"codec": "opus_wb", "frame_ms": 20, "sample_rate_hz": 16000},
+  "signaling_transport": "wss",
+  "media_transport": "webrtc.rtp.srtp.opus",
+  "media_profile": {
+    "codec": "opus_wb",
+    "frame_ms": 20,
+    "sample_rate_hz": 16000,
+    "media_transport": "webrtc.rtp.srtp.opus"
+  },
+  "auth_policy": {
+    "allowed_methods": ["oidc.authorization_code.pkce", "auth.local.self_hosted"],
+    "oidc_issuer": "https://auth.example-club/realms/mor",
+    "local_auth_enabled": true,
+    "dashboard_token_permitted": false
+  },
+  "freshness_policy": {"stale_after_s": 5.0, "offline_after_s": 15.0},
+  "session_lease_wall_s": 300.0,
   "heartbeat_interval_s": 2.0,
+  "tx_lease_initial_s": 1.0,
+  "tx_lease_renewal_s": 0.25,
+  "session_affinity_id": "aff00011122233344455566677788899",
   "sites": ["site_27175", "site_1999"],
-  "capabilities": ["directory.v1", "multi.monitor", "ptt.request"]
+  "capabilities": ["directory.v1", "multi.monitor", "ptt.request", "webrtc.media"]
 }

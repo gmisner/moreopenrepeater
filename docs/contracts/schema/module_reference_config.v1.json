@@ -1,0 +1,14 @@
+{
+  "additionalProperties": false,
+  "description": "Lab-only settings for the fake reference module.",
+  "properties": {
+    "lab_tag": {
+      "default": "stage4-reference",
+      "maxLength": 64,
+      "title": "Lab Tag",
+      "type": "string"
+    }
+  },
+  "title": "ReferenceModuleConfigValues",
+  "type": "object"
+}

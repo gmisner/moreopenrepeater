@@ -47,9 +47,11 @@ from contracts import (
     screen_speak_request,
     utc_now,
 )
+from contracts.module_config import ReferenceModuleConfigValues
 from contracts.module_http import ModuleHttpServer
 from contracts.module_registry_client import post_module_announce
 from contracts.versioning import parse_version
+from modules.config_http import ModuleConfigState
 
 _logger = logging.getLogger("moreopenrepeater.modules.reference")
 
@@ -64,7 +66,7 @@ def build_manifest(*, health_port: int) -> ModuleManifest:
         id=MODULE_ID,
         version=MODULE_VERSION,
         contract_version=f"{CONTRACT_VERSION[0]}.{CONTRACT_VERSION[1]}",
-        capabilities=["module.reference", "observability.health"],
+        capabilities=["module.reference", "observability.health", "config.snapshot"],
         devices=[],
         resources=ResourceBudget(memory_mb=64, cpu_millicores=50),
         health_port=health_port,
@@ -99,6 +101,15 @@ class ReferenceModule:
         )
         self.sequencer = self.emitter.sequencer
         self.ledger = IdempotencyLedger(max_entries=64)
+        self._config = ModuleConfigState(
+            module_id=MODULE_ID,
+            module_version=MODULE_VERSION,
+            boot_id=self.boot_id,
+            next_seq=self.sequencer.next,
+            values_model=ReferenceModuleConfigValues,
+            defaults=ReferenceModuleConfigValues(),
+            emitter=self.emitter,
+        )
         self.manifest = build_manifest(health_port=port if port else DEFAULT_PORT)
         self._http: Optional[ModuleHttpServer] = None
         self._stop = threading.Event()
@@ -188,6 +199,8 @@ class ReferenceModule:
             announce=self.announce,
             hang_health=lambda: self.hang_health,
             on_post=self._on_post,
+            config_get=lambda: self._config.snapshot_json().encode("utf-8"),
+            config_post=self._config.apply,
         )
         self._http.start()
         self.manifest = build_manifest(health_port=self.health_port)

@@ -1,6 +1,7 @@
 # Module foundation (Stage 4 of #221)
 
-Status: slices 1–3. Issue [#230](https://github.com/gmisner/moreopenrepeater/issues/230).
+Status: slices 1–3 on `main`; slice 4 (config HTTP) in this PR.
+Issue [#230](https://github.com/gmisner/moreopenrepeater/issues/230).
 Contracts from Stage 2; emit/metrics from [emit-path.md](emit-path.md). Slice 1
 adds a **fake supervised reference module** and the shared HTTP helper modules
 use for `/health` and `/metrics`. Slice 2 wires Alerts & health to poll
@@ -21,6 +22,10 @@ behavior.
 | Registry announce client (stdlib HTTP) | `contracts.module_registry_client` |
 | Reference module registry announce | `MOREOPENREPEATER_MODULE_REGISTRY_URL` on `modules.reference` |
 | Tests (announce, restart, unreachable, core autonomy) | `tests/api/test_module_registry.py`, `tests/modules/test_reference.py`, `tests/test_core_registry_autonomy.py` |
+| Reference config values schema (stub) | `contracts.ReferenceModuleConfigValues` → [module_reference_config.v1.json](schema/module_reference_config.v1.json) |
+| Module config apply helper | `modules.config_http.ModuleConfigState` |
+| Reference `GET/POST /config` (`config.snapshot` / `config.applied`) | `modules.reference` |
+| Tests (apply, stale version, secrets refused, wrong module) | `tests/modules/test_reference_config.py`, `tests/modules/test_config_http.py` |
 
 ## Behavior
 
@@ -32,6 +37,11 @@ behavior.
 - `POST /speak` applies `screen_speak_request` locally (expired / duplicate).
   It does **not** talk to the core and never keys a transmitter. It exists so
   reconnect and stale-command tests have a live endpoint.
+- `GET /config` returns the current `config.snapshot` for this module.
+  `POST /config` accepts a `ConfigSnapshot` and answers with `config.applied`
+  (version checks, no secrets in `values`, typed fields per
+  `module_reference_config.v1.json`). The API does not push config yet; this
+  path is for lab modules and future delivery wiring.
 - Compose profile is optional and off by default. Core and API do not
   `depends_on` it. Docker `restart: unless-stopped` plus the manifest budget
   (`mem_limit` / `cpus`) stand in for supervised restart and resource caps in
@@ -66,5 +76,6 @@ from these tests.
 
 ## Follow-ups
 
+- API-driven config push from saved module settings (after registry lands).
 - Crash/hang/restart under real Compose on a Pi; measure CPU/RAM.
 - Pilot extraction of one real integration (Stage 5 / #221).

@@ -4,7 +4,8 @@ Definitions live on the ``sensors`` config facet (``config.sensors.site_sensors`
 ADR 0002 / 0003). Live readings and alert latch state stay in memory; optional
 history is SQLite (``data/sensors.db``), same pattern as activity. Hardware
 adapters return ``None`` when the device is absent so CI and non-Pi hosts skip
-gracefully.
+gracefully. I2C permission failures raise ``PermissionError`` and surface as
+the sensor ``error`` field in ``GET /api/sensors``.
 """
 from __future__ import annotations
 

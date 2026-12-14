@@ -1,7 +1,7 @@
 # Module foundation (Stage 4 of #221)
 
-Status: slices 1–3 on `main`; slice 4 (config HTTP) in this PR.
-Issue [#230](https://github.com/gmisner/moreopenrepeater/issues/230).
+Status: slices 1–4 on `main`; slice 5 (status heartbeat / speak.request.lab) in
+this PR. Issue [#230](https://github.com/gmisner/moreopenrepeater/issues/230).
 Contracts from Stage 2; emit/metrics from [emit-path.md](emit-path.md). Slice 1
 adds a **fake supervised reference module** and the shared HTTP helper modules
 use for `/health` and `/metrics`. Slice 2 wires Alerts & health to poll
@@ -12,7 +12,8 @@ behavior.
 
 | Piece | Where |
 | --- | --- |
-| Shared module HTTP (`/health`, `/metrics`, `/manifest`, optional POST) | `contracts.module_http.ModuleHttpServer` |
+| Shared module HTTP (`/health`, `/metrics`, `/manifest`, `/status`, optional POST) | `contracts.module_http.ModuleHttpServer` |
+| Module status heartbeat (`module.status`) + lab `speak.request` handler | `contracts.ModuleStatus`, `modules.speak_http` |
 | Fake reference module | `modules.reference` (`moreopenrepeater-module-reference`) |
 | Optional compose profile | `docker/compose.module-reference.yaml` (`--profile module-reference`) |
 | Alerts & health TCP poll | `api.service_health` + `MOREOPENREPEATER_MODULE_HEALTH` |
@@ -31,9 +32,11 @@ behavior.
 
 - The reference module declares a `ModuleManifest` (id `reference`, resource
   budget 64 MiB / 50 millicores, `health_port`, contract version matching
-  `CONTRACT_VERSION`) and announces it on `GET /manifest`.
-- `GET /health` returns a `HealthReport`. `GET /metrics` returns Prometheus
-  text from `contracts.Metrics` (including emit drop counters).
+  `CONTRACT_VERSION`, capabilities including `speak.request.lab`) and announces
+  it on `GET /manifest`. `GET /status` returns a lighter `ModuleStatus`
+  heartbeat (capabilities, uptime, boot id in the header).
+- `GET /health` returns a `HealthReport` (contract, emit-queue checks). `GET /metrics`
+  returns Prometheus text from `contracts.Metrics` (including emit drop counters).
 - `POST /speak` applies `screen_speak_request` locally (expired / duplicate).
   It does **not** talk to the core and never keys a transmitter. It exists so
   reconnect and stale-command tests have a live endpoint.

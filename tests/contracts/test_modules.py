@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from contracts import (
     ConfigApplied, ConfigResult, ConfigSnapshot, CoreStatus, DeviceNeed, HealthCheck, HealthReport, HealthState,
-    Header, ModuleAnnounce, ModuleManifest, PttEvidence, SiteLocation, Source, StructuredError,
+    Header, ModuleAnnounce, ModuleManifest, ModuleStatus, PttEvidence, SiteLocation, Source, StructuredError,
     find_device_conflicts, find_sensitive_keys, new_id, utc_now,
 )
 
@@ -213,3 +213,16 @@ def test_a_capability_name_with_a_trailing_newline_is_refused():
 
     with pytest.raises(ValueError):
         manifest("a", capabilities=["gps.position\n"])
+
+
+def test_module_status_mirrors_manifest_fields():
+    body = ModuleStatus(
+        header=header(module="reference"),
+        module="reference",
+        version="0.1.0",
+        contract_version="1.3",
+        capabilities=["module.reference", "speak.request.lab"],
+        uptime_s=4.0,
+        health_port=9199,
+    )
+    assert ModuleStatus.model_validate_json(body.model_dump_json()) == body

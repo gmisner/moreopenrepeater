@@ -18,6 +18,7 @@ from contracts import (
     HealthReport,
     HealthState,
     ModuleAnnounce,
+    ModuleStatus,
     Priority,
     Severity,
     Source,
@@ -78,6 +79,7 @@ def test_manifest_declares_resource_budget_and_compatible_contract():
     manifest = build_manifest(health_port=9199)
     assert manifest.resources.memory_mb == 64
     assert manifest.resources.cpu_millicores == 50
+    assert "speak.request.lab" in manifest.capabilities
     assert manifest.works_with_core(CONTRACT_VERSION)
     assert not manifest.works_with_core((CONTRACT_VERSION[0] + 1, 0))
 
@@ -102,6 +104,23 @@ def test_health_metrics_and_manifest_endpoints(module: ReferenceModule):
     assert announce.manifest.id == "reference"
     assert announce.manifest.health_port == module.health_port
     assert announce.manifest.resources.memory_mb == 64
+    assert "speak.request.lab" in announce.manifest.capabilities
+
+    status, status_body = _get(f"{base}/status")
+    assert status == 200
+    heartbeat = ModuleStatus.model_validate_json(status_body)
+    assert heartbeat.module == "reference"
+    assert heartbeat.header.boot_id == module.boot_id
+    assert "speak.request.lab" in heartbeat.capabilities
+    assert heartbeat.health_port == module.health_port
+
+
+def test_health_reports_degraded_after_emit_drops(module: ReferenceModule):
+    for i in range(250):
+        module.emitter.emit(Severity.INFO, "module.flood", n=i)
+    report = module.health()
+    assert report.state is HealthState.DEGRADED
+    assert any(c.name == "observability.emit" and c.state is HealthState.DEGRADED for c in report.checks)
 
 
 def test_stale_and_duplicate_speak_are_rejected(module: ReferenceModule):

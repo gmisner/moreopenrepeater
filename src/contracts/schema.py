@@ -22,7 +22,7 @@ from .health import HealthReport
 from .log_event import LogEvent
 from .manifest import ModuleAnnounce
 from .module_config import ReferenceModuleConfigValues
-from .status import CoreStatus, SiteLocation
+from .status import CoreStatus, ModuleStatus, SiteLocation
 from .transmit import SpeakDecision, SpeakRequest
 
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / "docs" / "contracts" / "schema"
@@ -49,6 +49,7 @@ MODELS = {
     "core_command.v1.json": CoreCommand,
     "core_command_result.v1.json": CommandResult,
     "core_status.v1.json": CoreStatus,
+    "module_status.v1.json": ModuleStatus,
     "site_location.v1.json": SiteLocation,
 }
 

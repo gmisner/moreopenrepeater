@@ -42,6 +42,7 @@ from contracts import new_id
 
 from observability import current_cycle, log_event
 
+from .audio_diagnostics_store import AudioDiagnosticsStore
 from .audio_devices import resolve_audio_device
 from .boards import run_amixer
 from .host_hardware import header_pin_reason, missing_link_interface, serial_port_reason
@@ -137,6 +138,7 @@ class LinkRadio:
         open_serial: Callable[..., GpioLine] = open_serial_line,
         run_mixer: Callable[..., object] = run_amixer,
         capture_input: Callable[..., tuple[np.ndarray, int]] = capture_input,
+        diagnostics_store: Optional[AudioDiagnosticsStore] = None,
     ) -> None:
         """`sending()`: the repeater is repeating a local user right now.
         `attach_port` hands the repeater's half of the audio crossing to
@@ -172,6 +174,7 @@ class LinkRadio:
         self._last_stream_recover = float("-inf")
         # How often the audio stream died and was restarted since the core started: the evidence that a drop happened.
         # (How often the link keyed, and when last, comes from the key-up history, so the two cannot disagree.)
+        self._diagnostics_store = diagnostics_store
         self._stream_restarts = 0
         # When to try opening the audio again after it would not open (a USB card that has not come back yet).
         self._retry_at: Optional[float] = None
@@ -181,12 +184,16 @@ class LinkRadio:
 
     def attach(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
+        if self._diagnostics_store is not None:
+            self._diagnostics_store.attach_loop(loop)
         self._service.add_config_listener(self.apply_config)
         self.apply_config(self._service.config)
 
     def shutdown(self) -> None:
         self._closed = True
         self._stop()
+        if self._diagnostics_store is not None:
+            self._diagnostics_store.flush()
 
     def progress(self) -> Optional[float]:
         """When the engine last handled a block (time.monotonic()), or None while it isn't running."""
@@ -242,11 +249,11 @@ class LinkRadio:
             "id_owed": self.controller.id_owed,
             "sample_rate": self._renderer.sample_rate,
             "device_sample_rate": engine.device_sample_rate if engine else None,
-            **(engine.glitch_counts() if engine else dict.fromkeys(GLITCH_COUNTERS, 0)),
+            **self._glitch_counts(engine),
             "stream_restarted_seconds_ago": (
                 self._monotonic() - self._last_stream_recover if self._last_stream_recover != float("-inf") else None
             ),
-            "stream_restarts": self._stream_restarts,
+            "stream_restarts": self._stream_restart_total(),
             "ptt_keyed_count": self._keyups.count,
             "ptt_last_keyed_seconds_ago": (
                 self._monotonic() - last_keyed if (last_keyed := self._keyups.last_started()) is not None else None
@@ -256,12 +263,24 @@ class LinkRadio:
             "utc_offset_minutes": (time.localtime().tm_gmtoff or 0) // 60,
         }
 
+    def _glitch_counts(self, engine: Optional[AudioEngine]) -> dict[str, int]:
+        if self._diagnostics_store is not None:
+            return self._diagnostics_store.glitch_counts("linked_radio", engine)
+        return engine.glitch_counts() if engine else dict.fromkeys(GLITCH_COUNTERS, 0)
+
+    def _stream_restart_total(self) -> int:
+        if self._diagnostics_store is not None:
+            return self._diagnostics_store.stream_restarts("linked_radio")
+        return self._stream_restarts
+
     def _crossing(self) -> Optional[dict]:
         """Each direction between the two engines: blocks waiting for the pump and blocks it was too late for on
         the sending side, then audio queued and dropped for running long on the receiving side."""
         repeater, link = self._repeater_side, self._link_side
         if repeater is None or link is None:
             return None
+        if self._diagnostics_store is not None:
+            return self._diagnostics_store.crossing(repeater, link, now=self._monotonic())
         repeater_stats, link_stats = repeater.stats(), link.stats()
         now = self._monotonic()
 
@@ -294,6 +313,7 @@ class LinkRadio:
                 if now - last_update >= UPDATE_SECONDS:
                     last_update = now
                     self.update(now)
+                    self._stage_diagnostics()
                 self._retry_if_due()
             except Exception as error:  # noqa: BLE001 - one bad pass must not end the pump for good
                 guard.failed(error)
@@ -523,7 +543,10 @@ class LinkRadio:
             )
             return
         self._last_stream_recover = now
-        self._stream_restarts += 1
+        if self._diagnostics_store is not None:
+            self._diagnostics_store.note_stream_restart("linked_radio")
+        else:
+            self._stream_restarts += 1
         log_event(
             _logger, logging.INFO, "audio.restarting", "restarting linked radio audio after the stream died", target="link_radio",
             facts_in_text=False,
@@ -613,6 +636,9 @@ class LinkRadio:
             self._retry_at = self._monotonic() + STREAM_RECOVER_COOLDOWN
             return
         self.engine = engine
+        if self._diagnostics_store is not None:
+            self._diagnostics_store.begin_engine("linked_radio", engine)
+            self._diagnostics_store.begin_bridge(self._repeater_side, self._link_side)
         self.error = None
         self._attach_port(self._repeater_side)
 
@@ -642,9 +668,21 @@ class LinkRadio:
                 pass
         self._pins = []
 
+    def _stage_diagnostics(self) -> None:
+        if self._diagnostics_store is None:
+            return
+        engine = self.engine
+        if engine is not None:
+            self._diagnostics_store.stage_engine_glitches("linked_radio", engine)
+        if self._repeater_side is not None and self._link_side is not None:
+            self._diagnostics_store.stage_bridge(self._repeater_side, self._link_side)
+
     def _stop(self) -> None:
         self._retry_at = None
         if self.engine is not None:
+            if self._diagnostics_store is not None:
+                self._diagnostics_store.end_bridge(self._repeater_side, self._link_side)
+                self._diagnostics_store.end_engine("linked_radio", self.engine)
             self._attach_port(None)
             self.engine.stop()
             self.engine = None

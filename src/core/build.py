@@ -35,6 +35,7 @@ from api.dmr_audio import DmrAudio, dmr_listen_from_env, dmr_usrp_settings_from_
 from api.dmr_restart import DmrRestartControl, dmr_restart_settings_from_env
 from api.gpio import GpioControl
 from api.health import SystemProbe
+from api.audio_diagnostics_store import AudioDiagnosticsStore
 from api.link_radio import LinkRadio
 from api.live_audio import LiveAudio, cm108_from_env, link_cm108_from_env
 from api.log_hub import LogHub
@@ -111,7 +112,10 @@ def build_core(env: Optional[Mapping[str, str]] = None) -> CoreApp:
     service.activity = ActivityRecorder(activity_store)
 
     cm108 = cm108_from_env(env)
-    live_audio = LiveAudio(service, renderer, cm108=cm108, recordings=recordings, run_mixer=run_amixer)
+    diagnostics_store = AudioDiagnosticsStore(StateStore(root / "audio-diagnostics-counters.json"))
+    live_audio = LiveAudio(
+        service, renderer, cm108=cm108, recordings=recordings, run_mixer=run_amixer, diagnostics_store=diagnostics_store
+    )
     monitor_receiver = MonitorReceiverService(service, renderer.sample_rate, RecordingStore(None))
     cm108 = live_audio.cm108
     link_radio = LinkRadio(
@@ -121,6 +125,7 @@ def build_core(env: Optional[Mapping[str, str]] = None) -> CoreApp:
         attach_port=live_audio.set_port,
         find_cm108=lambda: link_cm108_from_env(env, cm108),
         run_mixer=run_amixer,
+        diagnostics_store=diagnostics_store,
     )
     service.link_radio_play = link_radio.play_clip
     remote_base = RemoteBase(service)

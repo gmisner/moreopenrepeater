@@ -74,6 +74,7 @@ from .link_bridge import LinkBridge
 from .links import LinkControl, LinkError
 from .audio_devices import audio_devices_from_core, list_audio_devices, set_cache_path
 from .host_hardware import serial_ports_from_core
+from .audio_diagnostics_store import AudioDiagnosticsStore
 from .live_audio import LiveAudio, cm108_from_env, link_cm108_from_env
 from .log_hub import LogHub, LogShipper
 from .logging_config import configure_logging
@@ -157,6 +158,9 @@ DEFAULT_ALERTS_PATH = _resolve_data_root(os.environ, _REPO_DATA_DIR) / "alerts.j
 DEFAULT_SENSORS_PATH = _resolve_data_root(os.environ, _REPO_DATA_DIR) / "sensors.db"
 DEFAULT_LOG_SHIPPING_PATH = _resolve_data_root(os.environ, _REPO_DATA_DIR) / "log-shipping.json"
 DEFAULT_RUN_MARKER_PATH = _resolve_data_root(os.environ, _REPO_DATA_DIR) / "run-state.json"
+DEFAULT_AUDIO_DIAGNOSTICS_COUNTERS_PATH = (
+    _resolve_data_root(os.environ, _REPO_DATA_DIR) / "audio-diagnostics-counters.json"
+)
 DEFAULT_NETS_PATH = _resolve_data_root(os.environ, _REPO_DATA_DIR) / "nets.json"
 DEFAULT_AUTO_UPDATE_PATH = _resolve_data_root(os.environ, _REPO_DATA_DIR) / "auto-update.json"
 DEFAULT_CONTROL_CODES_PATH = _resolve_data_root(os.environ, _REPO_DATA_DIR) / "control-codes.json"
@@ -698,9 +702,18 @@ class AppRuntime:
                 )
             dmr_audio = dmr_audio or Unavailable("dmr_audio")
             dmr = dmr or CoreHardware("dmr", service, asynchronous=True)
-        live_audio = live_audio or LiveAudio(
-            service, renderer, cm108=cm108_from_env(os.environ), recordings=recordings, run_mixer=run_mixer
-        )
+        diagnostics_store = AudioDiagnosticsStore(StateStore(DEFAULT_AUDIO_DIAGNOSTICS_COUNTERS_PATH))
+        if live_audio is None:
+            live_audio = LiveAudio(
+                service,
+                renderer,
+                cm108=cm108_from_env(os.environ),
+                recordings=recordings,
+                run_mixer=run_mixer,
+                diagnostics_store=diagnostics_store,
+            )
+        elif live_audio._diagnostics_store is not None:
+            diagnostics_store = live_audio._diagnostics_store
         monitor_receiver = monitor_receiver or MonitorReceiverService(service, renderer.sample_rate, monitor_recordings)
         cm108 = live_audio.cm108
         link_radio = link_radio or LinkRadio(
@@ -710,6 +723,7 @@ class AppRuntime:
             attach_port=live_audio.set_port,
             find_cm108=lambda: link_cm108_from_env(os.environ, cm108),
             run_mixer=run_mixer,
+            diagnostics_store=diagnostics_store,
         )
         service.link_radio_play = link_radio.play_clip
         remote_base = remote_base or RemoteBase(service)

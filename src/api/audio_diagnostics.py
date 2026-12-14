@@ -12,7 +12,7 @@ from typing import Any, Optional
 
 from audio_io.engine import GLITCH_COUNTERS
 
-from .service.core_handle import CoreError
+from .service.core_handle import CoreError, CoreUnavailable
 from .split import safe_status
 
 DIAGNOSTICS_VERSION = 1
@@ -65,8 +65,8 @@ def _linked_radio(status: dict) -> dict:
     }
 
 
-def _hints(repeater: dict, link: dict) -> list[str]:
-    hints = []
+def _hints(repeater: dict, link: dict, mapped_hints: list[str]) -> list[str]:
+    hints = list(mapped_hints)
     if repeater["lost_for_seconds"] is not None:
         hints.append(
             f"The repeater's sound card dropped out {repeater['lost_for_seconds']:.0f} s ago (USB unplug or reset) "
@@ -80,18 +80,32 @@ def _hints(repeater: dict, link: dict) -> list[str]:
     return hints
 
 
+def mapped_devices_snapshot(service: Any, local: Any) -> Optional[dict]:
+    """Mapped device nodes from the core process. None when the core is away or split mode has no snapshot yet."""
+    try:
+        if getattr(service, "is_remote", False):
+            return dict(service.hardware_status("mapped_devices"))
+        if local is not None:
+            return local.status()
+    except CoreUnavailable:
+        return None
+    return None
+
+
 def audio_diagnostics(
     live_status: dict,
     link_status: dict,
     glitches: list[dict],
     *,
     controller_state: Optional[str],
+    mapped_devices: Optional[dict],
     now: float,
 ) -> dict:
     """The snapshot from each engine's status (an empty dict when it cannot be read: the core is away) and the
     repeater's glitch events, newest first."""
     repeater = _repeater(live_status, glitches, controller_state)
     link = _linked_radio(link_status)
+    mapped = mapped_devices or {"devices": [], "missing_count": 0, "hints": []}
     return {
         "version": DIAGNOSTICS_VERSION,
         "generated_at": now,
@@ -102,14 +116,22 @@ def audio_diagnostics(
         "meta": {
             "live_audio_enabled": repeater["enabled"],
             "link_radio_enabled": link["enabled"],
-            "hints": _hints(repeater, link),
+            "hints": _hints(repeater, link, list(mapped.get("hints") or [])),
+            "mapped_devices": list(mapped.get("devices") or []),
             # The radio's own zone, for matching a key-up to a listener's report from somewhere else.
             "utc_offset_minutes": int(link_status.get("utc_offset_minutes") or 0),
         },
     }
 
 
-def collect_audio_diagnostics(service: Any, live_audio: Any, link_radio: Any, *, now: float) -> dict:
+def collect_audio_diagnostics(
+    service: Any,
+    live_audio: Any,
+    link_radio: Any,
+    *,
+    mapped_devices: Any = None,
+    now: float,
+) -> dict:
     """The snapshot from the running parts. Never raises for a core that is away: that side reads as unavailable."""
     try:
         controller_state: Optional[str] = service.snapshot().state
@@ -120,5 +142,6 @@ def collect_audio_diagnostics(service: Any, live_audio: Any, link_radio: Any, *,
         safe_status(link_radio) if link_radio is not None else {},
         list(reversed(live_audio.glitches)),
         controller_state=controller_state,
+        mapped_devices=mapped_devices_snapshot(service, mapped_devices),
         now=now,
     )

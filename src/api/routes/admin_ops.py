@@ -145,6 +145,7 @@ def register(
     winlink: Optional[WinlinkStatus] = None,
     allstar_node: Optional[object] = None,
     link_radio: Optional[object] = None,
+    mapped_devices: Optional[object] = None,
 ) -> None:
     @app.get("/api/backup", dependencies=admin_dependencies)
     def download_backup(request: Request, recordings: bool = False) -> FileResponse:
@@ -185,7 +186,9 @@ def register(
                 now=now,
                 receiver_openings=list(reversed(live_audio.openings)),
                 audio_glitches=list(reversed(live_audio.glitches)),
-                audio_diagnostics=collect_audio_diagnostics(service, live_audio, link_radio, now=now),
+                audio_diagnostics=collect_audio_diagnostics(
+                    service, live_audio, link_radio, mapped_devices=mapped_devices, now=now,
+                ),
                 last_unexpected_stop=health.last_unexpected_stop,
                 audio_devices=_audio_devices_for_bundle(audio_devices or list_audio_devices),
                 serial_ports=find_serial_ports(),

@@ -174,6 +174,12 @@ class ApiCoreHandle(Protocol):
     # Backup and restore (restoring is `command("import_snapshot", ...)`).
     def export_snapshot(self) -> dict: ...
 
+    def hardware_status(self, name: str) -> dict:
+        """What the core last reported for one of its hardware parts (`gpio`, `link_radio`,
+        `mapped_devices`, ...). Against a remote core this is the last `/hardware` snapshot.
+        In process the API reads parts directly on `runtime`, so this raises `CoreUnavailable`."""
+        ...
+
 
 @runtime_checkable
 class CoreHandle(ApiCoreHandle, Protocol):

@@ -37,7 +37,8 @@ def test_with_both_engines_off_the_snapshot_says_so():
     assert body["crossing"] is None
     assert body["link_keyups"] == []
     assert body["meta"]["live_audio_enabled"] is False and body["meta"]["link_radio_enabled"] is False
-    assert body["meta"]["hints"] == [] and isinstance(body["meta"]["utc_offset_minutes"], int)
+    assert body["meta"]["hints"] == [] and body["meta"]["mapped_devices"] == []
+    assert isinstance(body["meta"]["utc_offset_minutes"], int)
 
 
 def test_with_only_the_repeater_running_its_counters_and_glitches_are_listed():
@@ -88,7 +89,8 @@ def test_with_both_running_the_link_side_has_all_four_counters_and_the_crossing(
     assert body["repeater"]["stream_restarts"] == 0
     assert crossing["link_to_repeater"]["queued_ms"] > 0  # far-end audio moved across, not yet played
     assert body["meta"]["live_audio_enabled"] is True and body["meta"]["link_radio_enabled"] is True
-    assert body["meta"]["hints"] == [] and isinstance(body["meta"]["utc_offset_minutes"], int)
+    assert body["meta"]["hints"] == [] and body["meta"]["mapped_devices"] == []
+    assert isinstance(body["meta"]["utc_offset_minutes"], int)
 
 
 def test_link_radio_endpoint_now_has_the_overflow_and_underflow_counters():
@@ -127,6 +129,7 @@ def test_stream_drops_already_tracked_become_hints():
         {"enabled": True, "stream_restarted_seconds_ago": 30.0},
         [],
         controller_state="idle",
+        mapped_devices=None,
         now=1.0,
     )
     assert body["repeater"]["lost_for_seconds"] == 12.4
@@ -134,7 +137,9 @@ def test_stream_drops_already_tracked_become_hints():
         "The repeater's sound card dropped out 12 s ago (USB unplug or reset) and is not back yet.",
         "The linked radio's audio stream died and was restarted 30 s ago (USB unplug or reset).",
     ]
-    stale = audio_diagnostics({}, {"enabled": True, "stream_restarted_seconds_ago": 3600.0}, [], controller_state=None, now=1.0)
+    stale = audio_diagnostics(
+        {}, {"enabled": True, "stream_restarted_seconds_ago": 3600.0}, [], controller_state=None, mapped_devices=None, now=1.0,
+    )
     assert stale["meta"]["hints"] == []
 
 

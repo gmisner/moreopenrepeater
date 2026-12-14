@@ -173,7 +173,7 @@ def test_the_link_key_up_history_reaches_the_api_across_the_socket(core, sock_di
     seen = run(core, sock_dir, scenario)
     assert seen["keyups"] == sent["keyups"] and seen["utc_offset_minutes"] == -300
 
-    snapshot = audio_diagnostics({}, seen, [], controller_state=None, now=1_700_000_002.0)
+    snapshot = audio_diagnostics({}, seen, [], controller_state=None, mapped_devices=None, now=1_700_000_002.0)
     [keyup] = snapshot["link_keyups"]
     assert keyup["voice_ms"] == 1000 and keyup["result"] == "voice"
     assert snapshot["meta"]["utc_offset_minutes"] == -300

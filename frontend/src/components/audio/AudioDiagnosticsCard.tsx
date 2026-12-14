@@ -212,14 +212,29 @@ export function AudioDiagnosticsCard({ active }: { active: boolean }) {
             Couldn't read diagnostics: {failed}
           </Text>
         ) : null}
-        {snapshot?.meta.hints.length ? (
+        {snapshot?.meta.mapped_devices.some((device) => !device.present) ? (
+          <Alert color="red" title="Mapped USB device missing">
+            <Stack gap={4}>
+              {snapshot.meta.hints
+                .filter((hint) => hint.includes("device node is not there"))
+                .map((hint) => (
+                  <Text size="sm" key={hint}>
+                    {hint}
+                  </Text>
+                ))}
+            </Stack>
+          </Alert>
+        ) : null}
+        {snapshot?.meta.hints.some((hint) => !hint.includes("device node is not there")) ? (
           <Alert color="yellow" title="Sound card dropouts">
             <Stack gap={4}>
-              {snapshot.meta.hints.map((hint) => (
-                <Text size="sm" key={hint}>
-                  {hint}
-                </Text>
-              ))}
+              {snapshot.meta.hints
+                .filter((hint) => !hint.includes("device node is not there"))
+                .map((hint) => (
+                  <Text size="sm" key={hint}>
+                    {hint}
+                  </Text>
+                ))}
             </Stack>
           </Alert>
         ) : null}

@@ -417,6 +417,7 @@ def create_app(
         time_sync=runtime.time_sync,
         winlink=winlink_status,
         allstar_node=runtime.allstar_node,
+        mapped_devices=getattr(runtime, "mapped_devices", None),
     )
 
     audio_tools_routes.register(
@@ -425,6 +426,7 @@ def create_app(
         renderer=runtime.renderer,
         live_audio=runtime.live_audio,
         link_radio=runtime.link_radio,
+        mapped_devices=getattr(runtime, "mapped_devices", None),
         audio_devices=runtime.audio_devices,
         serial_ports=runtime.serial_ports,
         apply_overrides=_apply_overrides,

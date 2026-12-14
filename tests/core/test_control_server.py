@@ -58,7 +58,9 @@ def test_health_reports_a_fresh_tick_as_ok_and_a_stalled_or_missing_one_as_faile
             _, body = await get(sock_dir / "core.sock", "/health")
             health = HealthReport.model_validate(body)
             assert health.state is HealthState.FAILED
-            assert [c.name for c in health.checks] == ["controller.tick", "audio.engine", "link_radio.engine"]
+            assert [c.name for c in health.checks] == [
+                "controller.tick", "audio.engine", "link_radio.engine", "mapped.devices",
+            ]
 
             core.runtime.last_tick[0] = clock["now"] - 1
             health = HealthReport.model_validate((await get(sock_dir / "core.sock", "/health"))[1])

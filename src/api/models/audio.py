@@ -225,11 +225,18 @@ class AudioLinkKeyup(BaseModel):
     result: Literal["voice", "no_voice"]
 
 
+class AudioMappedDevice(BaseModel):
+    role: str
+    path: str
+    present: bool
+
+
 class AudioDiagnosticsMeta(BaseModel):
     live_audio_enabled: bool
     link_radio_enabled: bool
     utc_offset_minutes: int = 0  # the radio's own time zone
-    hints: list[str]  # stream drops and restarts already tracked, in plain words
+    hints: list[str]  # stream drops, missing mapped devices, and restarts, in plain words
+    mapped_devices: list[AudioMappedDevice] = []
 
 
 class AudioDiagnosticsResponse(BaseModel):

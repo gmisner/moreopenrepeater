@@ -127,7 +127,7 @@ HARDWARE_DEADLINE_SECONDS = 2.0  # each part's status must answer in this long
 HOST_FACTS_DEADLINE_SECONDS = 3.0  # the kernel log read has its own limits; this is the backstop above them
 HARDWARE_PARTS = (
     "live_audio", "gpio", "tx_fan", "link_radio", "remote_base", "monitor_receiver", "autopatch", "allstar_node", "dmr",
-    "audio_device_list", "serial_port_list",
+    "audio_device_list", "serial_port_list", "mapped_devices",
 )
 MAX_MIXER_OUTPUT_CHARS = 64 * 1024  # a card with many controls prints a few KB; this is far past any real one
 LOGS_PER_REQUEST = 500  # the most log lines one GET /logs returns
@@ -589,6 +589,22 @@ class ControlServer:
         checks = [self._progress_check("controller.tick", self._runtime.last_tick[0], now, required=True)]
         checks.append(self._progress_check("audio.engine", self._runtime.live_audio.progress(), now, required=False))
         checks.append(self._progress_check("link_radio.engine", self._runtime.link_radio.progress(), now, required=False))
+        mapped = self._runtime.mapped_devices.status()
+        if mapped["missing_count"]:
+            paths = ", ".join(entry["path"] for entry in mapped["devices"] if not entry["present"])
+            checks.append(
+                HealthCheck(
+                    name="mapped.devices",
+                    state=HealthState.DEGRADED,
+                    error=StructuredError(
+                        code="mapped.missing",
+                        message=f"mapped device node(s) are not there now: {paths}",
+                        retryable=True,
+                    ),
+                )
+            )
+        else:
+            checks.append(HealthCheck(name="mapped.devices", state=HealthState.OK))
         worst = max((c.state for c in checks), key=_RANK.__getitem__)
         message = HealthReport(
             header=self._header(),

@@ -133,7 +133,13 @@ export type AudioDiagnostics = {
   };
   crossing: { repeater_to_link: AudioCrossingDirection; link_to_repeater: AudioCrossingDirection } | null;
   link_keyups: LinkKeyup[]; // newest first
-  meta: { live_audio_enabled: boolean; link_radio_enabled: boolean; hints: string[]; utc_offset_minutes: number };
+  meta: {
+    live_audio_enabled: boolean;
+    link_radio_enabled: boolean;
+    hints: string[];
+    mapped_devices: { role: string; path: string; present: boolean }[];
+    utc_offset_minutes: number;
+  };
 };
 
 export type SoundValues = {

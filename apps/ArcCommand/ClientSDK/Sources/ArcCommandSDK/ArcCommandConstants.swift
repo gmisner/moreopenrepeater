@@ -1,0 +1,23 @@
+import Foundation
+
+public enum ArcCommandConstants {
+    public static let schemaVersion = 1
+    public static let protocolMajor = 0
+    public static let protocolMinor = 1
+
+    public static let sessionLeaseWallSeconds: TimeInterval = 300
+    public static let heartbeatIntervalSeconds: TimeInterval = 2
+    public static let heartbeatMissLimit = 2
+
+    /// Core-enforced TX lease TTL on issue and each valid renew.
+    public static let activeTxLeaseTTLSeconds: TimeInterval = 1.0
+    /// Client send cadence for `tx.lease.renew` only (not TTL).
+    public static let activeTxLeaseRenewalCadenceSeconds: TimeInterval = 0.25
+
+    public static let defaultStaleAfterSeconds: TimeInterval = 5
+    public static let defaultOfflineAfterSeconds: TimeInterval = 15
+
+    public static var clientProtocolVersion: ProtocolVersion {
+        ProtocolVersion(major: protocolMajor, minor: protocolMinor)
+    }
+}

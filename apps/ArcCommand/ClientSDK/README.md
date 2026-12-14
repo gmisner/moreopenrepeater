@@ -1,0 +1,43 @@
+# ARC Command Client SDK (ARC-M03)
+
+Shared Swift library for **handset ↔ ARC Command Hub** control (ADR [0017](../../../docs/adr/0017-arc-command-mobile-clients.md), [0018](../../../docs/adr/0018-arc-command-handset-hub-protocol.md), [arc-command-client.md](../../../docs/contracts/arc-command-client.md)). **Lab / mock-backed only** — no production media, live Hub, GPIO, or RF.
+
+Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · Story: [#524](https://github.com/gmisner/moreopenrepeater/issues/524)
+
+## Scope
+
+| In this package | Out of scope (later issues) |
+| --- | --- |
+| Versioned JSON message models + codec | Live WebRTC stack (stub negotiator provided) |
+| Session lifecycle, leases, freshness | Production Hub sidecar (#543) |
+| `MockArcCommandHub` + signaling transport protocol | Dashboard token auth |
+| Observable session state store (UI-agnostic) | SwiftUI app shell (#527+) |
+| OIDC + PKCE **interface** + test double | Keychain / ASWebAuthenticationSession wiring (#525) |
+
+## Layout
+
+- `Models/` — contract-aligned Codable types
+- `Policy/` — protocol compatibility, media negotiation, freshness, TX screening
+- `Lease/` — session and active-TX lease registries
+- `Session/` — coordinator + state store (transport injected)
+- `Transport/` — signaling / discovery / media protocols + mock Hub
+- `Auth/` — OIDC authorization-code + PKCE S256 stubs
+- `Support/` — bounded queues, replay guard, idempotency ledger
+
+## Known gaps (draft v0.1)
+
+- **WebRTC / Opus**: `MockMediaNegotiator` records offers; no DTLS-SRTP or RTP clock implementation. Production adapters must bind ICE/SDP to the authenticated WSS session (contract invariant).
+- **HTTPS discovery**: `HTTPSDiscoveryClient` is a protocol; tests use in-memory documents.
+- **OIDC**: `OIDCAuthClient` performs PKCE-shaped token exchange against injectable endpoints; no system browser or keychain yet.
+
+## Build & test
+
+```bash
+./scripts/check-arc-command-sdk.sh
+```
+
+Requires Swift 6 / Xcode 16+ (iOS 18 SDK). Fixtures mirror `tests/contracts/fixtures/`.
+
+## Rollback
+
+Remove or stop linking `ArcCommandSDK`; no impact on core repeater, FastAPI, or MOR PWA.

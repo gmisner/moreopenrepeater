@@ -1,0 +1,17 @@
+{
+  "kind": "tx.request",
+  "header": {
+    "schema_version": 1,
+    "message_id": "txreq00112233445566778899aabbccdd",
+    "emitted_at": "2026-12-14T20:01:00Z",
+    "boot_id": "sessboot0000000000000000000001",
+    "seq": 12,
+    "source": {"module": "arc-cmd-client", "version": "0.0.0-draft"},
+    "correlation_id": "corrptt00112233445566778899aabb"
+  },
+  "lease_token": "lease_token_abc123def456ghi789",
+  "channel_id": "site_27175.main",
+  "idempotency_key": "ptt-hold-2026-12-14T20:01:00Z-gearm",
+  "deadline": "2026-12-14T20:01:30Z",
+  "wire_nonce": "nonce001122334455"
+}

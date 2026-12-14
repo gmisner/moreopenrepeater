@@ -38,7 +38,8 @@ disabled by default**; local repeating, ID, TOT, and PTT authority stay in the
 **RepeaterController** / core (#221 invariants).
 
 Normative **client** session shape (versioned protocol to **ARC Command Hub**)
-is **not** defined in this ADR — see #523.
+is defined in ADR [0018](0018-arc-command-handset-hub-protocol.md) and
+[arc-command-client.md](../contracts/arc-command-client.md) ([#523](https://github.com/gmisner/moreopenrepeater/issues/523)).
 
 ## Decision record (maintainer, 2026-12-14)
 

@@ -53,7 +53,6 @@ from .arc import (
     parse_media_packet,
     voice_link_allowed,
 )
-
 __all__ = [
     "ARC_SCHEMA_VERSION",
     "ArcCodec",

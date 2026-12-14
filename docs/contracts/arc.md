@@ -106,4 +106,6 @@ Related research: [arc-threat-model.md](../research/arc-threat-model.md),
 [arc-two-site-bench.md](../research/arc-two-site-bench.md),
 [arc-command-mobile-inventory.md](../research/arc-command-mobile-inventory.md)
 (ADR [0017](../adr/0017-arc-command-mobile-clients.md), epic #521 / #522).
+Handset operator wire (not site-to-site Arc): [arc-command-client.md](arc-command-client.md)
+(epic #521 / #523).
 Meshtastic dashboard telemetry card has landed (#428).

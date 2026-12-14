@@ -367,10 +367,13 @@ def test_a_linked_radio_that_will_not_open_is_a_named_error(monkeypatch, structu
     monkeypatch.setattr(FakeStream, "start", lambda self: (_ for _ in ()).throw(RuntimeError("secret-device-detail")))
     rig.clock["mono"] += STREAM_RECOVER_COOLDOWN
     rig.link._recover_engine()
-    failed = structured_events.named("audio.open_failed")
+    # Rig also runs live repeater audio; other reopen attempts can emit open_failed too.
+    failed = [
+        e for e in structured_events.named("audio.open_failed") if e.context.get("target") == "link_radio"
+    ]
     assert failed and failed[-1].error_code == "audio.open"
     assert failed[-1].context == {"target": "link_radio", "exception": "RuntimeError"}
-    assert "secret-device-detail" not in str(failed[0].context)
+    assert "secret-device-detail" not in str(failed[-1].context)
 
 
 def test_a_linked_radio_that_would_not_open_is_tried_again_after_the_wait(monkeypatch):

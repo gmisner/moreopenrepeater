@@ -9,13 +9,12 @@ See docs/contracts/arc-command-client.md.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from enum import Enum, IntEnum
+from enum import Enum
 from typing import Annotated, Any, ClassVar, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from .common import (
-    CODE_PATTERN,
     ID_PATTERN,
     Freshness,
     Message,

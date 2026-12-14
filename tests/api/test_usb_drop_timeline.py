@@ -1,10 +1,8 @@
 """USB drop/reopen timeline for Diagnostics (#459)."""
 import logging
-from pathlib import Path
-
 import pytest
 
-from api.usb_drop_timeline import UsbDropTimeline, timeline
+from api.usb_drop_timeline import UsbDropTimeline
 from core import host_facts
 from observability import log_event
 

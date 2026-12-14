@@ -1140,7 +1140,7 @@ Piper back inside the core (it rebuilds the core image with `WITH_PIPER=1`) and 
 
 ## Measured on a Pi
 
-Platform matrix and verification labels: [raspberry-pi.md — Supported
+Platform matrix and verification labels: [raspberry-pi.md - Supported
 platforms](raspberry-pi.md#supported-platforms-and-hardware-verification).
 
 All of this is on a Raspberry Pi 3 Model B+ (Debian 13, an AIOC, 4 cores, 905 MB of RAM, on Wi-Fi). The

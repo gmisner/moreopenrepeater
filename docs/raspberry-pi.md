@@ -224,6 +224,9 @@ cabinet temperature, battery voltage, generator fuel, supply voltage.
 - An **ADS1115** on I2C (`dtparam=i2c_arm=on`). Each channel (0–3) is a
   sensor; set **scale** and **offset** so a voltage divider reads in real
   units (for example scale 11 for a 10:1 divider into the ±4.096 V range).
+  The Pi installer adds the `moreopenrepeater` user to the `i2c` group so
+  the service can open `/dev/i2c-*`; on Docker or other hosts grant the same
+  access to your I2C device nodes.
 
 Each sensor has a name, units, optional high and low thresholds, and
 **hysteresis** so a reading near the limit doesn't alert repeatedly. Crossed

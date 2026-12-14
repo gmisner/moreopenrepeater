@@ -361,6 +361,11 @@ usermod -aG audio,dialout "$SERVICE_USER"
 if getent group gpio >/dev/null; then
   usermod -aG gpio "$SERVICE_USER"
 fi
+# ADS1115 site sensors read /dev/i2c-* (group i2c on Raspberry Pi OS).
+# Container or custom images may use different device nodes or ACLs instead.
+if getent group i2c >/dev/null; then
+  usermod -aG i2c "$SERVICE_USER"
+fi
 # So the Logs page support bundle can include journalctl -u moreopenrepeater.
 if getent group systemd-journal >/dev/null; then
   usermod -aG systemd-journal "$SERVICE_USER"

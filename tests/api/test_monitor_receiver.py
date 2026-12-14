@@ -184,6 +184,8 @@ def make_service(**config):
 
 def test_setup_problems():
     assert setup_problem(RepeaterConfig(monitor_enabled=True, monitor_input_device="USB 2")) is None
+    assert "Pick an input device" in setup_problem(RepeaterConfig(monitor_enabled=True, monitor_input_device=""))
+    assert "Pick an input device" in setup_problem(RepeaterConfig(monitor_enabled=True, monitor_input_device="   "))
     assert "its own input" in setup_problem(RepeaterConfig(audio_enabled=True, audio_input_device="USB", monitor_input_device="USB"))
     assert "COS pin" in setup_problem(RepeaterConfig(
         audio_enabled=True, monitor_input_device="USB 2", cos_source="gpio", cos_gpio_pin=22, monitor_squelch="gpio", monitor_gpio_pin=22,
@@ -211,6 +213,17 @@ def test_refuses_the_repeaters_own_input():
     service.update_config(audio_enabled=True, audio_input_device="USB Audio 2")
     assert monitor.receiver is None
     assert "its own input" in monitor.status()["error"]
+
+
+def test_refuses_blank_input_device_without_opening_audio():
+    FakeInputStream.made.clear()
+    monitor, service, _recordings, _pins = make_service(monitor_input_device="")
+    assert monitor.receiver is None
+    assert "Pick an input device" in monitor.status()["error"]
+    assert FakeInputStream.made == []
+    service.update_config(monitor_input_device="USB Audio 2")
+    assert monitor.receiver is not None
+    assert monitor.status()["error"] is None
 
 
 def test_gpio_squelch_claims_and_releases_its_pin():

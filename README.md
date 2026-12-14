@@ -294,9 +294,11 @@ several phases (see the plan file for the full breakdown):
   The interface's mixer levels are set from the dashboard and kept across
   reboots and replugs ([sound card levels](docs/raspberry-pi.md#sound-card-levels)).
   [docs/cm108-wiring.md](docs/cm108-wiring.md) turns a plain USB sound dongle into
-  an interface. Devices open at whatever rate they support; audio is resampled to
-  16 kHz internally. `scripts/benchmark_audio.py` times the per-block work (about 1%
-  of the real-time budget on a Mac, 20% on a Raspberry Pi 3B+).
+  an interface.   Devices open at whatever rate they support; audio is resampled to
+  16 kHz internally. `scripts/benchmark_audio.py` times the per-block work on
+  synthetic audio (about 1% of the 20 ms budget on a Mac; on a Pi 3B+ the mean
+  is ~20% and p99 ~30% — **TIGHT** by the script's 25% OK rule). See
+  [Supported platforms](docs/raspberry-pi.md#supported-platforms-and-hardware-verification).
 - **Kerchunk filter**: a key-up must last a set time before the repeater comes up.
   Filtered kerchunks are counted on the Activity page.
 - **Access modes**: carrier, CTCSS on every transmission, CTCSS to open and then
@@ -520,8 +522,10 @@ round-tripping through the API, the phone-width layout, and sign-out revoking
 API access.
 
 Prometheus scrapers can pull `GET /metrics` (no auth; keep it on a private
-network — see [docs/monitoring.md](docs/monitoring.md)). Hardware recipes are
-in [docs/known-working-configs.md](docs/known-working-configs.md).
+network — see [docs/monitoring.md](docs/monitoring.md)). Supported Pi models,
+verification labels (simulation vs bench vs field), and hardware recipes are in
+[docs/raspberry-pi.md](docs/raspberry-pi.md#supported-platforms-and-hardware-verification)
+and [docs/known-working-configs.md](docs/known-working-configs.md).
 
 ## Installing on a Raspberry Pi
 

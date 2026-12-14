@@ -177,6 +177,7 @@ describe("LinkCheckCard", () => {
           max: 100,
           value: 80,
           db: -12,
+          saved_value: null,
           saved: false,
         },
       ],

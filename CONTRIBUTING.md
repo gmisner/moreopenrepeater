@@ -73,6 +73,10 @@ Merged pull requests land on `main`. The maintainer promotes `main` to the
 Each stable promotion publishes a GitHub release. Repeaters update from the
 dashboard's Updates page on the channel they follow.
 
+When a fix must reach native `stable` before promotion, follow
+[docs/stable-backport.md](docs/stable-backport.md) (backport PR into `stable`,
+then a history-only merge into `main`).
+
 ## Code of conduct
 
 Everyone taking part is expected to follow the

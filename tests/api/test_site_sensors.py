@@ -110,6 +110,24 @@ def test_missing_hardware_skips_without_alert():
     assert all(row["value"] is None and row["error"] == "unavailable" for row in rows)
 
 
+def test_ads1115_permission_error_surfaces_in_status(monkeypatch):
+    from api.site_sensors import default_reader
+
+    def deny(*_args, **_kwargs):
+        raise PermissionError("Cannot access I2C bus /dev/i2c-1: Permission denied.")
+
+    monkeypatch.setattr("api.site_sensors.read_ads1115_volts", deny)
+    service = RepeaterService(
+        config=RepeaterConfig(callsign="W1AW", sensors_enabled=True, site_sensors=[BATTERY]),
+        clock=lambda: 0.0,
+    )
+    sensors = SiteSensors(service, reader=default_reader)
+    assert sensors.poll() == []
+    row = sensors.status()["sensors"][0]
+    assert row["value"] is None
+    assert "I2C bus" in (row["error"] or "")
+
+
 def test_macro_speaks_one_or_all():
     service, sensors, _ = make()
     dial(service, "*81")

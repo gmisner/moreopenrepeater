@@ -1,0 +1,1 @@
+import{t as e}from"./Table-DfdVgNVN.js";import{$t as t,yt as n}from"./index-DkMNAtEI.js";var r=t();function i(){return(0,r.jsx)(e.Th,{children:(0,r.jsx)(n,{children:`Actions`})})}export{i as t};

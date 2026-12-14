@@ -62,6 +62,22 @@ export function soundLevelText(level: SoundLevel) {
   return `${level.db > 0 ? "+" : ""}${level.db.toFixed(1)} dB`;
 }
 
+export function savedSoundLevelText(level: SoundLevel, value: number) {
+  if (level.kind === "switch") return value > 0 ? "on" : "off";
+  const stepDb =
+    level.db != null && level.value !== value
+      ? value + (level.db - level.value)
+      : level.db != null
+        ? level.db
+        : null;
+  if (stepDb == null) return String(value);
+  return `${stepDb > 0 ? "+" : ""}${stepDb.toFixed(1)} dB`;
+}
+
+export function mixerLevelDrifted(level: SoundLevel) {
+  return level.saved_value != null && !level.saved;
+}
+
 export function engineState(engine: EngineStatus | null) {
   if (!engine) return { label: "…", color: "gray" as const };
   if (engine.running) return { label: "running", color: "green" as const };

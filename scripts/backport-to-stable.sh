@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Helpers for docs/stable-backport.md — start a stable backport branch or
+# Helpers for docs/stable-backport.md - start a stable backport branch or
 # create a local history-only merge commit. Does not open PRs; use gh after.
 set -euo pipefail
 

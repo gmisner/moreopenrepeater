@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from contracts.arc_command_client import (
     ACTIVE_TX_LEASE_INITIAL_S,
     ACTIVE_TX_LEASE_RENEWAL_S,
+    ACTIVE_TX_LEASE_TTL_S,
     ARC_COMMAND_SCHEMA_VERSION,
     DEFAULT_OFFLINE_AFTER_S,
     DEFAULT_STALE_AFTER_S,
@@ -32,6 +33,7 @@ from contracts.arc_command_client import (
     TxStatus,
     arc_command_adapter,
     channel_state_from_last_seen,
+    channel_state_from_site_session_age,
     client_auth_method_allowed,
     is_protocol_compatible,
     negotiate_media,
@@ -101,6 +103,25 @@ def _grant_lease(req: TxRequest) -> LeaseRegistry:
     return leases
 
 
+def _screen(
+    req: TxRequest,
+    ledger: IdempotencyLedger,
+    replay: ReplayGuard,
+    leases: LeaseRegistry,
+    *,
+    when: datetime | None = None,
+    channel_state: ChannelState = ChannelState.ONLINE,
+):
+    return screen_tx_request(
+        req,
+        when or NOW,
+        ledger,
+        replay,
+        leases,
+        channel_state=channel_state,
+    )
+
+
 def test_acc_c_004_tx_expired():
     req = _tx_request()
     ledger = IdempotencyLedger()
@@ -108,7 +129,7 @@ def test_acc_c_004_tx_expired():
     leases = _grant_lease(req)
     late = NOW + timedelta(seconds=35)
     leases.heartbeat(req.lease_token, NOW + timedelta(seconds=10))
-    status, err = screen_tx_request(req, late, ledger, replay, leases)
+    status, err = _screen(req, ledger, replay, leases, when=late)
     assert status is TxStatus.EXPIRED
     assert err is not None and err.code == "tx.expired"
 
@@ -118,10 +139,10 @@ def test_acc_c_005_tx_duplicate_idempotency():
     ledger = IdempotencyLedger()
     replay = ReplayGuard()
     leases = _grant_lease(req)
-    s1, _ = screen_tx_request(req, NOW, ledger, replay, leases)
+    s1, _ = _screen(req, ledger, replay, leases)
     assert s1 is TxStatus.GRANTED
     req2 = _tx_request(wire_nonce="nonce998877665544")
-    s2, _ = screen_tx_request(req2, NOW, ledger, replay, leases)
+    s2, _ = _screen(req2, ledger, replay, leases)
     assert s2 is TxStatus.DUPLICATE
 
 
@@ -146,7 +167,7 @@ def test_acc_c_008_reconnect_revokes_leases():
     replay = ReplayGuard()
     leases = _grant_lease(req)
     leases.revoke_all()
-    status, err = screen_tx_request(req, NOW, ledger, replay, leases)
+    status, err = _screen(req, ledger, replay, leases)
     assert status is TxStatus.DENIED
     assert err is not None and err.code == "lease.invalid"
 
@@ -209,17 +230,19 @@ def test_acc_c_012_stale_and_offline_deny_tx_grant():
 
 
 def test_acc_c_013_active_tx_lease_renewal():
-    reg = ActiveTxLeaseRegistry(
-        initial_s=ACTIVE_TX_LEASE_INITIAL_S,
-        renewal_s=ACTIVE_TX_LEASE_RENEWAL_S,
-    )
+    reg = ActiveTxLeaseRegistry(ttl_s=ACTIVE_TX_LEASE_TTL_S, renewal_cadence_s=ACTIVE_TX_LEASE_RENEWAL_S)
     grant_id = "grant00112233445566778899aabbccdd"
     expires = reg.issue(grant_id, NOW)
     assert reg.is_valid(grant_id, NOW)
-    assert expires == NOW + timedelta(seconds=1)
-    assert not reg.is_valid(grant_id, NOW + timedelta(seconds=1.05))
-    assert reg.renew(grant_id, NOW + timedelta(seconds=0.8))
-    assert reg.is_valid(grant_id, NOW + timedelta(seconds=1.0))
+    assert expires == NOW + timedelta(seconds=ACTIVE_TX_LEASE_TTL_S)
+    boundary = NOW + timedelta(seconds=ACTIVE_TX_LEASE_TTL_S)
+    assert not reg.is_valid(grant_id, boundary)
+    renew_at = NOW + timedelta(seconds=0.8)
+    assert reg.renew(grant_id, renew_at)
+    assert reg.is_valid(grant_id, renew_at + timedelta(seconds=0.99))
+    assert not reg.is_valid(grant_id, renew_at + timedelta(seconds=1.0))
+    assert ACTIVE_TX_LEASE_RENEWAL_S == 0.25
+    assert ACTIVE_TX_LEASE_INITIAL_S == ACTIVE_TX_LEASE_TTL_S
 
 
 def test_acc_c_014_speaker_ref_opaque_namespace():
@@ -241,7 +264,7 @@ def test_acc_c_014_speaker_ref_opaque_namespace():
 def test_acc_c_015_dashboard_auth_rejected(method):
     assert not client_auth_method_allowed(method)
     assert ClientAuthMethod.OIDC_AUTH_CODE_PKCE.value == "oidc.authorization_code.pkce"
-    assert client_auth_method_allowed(ClientAuthMethod.LOCAL_SELF_HOSTED.value)
+    assert client_auth_method_allowed("auth.local.self_hosted") is False
 
 
 def test_acc_c_016_welcome_auth_policy_forbids_dashboard_tokens():
@@ -255,11 +278,51 @@ def test_replay_denied_via_screen_tx():
     ledger = IdempotencyLedger()
     replay = ReplayGuard()
     leases = _grant_lease(req)
-    status, err = screen_tx_request(req, NOW, ledger, replay, leases)
+    status, err = _screen(req, ledger, replay, leases)
     assert status is TxStatus.GRANTED
-    status2, err2 = screen_tx_request(req, NOW, ledger, replay, leases)
+    status2, err2 = _screen(req, ledger, replay, leases)
     assert status2 is TxStatus.DENIED
     assert err2 is not None and err2.code == "tx.replay_rejected"
+
+
+def test_acc_c_017_implicit_channel_unknown_denies_tx():
+    req = _tx_request()
+    status, err = screen_tx_request(
+        req, NOW, IdempotencyLedger(), ReplayGuard(), _grant_lease(req)
+    )
+    assert status is TxStatus.DENIED
+    assert err is not None and err.code == "tx.destination_unknown"
+
+
+def test_acc_c_018_late_heartbeat_does_not_revive_session():
+    leases = LeaseRegistry(heartbeat_interval_s=2.0, miss_limit=2)
+    token = "lease_token_abc123def456ghi789"
+    leases.grant(token, NOW + timedelta(minutes=5), {LeaseScope.PTT_REQUEST}, NOW)
+    missed = NOW + timedelta(seconds=5)
+    assert not leases.validate(token, LeaseScope.PTT_REQUEST, missed)
+    assert not leases.heartbeat(token, missed)
+
+
+def test_acc_c_019_tx_lease_expiry_and_duplicate_renew():
+    reg = ActiveTxLeaseRegistry(ttl_s=1.0)
+    grant_id = "grant_duplicate_renew_0011223344"
+    reg.issue(grant_id, NOW)
+    expired_at = NOW + timedelta(seconds=1.0)
+    assert not reg.renew(grant_id, expired_at)
+    reg.issue(grant_id, NOW)
+    assert reg.renew(grant_id, NOW + timedelta(seconds=0.2))
+    assert reg.renew(grant_id, NOW + timedelta(seconds=0.3))
+    assert reg.is_valid(grant_id, NOW + timedelta(seconds=1.25))
+    reg.release(grant_id)
+    assert not reg.is_valid(grant_id, NOW)
+
+
+def test_acc_c_020_site_session_age_monotonic():
+    policy = ChannelFreshnessPolicy()
+    assert channel_state_from_site_session_age(3.0, policy=policy) is ChannelState.ONLINE
+    assert channel_state_from_site_session_age(6.0, policy=policy) is ChannelState.STALE
+    assert channel_state_from_site_session_age(16.0, policy=policy) is ChannelState.OFFLINE
+    assert channel_state_from_site_session_age(1.0, disconnected=True) is ChannelState.OFFLINE
 
 
 def test_schema_version_constant():

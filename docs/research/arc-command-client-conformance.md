@@ -17,9 +17,13 @@ Implementation: `tests/contracts/test_arc_command_client.py`.
 | ACC-C-010 | Published schema discriminator kinds |
 | ACC-C-011 | `channel_state_from_last_seen` stale (5s) / offline (15s) / disconnect |
 | ACC-C-012 | Stale/offline channel → TX denied (`tx.destination_*`) |
-| ACC-C-013 | `ActiveTxLeaseRegistry` 1s lease + 250ms renew |
+| ACC-C-013 | `ActiveTxLeaseRegistry` 1s TTL on issue + renew; 250ms cadence constant only |
 | ACC-C-014 | `SpeakerIdentity.speaker_ref` opaque namespace pattern |
 | ACC-C-015 | `client_auth_method_allowed` rejects dashboard token paths |
 | ACC-C-016 | `hub.welcome` auth policy `dashboard_token_permitted` is false |
+| ACC-C-017 | Default `screen_tx_request` denies without explicit channel freshness |
+| ACC-C-018 | Late session heartbeat does not revive after 2× missed intervals |
+| ACC-C-019 | TX lease renew after expiry denied; duplicate renew extends TTL by 1s |
+| ACC-C-020 | `channel_state_from_site_session_age` monotonic hub age thresholds |
 
 Not RF or App Store certification.

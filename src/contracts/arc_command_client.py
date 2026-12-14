@@ -45,8 +45,10 @@ SESSION_LEASE_WALL_S = 300.0
 DEFAULT_HEARTBEAT_INTERVAL_S = 2.0
 DEFAULT_HEARTBEAT_MISS_LIMIT = 2
 
-# Core-enforced active TX lease (site path)
+# Core-enforced active TX lease (site path). TTL applies on issue and each renew.
 ACTIVE_TX_LEASE_INITIAL_S = 1.0
+ACTIVE_TX_LEASE_TTL_S = ACTIVE_TX_LEASE_INITIAL_S
+# Client→hub send cadence for ``tx.lease.renew`` (not the renewed expiry window).
 ACTIVE_TX_LEASE_RENEWAL_S = 0.25
 
 # Channel / site freshness defaults (~2s site update cadence)
@@ -75,10 +77,13 @@ class DiscoveryTransport(str, Enum):
 
 
 class ClientAuthMethod(str, Enum):
-    """Allowed handset→hub auth paths. Privileged dashboard tokens are excluded."""
+    """Handset→hub auth: OIDC authorization-code + PKCE S256 (native).
+
+    Self-hosted and external IdPs use this same method; ``HubAuthPolicy.local_auth_enabled``
+    and ``oidc_issuer`` describe deployment only. Privileged dashboard tokens are excluded.
+    """
 
     OIDC_AUTH_CODE_PKCE = "oidc.authorization_code.pkce"
-    LOCAL_SELF_HOSTED = "auth.local.self_hosted"
 
 
 FORBIDDEN_CLIENT_AUTH_METHODS = frozenset(
@@ -99,6 +104,7 @@ class ClientCodec(str, Enum):
 
 
 class ChannelState(str, Enum):
+    UNKNOWN = "unknown"
     ONLINE = "online"
     DEGRADED = "degraded"
     OFFLINE = "offline"
@@ -243,6 +249,7 @@ class HubWelcome(Message):
     session_lease_wall_s: float = Field(default=SESSION_LEASE_WALL_S, gt=0, le=SESSION_LEASE_WALL_S)
     heartbeat_interval_s: float = Field(default=DEFAULT_HEARTBEAT_INTERVAL_S, gt=0, le=60)
     tx_lease_initial_s: float = Field(default=ACTIVE_TX_LEASE_INITIAL_S, gt=0, le=30)
+    #: Recommended client ``tx.lease.renew`` cadence; each valid renew extends TTL by ``tx_lease_initial_s``.
     tx_lease_renewal_s: float = Field(default=ACTIVE_TX_LEASE_RENEWAL_S, gt=0, le=5)
     session_affinity_id: str = Field(pattern=ID_PATTERN)
     sites: list[str] = Field(default_factory=list, max_length=64)
@@ -376,6 +383,7 @@ class TxDecision(Message):
     status: TxStatus
     grant_id: Optional[str] = Field(default=None, pattern=ID_PATTERN)
     tx_lease_expires_at: Optional[UtcDatetime] = None
+    #: Recommended renew send interval (``ACTIVE_TX_LEASE_RENEWAL_S``); expiry extension uses TTL, not this value.
     tx_lease_renewal_s: Optional[float] = Field(default=None, gt=0, le=5)
     error: Optional[StructuredError] = None
 
@@ -469,6 +477,29 @@ def channel_allows_tx_grant(state: ChannelState) -> bool:
     return state in (ChannelState.ONLINE, ChannelState.DEGRADED)
 
 
+def site_session_age_s(last_update_monotonic_s: float, hub_monotonic_now_s: float) -> float:
+    """Age of the latest valid current-site-session update on the hub monotonic clock."""
+    if last_update_monotonic_s > hub_monotonic_now_s:
+        return 0.0
+    return hub_monotonic_now_s - last_update_monotonic_s
+
+
+def channel_state_from_site_session_age(
+    age_s: float,
+    *,
+    policy: ChannelFreshnessPolicy | None = None,
+    disconnected: bool = False,
+) -> ChannelState:
+    if disconnected:
+        return ChannelState.OFFLINE
+    policy = policy or ChannelFreshnessPolicy()
+    if age_s >= policy.offline_after_s:
+        return ChannelState.OFFLINE
+    if age_s >= policy.stale_after_s:
+        return ChannelState.STALE
+    return ChannelState.ONLINE
+
+
 def negotiate_media(offer: MediaOffer, hub_prefers: list[ClientCodec]) -> MediaProfile:
     for codec in hub_prefers:
         if codec in offer.codecs:
@@ -544,9 +575,15 @@ class LeaseRegistry:
     def revoke_all(self) -> None:
         self._leases.clear()
 
+    def _revoke(self, token: str) -> None:
+        self._leases.pop(token, None)
+
     def heartbeat(self, token: str, now: datetime) -> bool:
         rec = self._leases.get(token)
-        if rec is None or rec.is_expired(now):
+        if rec is None:
+            return False
+        if rec.is_expired(now) or rec.missed_heartbeats(now, self.heartbeat_interval_s, self.miss_limit):
+            self._revoke(token)
             return False
         rec.last_heartbeat_at = _to_utc(now)
         return True
@@ -556,6 +593,7 @@ class LeaseRegistry:
         if rec is None:
             return False
         if rec.is_expired(now) or rec.missed_heartbeats(now, self.heartbeat_interval_s, self.miss_limit):
+            self._revoke(token)
             return False
         return scope in rec.scopes
 
@@ -573,15 +611,15 @@ class ActiveTxLeaseRegistry:
 
     def __init__(
         self,
-        initial_s: float = ACTIVE_TX_LEASE_INITIAL_S,
-        renewal_s: float = ACTIVE_TX_LEASE_RENEWAL_S,
+        ttl_s: float = ACTIVE_TX_LEASE_TTL_S,
+        renewal_cadence_s: float = ACTIVE_TX_LEASE_RENEWAL_S,
     ) -> None:
-        self.initial_s = initial_s
-        self.renewal_s = renewal_s
+        self.ttl_s = ttl_s
+        self.renewal_cadence_s = renewal_cadence_s
         self._grants: dict[str, ActiveTxLeaseRecord] = {}
 
     def issue(self, grant_id: str, now: datetime) -> datetime:
-        expires = _to_utc(now) + timedelta(seconds=self.initial_s)
+        expires = _to_utc(now) + timedelta(seconds=self.ttl_s)
         self._grants[grant_id] = ActiveTxLeaseRecord(grant_id, expires)
         return expires
 
@@ -589,8 +627,11 @@ class ActiveTxLeaseRegistry:
         rec = self._grants.get(grant_id)
         if rec is None or _to_utc(now) >= rec.expires_at:
             return False
-        rec.expires_at = _to_utc(now) + timedelta(seconds=self.renewal_s)
+        rec.expires_at = _to_utc(now) + timedelta(seconds=self.ttl_s)
         return True
+
+    def release(self, grant_id: str) -> None:
+        self._grants.pop(grant_id, None)
 
     def is_valid(self, grant_id: str, now: datetime) -> bool:
         rec = self._grants.get(grant_id)
@@ -604,7 +645,7 @@ def screen_tx_request(
     replay: ReplayGuard,
     leases: LeaseRegistry,
     *,
-    channel_state: ChannelState = ChannelState.ONLINE,
+    channel_state: ChannelState = ChannelState.UNKNOWN,
 ) -> tuple[TxStatus, Optional[StructuredError]]:
     if not replay.check_and_record(request.wire_nonce, now):
         return TxStatus.DENIED, StructuredError(
@@ -618,12 +659,19 @@ def screen_tx_request(
             message="The TX deadline passed before the hub could act.",
         )
     if not channel_allows_tx_grant(channel_state):
-        code = "tx.destination_offline" if channel_state is ChannelState.OFFLINE else "tx.destination_stale"
+        if channel_state is ChannelState.OFFLINE:
+            code = "tx.destination_offline"
+        elif channel_state is ChannelState.UNKNOWN:
+            code = "tx.destination_unknown"
+        else:
+            code = "tx.destination_stale"
         return TxStatus.DENIED, StructuredError(
             code=code,
-            message="Destination is stale or offline; new TX grants are not issued.",
-            retryable=channel_state is ChannelState.STALE,
-            retry_after_s=DEFAULT_STALE_AFTER_S if channel_state is ChannelState.STALE else None,
+            message="Destination is unknown, stale, or offline; new TX grants are not issued.",
+            retryable=channel_state in (ChannelState.STALE, ChannelState.UNKNOWN),
+            retry_after_s=DEFAULT_STALE_AFTER_S
+            if channel_state in (ChannelState.STALE, ChannelState.UNKNOWN)
+            else None,
         )
     if not leases.validate(request.lease_token, LeaseScope.PTT_REQUEST, now):
         return TxStatus.DENIED, StructuredError(

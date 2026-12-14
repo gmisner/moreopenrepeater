@@ -20,7 +20,7 @@
     "media_transport": "webrtc.rtp.srtp.opus"
   },
   "auth_policy": {
-    "allowed_methods": ["oidc.authorization_code.pkce", "auth.local.self_hosted"],
+    "allowed_methods": ["oidc.authorization_code.pkce"],
     "oidc_issuer": "https://auth.example-club/realms/mor",
     "local_auth_enabled": true,
     "dashboard_token_permitted": false

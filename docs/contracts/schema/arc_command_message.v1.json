@@ -99,6 +99,7 @@
     },
     "ChannelState": {
       "enum": [
+        "unknown",
         "online",
         "degraded",
         "offline",
@@ -108,10 +109,9 @@
       "type": "string"
     },
     "ClientAuthMethod": {
-      "description": "Allowed handset\u2192hub auth paths. Privileged dashboard tokens are excluded.",
+      "description": "Handset\u2192hub auth: OIDC authorization-code + PKCE S256 (native).\n\nSelf-hosted and external IdPs use this same method; ``HubAuthPolicy.local_auth_enabled``\nand ``oidc_issuer`` describe deployment only. Privileged dashboard tokens are excluded.",
       "enum": [
-        "oidc.authorization_code.pkce",
-        "auth.local.self_hosted"
+        "oidc.authorization_code.pkce"
       ],
       "title": "ClientAuthMethod",
       "type": "string"

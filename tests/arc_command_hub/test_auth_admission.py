@@ -10,7 +10,6 @@ from arc_command_hub.auth import HubAuthState, LabJWTVerifier, admit_bearer, red
 from arc_command_hub.hub import CommandHub
 from arc_command_hub.mock_sites import MockSiteDirectory
 from contracts.arc_command_client import (
-    HubWelcome,
     LeaseScope,
     SessionLeaseDenied,
     SessionLeaseGrant,

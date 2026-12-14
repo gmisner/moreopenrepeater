@@ -24,6 +24,8 @@ services:
     environment:
       MOREOPENREPEATER_REFERENCE_HOST: 0.0.0.0
       MOREOPENREPEATER_REFERENCE_PORT: "9199"
+      # Lifecycle announce to the API-owned registry (optional; failure does not affect repeating).
+      MOREOPENREPEATER_MODULE_REGISTRY_URL: "http://api:8000/api/modules/announce"
     # Resource budget mirrors the ModuleManifest (64 MiB / 50 millicores).
     mem_limit: 64m
     cpus: 0.05

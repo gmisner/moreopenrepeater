@@ -68,6 +68,7 @@ Hub scaffolding only.
 
 ## Related
 
+- [0019-arc-command-authentication-and-network-profiles.md](0019-arc-command-authentication-and-network-profiles.md) — OIDC lifecycle, profiles, Hub JWT admission (#525)
 - [0007-shared-radio-lease.md](0007-shared-radio-lease.md) — heartbeat/revoke pattern reference
 - [arc-threat-model.md](../research/arc-threat-model.md)
 - [arc-command-client-conformance.md](../research/arc-command-client-conformance.md)

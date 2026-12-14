@@ -39,6 +39,7 @@ from contracts.arc_command_client import (
 )
 from contracts.transmit import IdempotencyLedger
 
+from .auth import AuthenticatedPrincipal, HubAuthState, principal_allows_ptt_on_channel
 from .mock_sites import MockSiteDirectory
 
 HUB_VERSION = "0.0.1-scaffold"
@@ -58,6 +59,8 @@ class CommandHub:
     freshness_policy: ChannelFreshnessPolicy = field(default_factory=ChannelFreshnessPolicy)
     oidc_issuer: str | None = None
     local_auth_enabled: bool = True
+    hub_audience: str | None = None
+    auth_state: HubAuthState = field(default_factory=HubAuthState)
     hub_protocol: ProtocolVersion = field(default_factory=lambda: ProtocolVersion(major=0, minor=1))
     preferred_codecs: list[ClientCodec] = field(
         default_factory=lambda: [ClientCodec.OPUS_WB, ClientCodec.OPUS_NB]
@@ -73,6 +76,24 @@ class CommandHub:
     _replay: ReplayGuard = field(default_factory=ReplayGuard, init=False)
     _idempotency: IdempotencyLedger = field(default_factory=IdempotencyLedger, init=False)
     _tx_leases: ActiveTxLeaseRegistry = field(default_factory=ActiveTxLeaseRegistry, init=False)
+    _admitted: AuthenticatedPrincipal | None = field(default=None, init=False)
+    _require_admission: bool = field(default=True, init=False)
+
+    def admit_principal(self, principal: AuthenticatedPrincipal) -> None:
+        """Bind verified JWT principal before `client.hello` (WSS Bearer path)."""
+        self._admitted = principal
+
+    def clear_admission(self) -> None:
+        """Logout / WSS close — revoke leases and drop admission."""
+        self._leases.revoke_all()
+        self._tx_leases = ActiveTxLeaseRegistry()
+        self._admitted = None
+        self._lease_token = None
+
+    def revoke_operator(self, issuer: str, subject: str) -> None:
+        self.auth_state.revoke_principal(issuer, subject)
+        if self._admitted and self._admitted.principal_id == (issuer, subject):
+            self.clear_admission()
 
     def _next_seq(self) -> int:
         self._seq += 1
@@ -97,8 +118,24 @@ class CommandHub:
             dashboard_token_permitted=False,
         )
 
-    def terminate(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
+    def terminate(self, payload: dict[str, Any], *, require_admission: bool | None = None) -> list[dict[str, Any]]:
         """Parse, validate, and handle one inbound client message."""
+        need_auth = self._require_admission if require_admission is None else require_admission
+        if need_auth and self._admitted is None:
+            req_id = None
+            if isinstance(payload.get("header"), dict):
+                raw_id = payload["header"].get("message_id")
+                if isinstance(raw_id, str):
+                    req_id = raw_id
+            denied = SessionLeaseDenied(
+                header=self._header(request_id=req_id),
+                error=StructuredError(
+                    code="auth.admission_required",
+                    message="Authenticate with Bearer access token before signaling.",
+                    retryable=False,
+                ),
+            )
+            return [denied.model_dump(mode="json")]
         msg = parse_arc_command_message(payload)
         if isinstance(msg, ClientHello):
             return [out.model_dump(mode="json") for out in self._handle_hello(msg)]
@@ -117,6 +154,42 @@ class CommandHub:
         raise ValueError(f"unsupported inbound kind for hub scaffold: {msg.kind}")
 
     def _handle_hello(self, hello: ClientHello) -> list[HubWelcome | SessionLeaseGrant | SessionLeaseDenied]:
+        principal = self._admitted
+        if principal is None:
+            return [
+                SessionLeaseDenied(
+                    header=self._header(request_id=hello.header.message_id),
+                    error=StructuredError(
+                        code="auth.admission_required",
+                        message="Bearer admission missing.",
+                        retryable=False,
+                    ),
+                )
+            ]
+        now = self._now()
+        if principal.expires_at <= now:
+            return [
+                SessionLeaseDenied(
+                    header=self._header(request_id=hello.header.message_id),
+                    error=StructuredError(
+                        code="auth.token_expired",
+                        message="Access token expired.",
+                        retryable=True,
+                    ),
+                )
+            ]
+        if self.auth_state.is_revoked(principal):
+            return [
+                SessionLeaseDenied(
+                    header=self._header(request_id=hello.header.message_id),
+                    error=StructuredError(
+                        code="auth.revoked",
+                        message="Operator credentials revoked.",
+                        retryable=False,
+                    ),
+                )
+            ]
+
         if hello.selected_hub_id != self.hub_id:
             denied = SessionLeaseDenied(
                 header=self._header(request_id=hello.header.message_id),
@@ -204,20 +277,17 @@ class CommandHub:
             sites=list(self.sites.site_ids),
             capabilities=["directory.v1", "multi.monitor", "ptt.request", "webrtc.media.stub"],
         )
-        now = self._now()
+        lease_scopes = set(principal.scopes)
         token = _lease_token()
         self._lease_token = token
-        self._leases.grant(
-            token,
-            now + timedelta(seconds=SESSION_LEASE_WALL_S),
-            {LeaseScope.MONITOR, LeaseScope.PTT_REQUEST, LeaseScope.DIRECTORY_READ},
-            now,
-        )
+        wall_expires = now + timedelta(seconds=SESSION_LEASE_WALL_S)
+        lease_expires = min(wall_expires, principal.expires_at)
+        self._leases.grant(token, lease_expires, lease_scopes, now)
         grant = SessionLeaseGrant(
             header=self._header(request_id=hello.header.message_id),
             lease_token=token,
-            expires_at=now + timedelta(seconds=SESSION_LEASE_WALL_S),
-            scopes=[LeaseScope.MONITOR, LeaseScope.PTT_REQUEST, LeaseScope.DIRECTORY_READ],
+            expires_at=lease_expires,
+            scopes=sorted(lease_scopes, key=lambda s: s.value),
         )
         return [welcome, grant]
 
@@ -226,6 +296,17 @@ class CommandHub:
 
     def _handle_tx_request(self, request: TxRequest) -> TxDecision:
         header = self._header(request_id=request.header.message_id)
+        principal = self._admitted
+        if principal is not None and not principal_allows_ptt_on_channel(principal, request.channel_id):
+            return TxDecision(
+                header=header,
+                status=TxStatus.DENIED,
+                error=StructuredError(
+                    code="auth.site_scope_denied",
+                    message="Operator lacks PTT scope for this site/channel.",
+                    retryable=False,
+                ),
+            )
         channel_state = self.sites.channel_state(request.channel_id, self._monotonic())
         status, err = screen_tx_request(
             request,

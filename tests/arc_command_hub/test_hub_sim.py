@@ -5,8 +5,10 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from arc_command_hub.auth import LabJWTVerifier, admit_bearer
 from arc_command_hub.hub import CommandHub
 from arc_command_hub.mock_sites import MockSiteDirectory
+from arc_command_hub.lab_tokens import LAB_AUDIENCE, LAB_ISSUER, lab_jwks, mint_access_token
 from contracts.arc_command_client import (
     ACTIVE_TX_LEASE_TTL_S,
     HubWelcome,
@@ -41,6 +43,25 @@ class _Clock:
         return self._mono
 
 
+def _verifier() -> LabJWTVerifier:
+    return LabJWTVerifier(hub_audience=LAB_AUDIENCE, issuer=LAB_ISSUER, jwks_json=lab_jwks())
+
+
+def _lab_token(now: datetime = NOW) -> str:
+    return mint_access_token(
+        scopes=["monitor", "directory.read", "ptt.request"],
+        sites=["site_27175", "site_1999"],
+        now=now,
+    )
+
+
+def _admit_hub(hub: CommandHub, now: datetime) -> None:
+    token = _lab_token(now)
+    principal, err = admit_bearer(token, verifier=_verifier(), auth_state=hub.auth_state, now=now)
+    assert err is None and principal is not None
+    hub.admit_principal(principal)
+
+
 def _hub(clock: _Clock | None = None) -> CommandHub:
     clock = clock or _Clock(NOW)
     sites = MockSiteDirectory(("site_27175", "site_1999"))
@@ -48,9 +69,12 @@ def _hub(clock: _Clock | None = None) -> CommandHub:
     hub = CommandHub(
         hub_id="hub_dispatch_1",
         sites=sites,
+        oidc_issuer=LAB_ISSUER,
+        hub_audience=LAB_AUDIENCE,
         _now=clock.now,
         _monotonic=clock.mono,
     )
+    _admit_hub(hub, clock.now())
     return hub
 
 

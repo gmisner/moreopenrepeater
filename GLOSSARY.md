@@ -96,6 +96,14 @@ implemented yet. Not SIP; not a replacement for AllStar/EchoLink/DMR reach
 (those stay bridges). Optional public/OEM face: **OpenArc**.
 _Avoid_: OIRP; Hawk as the protocol name; calling AllStar “Arc”
 
+**ARC Command**:
+Accepted first-party **iPhone/iPad operator client** product (epic #521, ADR
+0017 accepted 2026-12-14) for dispatch-style monitor/scan/PTT via
+self-hostable **ARC Command Hub** — distinct from the **Arc** inter-site wire
+protocol and from the shipped **PWA** operator surface (#486).
+_Avoid_: calling the PWA or dashboard “ARC Command”; calling Arc peers “Command”;
+confusing dashboard Sites **hub** with ARC Command Hub
+
 ### Operator features
 
 **Mailbox**:

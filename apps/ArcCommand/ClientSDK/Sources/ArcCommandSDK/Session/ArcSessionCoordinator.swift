@@ -15,6 +15,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     private let discovery: HTTPSDiscoveryClient
     private let signaling: ArcSignalingTransport
     private let auth: OIDCAuthClient
+    private let credentials: SessionCredentialVault
+    private let pendingAuth: OIDCPendingAuthorizationStore
+    private let lifecycle: ProfileSessionLifecycle
     private let media: ArcMediaNegotiator
     private var inboundQueue = BoundedQueue<ArcCommandMessage>(capacity: 128)
     private var localLeases = LeaseRegistry()
@@ -28,7 +31,10 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         store: ArcSessionStateStore,
         discovery: HTTPSDiscoveryClient,
         signaling: ArcSignalingTransport,
-        auth: OIDCAuthClient = StubOIDCAuthClient(),
+        auth: OIDCAuthClient = LabOIDCAuthClient(),
+        credentials: SessionCredentialVault = SessionCredentialVault(),
+        pendingAuth: OIDCPendingAuthorizationStore = OIDCPendingAuthorizationStore(),
+        lifecycle: ProfileSessionLifecycle = ProfileSessionLifecycle(),
         media: ArcMediaNegotiator = MockMediaNegotiator(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -37,6 +43,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         self.discovery = discovery
         self.signaling = signaling
         self.auth = auth
+        self.credentials = credentials
+        self.pendingAuth = pendingAuth
+        self.lifecycle = lifecycle
         self.media = media
         self.now = now
     }
@@ -48,13 +57,40 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             $0.ptt = .idle
         }
         let doc = try await discovery.fetchDiscovery(baseURL: configuration.hubBaseURL)
+        guard doc.hubID == configuration.selectedHubID else {
+            throw ArcSessionError.authFailed
+        }
+        guard doc.oidcIssuer == configuration.oidc.issuer else {
+            throw ArcSessionError.authFailed
+        }
         await store.apply { $0.phase = .authenticating }
+        let profileID = configuration.profileID ?? configuration.clientInstallID
         let challenge = auth.makePKCEChallenge()
+        _ = try pendingAuth.begin(profileID: profileID, challenge: challenge, now: now())
         _ = try await auth.beginAuthorization(config: configuration.oidc, challenge: challenge)
-        _ = try await auth.exchangeCode(config: configuration.oidc, code: "lab-code", verifier: challenge.verifier)
+        let pending = try pendingAuth.consume(profileID: profileID)
+        let tokenResponse = try await auth.exchangeCode(
+            config: configuration.oidc,
+            code: "lab-code",
+            verifier: pending.challenge.verifier
+        )
+        let subject = tokenResponse.operatorSubject ?? profileID
+        credentials.setAccessSession(
+            accessToken: tokenResponse.accessToken,
+            expiresIn: tokenResponse.expiresIn,
+            idToken: tokenResponse.idToken,
+            operatorSubject: subject,
+            now: now()
+        )
+        guard let bearer = credentials.bearerAuthorizationValue(now: now()) else {
+            throw ArcSessionError.authFailed
+        }
 
         await store.apply { $0.phase = .connectingSignaling }
-        try await signaling.connect(url: doc.signalingURL)
+        try await signaling.connect(
+            url: doc.signalingURL,
+            options: ArcSignalingConnectOptions(bearerAuthorization: bearer)
+        )
 
         let hello = makeClientHello()
         try await signaling.send(try ArcCommandMessageCodec.encode(.clientHello(hello)))
@@ -68,11 +104,20 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         renewTask?.cancel()
         localLeases.revokeAll()
         activeTxLease = nil
+        credentials.wipe()
+        pendingAuth.cancel()
         await signaling.disconnect()
         await store.apply {
             $0.phase = .disconnected
             $0.sessionLeaseToken = nil
             $0.ptt = .idle
+        }
+    }
+
+    public func logout() async {
+        await disconnect()
+        if let profileID = configuration.profileID {
+            await lifecycle.logout(profileID: profileID, credentials: credentials, pending: pendingAuth)
         }
     }
 

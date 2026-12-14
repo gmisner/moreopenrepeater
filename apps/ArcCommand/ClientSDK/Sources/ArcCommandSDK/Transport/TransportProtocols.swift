@@ -16,11 +16,25 @@ public protocol HTTPSDiscoveryClient: Sendable {
     func fetchDiscovery(baseURL: URL) async throws -> HubDiscoveryDocument
 }
 
+public struct ArcSignalingConnectOptions: Sendable, Hashable {
+    public var bearerAuthorization: String?
+
+    public init(bearerAuthorization: String? = nil) {
+        self.bearerAuthorization = bearerAuthorization
+    }
+}
+
 public protocol ArcSignalingTransport: Sendable {
-    func connect(url: URL) async throws
+    func connect(url: URL, options: ArcSignalingConnectOptions) async throws
     func send(_ data: Data) async throws
     func receive() async throws -> Data
     func disconnect() async
+}
+
+public extension ArcSignalingTransport {
+    func connect(url: URL) async throws {
+        try await connect(url: url, options: ArcSignalingConnectOptions())
+    }
 }
 
 public struct MockMediaNegotiationResult: Sendable, Hashable {

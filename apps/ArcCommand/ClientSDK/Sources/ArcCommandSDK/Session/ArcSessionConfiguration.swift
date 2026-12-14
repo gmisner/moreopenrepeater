@@ -9,6 +9,7 @@ public struct ArcSessionConfiguration: Sendable, Hashable {
     public var sessionAffinityHint: String?
     public var mediaOffer: MediaOffer
     public var oidc: OIDCConfiguration
+    public var profileID: String?
 
     public init(
         hubBaseURL: URL,
@@ -22,7 +23,8 @@ public struct ArcSessionConfiguration: Sendable, Hashable {
             frameMs: 20,
             mediaTransport: .webrtcRtpSrtpOpus
         ),
-        oidc: OIDCConfiguration
+        oidc: OIDCConfiguration,
+        profileID: String? = nil
     ) {
         self.hubBaseURL = hubBaseURL
         self.selectedHubID = selectedHubID
@@ -32,5 +34,6 @@ public struct ArcSessionConfiguration: Sendable, Hashable {
         self.sessionAffinityHint = sessionAffinityHint
         self.mediaOffer = mediaOffer
         self.oidc = oidc
+        self.profileID = profileID
     }
 }

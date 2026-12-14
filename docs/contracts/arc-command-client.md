@@ -54,9 +54,11 @@ JSON Schema: [schema/arc_command_message.v1.json](schema/arc_command_message.v1.
 
 1. Client loads hub discovery document over **HTTPS** (operator-configured base URL).
 2. Native **OIDC + PKCE** — not dashboard tokens.
-3. **`client.hello`** on **WSS** includes `selected_hub_id`, `auth_method`, transports,
+3. **WSS upgrade** carries `Authorization: Bearer` with a Hub-audience **RFC 9068**
+   access JWT (verified before `client.hello`; ADR [0019](../adr/0019-arc-command-authentication-and-network-profiles.md)).
+4. **`client.hello`** on **WSS** includes `selected_hub_id`, `auth_method`, transports,
    `media_offer`, `session_boot_id`, optional `session_affinity_hint` on reconnect.
-4. **`hub.welcome`** confirms `hub_id`, `auth_policy`, `freshness_policy`, lease timings
+5. **`hub.welcome`** confirms `hub_id`, `auth_policy`, `freshness_policy`, lease timings
    (`tx_lease_initial_s` = TTL, `tx_lease_renewal_s` = recommended renew cadence),
    `session_affinity_id`, `media_profile`, aggregated `sites[]`.
 

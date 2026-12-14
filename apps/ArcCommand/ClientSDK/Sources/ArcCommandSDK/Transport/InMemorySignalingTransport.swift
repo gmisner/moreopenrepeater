@@ -31,9 +31,10 @@ public actor InMemorySignalingLink {
     }
 }
 
-public struct InMemorySignalingTransport: ArcSignalingTransport {
+public final class InMemorySignalingTransport: ArcSignalingTransport, @unchecked Sendable {
     private let link: InMemorySignalingLink
     private let role: Role
+    public private(set) var lastBearerAuthorization: String?
 
     public enum Role: Sendable {
         case client
@@ -43,10 +44,12 @@ public struct InMemorySignalingTransport: ArcSignalingTransport {
     public init(link: InMemorySignalingLink, role: Role) {
         self.link = link
         self.role = role
+        self.lastBearerAuthorization = nil
     }
 
-    public func connect(url: URL) async throws {
+    public func connect(url: URL, options: ArcSignalingConnectOptions) async throws {
         _ = url
+        lastBearerAuthorization = options.bearerAuthorization
     }
 
     public func send(_ data: Data) async throws {

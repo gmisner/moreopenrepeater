@@ -55,11 +55,24 @@ central MOR cloud. Future multi-hub selection uses `selected_hub_id` on
 - After reconnect with session affinity, **TX grants are not restored**; the
   operator must issue fresh hold intent.
 
-## Auth (framing)
+## Auth (lab / ADR 0019)
 
-Handsets authenticate with **OIDC + PKCE**. `dashboard_token_permitted` stays
-false. Hub↔site machine credentials and optional **mTLS** are documented for
-`#525`; this PR does not terminate site TLS.
+Handsets authenticate with **OIDC + PKCE**; Hub admits **RFC 9068** access JWTs
+on the **WSS `Authorization: Bearer`** header before `client.hello`.
+`dashboard_token_permitted` stays false. Session lease scopes come from JWT
+`mor_arc.scopes` only (least privilege); PTT requires `mor_arc.sites`.
+
+| Lab constant | Example |
+| --- | --- |
+| Issuer | `https://auth.lab.mor/realms/arc` |
+| Audience | `hub://hub_dispatch_1` |
+| Claim namespace | `mor_arc.scopes`, `mor_arc.sites` |
+
+Reference verifier: `arc_command_hub.auth.LabJWTVerifier`. Signed fixtures +
+`arc_command_hub.lab_tokens`. Wire a self-hosted IdP (Keycloak, etc.) with
+the same issuer/audience/claims — **no embedded IdP** in this repo.
+
+Hub↔site machine credentials and **mTLS** remain deferred; mock sites only.
 
 ## Pi / production gates (placeholders)
 

@@ -10,12 +10,18 @@ public final class MockArcCommandHub: @unchecked Sendable {
     public let idempotency = IdempotencyLedger()
 
     private let welcomeTemplate: HubWelcome
+    private let sessionGrantScopes: Set<LeaseScope>
     private var channelStates: [String: ChannelState]
     private var seq = 0
 
-    public init(welcomeTemplate: HubWelcome, initialChannelStates: [String: ChannelState] = [:]) {
+    public init(
+        welcomeTemplate: HubWelcome,
+        initialChannelStates: [String: ChannelState] = [:],
+        sessionGrantScopes: Set<LeaseScope> = [.monitor, .directoryRead]
+    ) {
         self.transport = InMemorySignalingTransport(link: link, role: .hub)
         self.welcomeTemplate = welcomeTemplate
+        self.sessionGrantScopes = sessionGrantScopes
         self.channelStates = initialChannelStates
     }
 
@@ -73,7 +79,7 @@ public final class MockArcCommandHub: @unchecked Sendable {
             ),
             leaseToken: "lease_token_abc123def456ghi789",
             expiresAt: now.addingTimeInterval(ArcCommandConstants.sessionLeaseWallSeconds),
-            scopes: [.pttRequest, .directoryRead, .monitor],
+            scopes: Array(sessionGrantScopes),
             renewable: true,
             heartbeatIntervalSeconds: welcome.heartbeatIntervalSeconds,
             sessionLeaseWallSeconds: welcome.sessionLeaseWallSeconds

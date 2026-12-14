@@ -11,7 +11,8 @@ import Testing
 
     let hub = MockArcCommandHub(
         welcomeTemplate: template,
-        initialChannelStates: ["site_27175.main": .online]
+        initialChannelStates: ["site_27175.main": .online],
+        sessionGrantScopes: [.monitor, .directoryRead, .pttRequest]
     )
     let clientTransport = InMemorySignalingTransport(link: hub.link, role: .client)
     let discovery = StaticDiscoveryClient(
@@ -73,7 +74,11 @@ import Testing
     let welcomeData = try loadFixture("arc_command_hub_welcome.json")
     guard case .hubWelcome(let template) = try ArcCommandMessageCodec.parse(data: welcomeData) else { return }
 
-    let hub = MockArcCommandHub(welcomeTemplate: template, initialChannelStates: ["site_27175.main": .online])
+    let hub = MockArcCommandHub(
+        welcomeTemplate: template,
+        initialChannelStates: ["site_27175.main": .online],
+        sessionGrantScopes: [.monitor, .directoryRead, .pttRequest]
+    )
     let clientTransport = InMemorySignalingTransport(link: hub.link, role: .client)
     let discovery = StaticDiscoveryClient(
         document: HubDiscoveryDocument(

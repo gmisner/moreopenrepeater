@@ -19,6 +19,14 @@ public struct OIDCTokenResponse: Sendable, Hashable {
     public var accessToken: String
     public var idToken: String?
     public var expiresIn: TimeInterval
+    public var operatorSubject: String?
+
+    public init(accessToken: String, idToken: String?, expiresIn: TimeInterval, operatorSubject: String? = nil) {
+        self.accessToken = accessToken
+        self.idToken = idToken
+        self.expiresIn = expiresIn
+        self.operatorSubject = operatorSubject
+    }
 }
 
 public struct PKCEChallenge: Sendable, Hashable {
@@ -44,7 +52,7 @@ public struct DefaultOIDCAuthClient: OIDCAuthClient {
     public init() {}
 
     public func makePKCEChallenge() -> PKCEChallenge {
-        let verifier = OIDCPKCE.randomURLSafeString(byteCount: 32)
+        let verifier = (try? OIDCPKCE.randomURLSafeString(byteCount: 32)) ?? UUID().uuidString
         let challenge = OIDCPKCE.s256Challenge(verifier: verifier)
         return PKCEChallenge(verifier: verifier, challenge: challenge)
     }
@@ -76,8 +84,15 @@ public struct DefaultOIDCAuthClient: OIDCAuthClient {
 }
 
 /// Test double that returns synthetic tokens without HTTP.
-public struct StubOIDCAuthClient: OIDCAuthClient {
-    public init() {}
+/// Lab double: returns deterministic tokens; pair with mock Hub in tests.
+public struct LabOIDCAuthClient: OIDCAuthClient {
+    public var accessToken: String
+    public var operatorSubject: String
+
+    public init(accessToken: String = "lab-access-token-opaque", operatorSubject: String = "operator_gear") {
+        self.accessToken = accessToken
+        self.operatorSubject = operatorSubject
+    }
 
     public func makePKCEChallenge() -> PKCEChallenge {
         DefaultOIDCAuthClient().makePKCEChallenge()
@@ -91,14 +106,17 @@ public struct StubOIDCAuthClient: OIDCAuthClient {
         _ = config
         _ = code
         _ = verifier
-        return OIDCTokenResponse(accessToken: "stub-access-token", idToken: "stub-id-token", expiresIn: 300)
+        return OIDCTokenResponse(accessToken: accessToken, idToken: nil, expiresIn: 300, operatorSubject: operatorSubject)
     }
 }
 
+public typealias StubOIDCAuthClient = LabOIDCAuthClient
+
 enum OIDCPKCE {
-    static func randomURLSafeString(byteCount: Int) -> String {
+    static func randomURLSafeString(byteCount: Int) throws -> String {
         var bytes = [UInt8](repeating: 0, count: byteCount)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard status == errSecSuccess else { throw OIDCPendingStoreError.randomnessUnavailable }
         return Data(bytes).base64URLEncodedString()
     }
 

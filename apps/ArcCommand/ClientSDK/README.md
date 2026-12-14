@@ -12,7 +12,7 @@ Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · S
 | Session lifecycle, leases, freshness | Production Hub sidecar (#543) |
 | `MockArcCommandHub` + signaling transport protocol | Dashboard token auth |
 | Observable session state store (UI-agnostic) | SwiftUI app shell (#527+) |
-| OIDC + PKCE **interface** + test double | Keychain / ASWebAuthenticationSession wiring (#525) |
+| OIDC + PKCE, profiles, Keychain refresh, Bearer WSS | ASWebAuthenticationSession device path (draft; lab uses `LabOIDCAuthClient`) |
 
 ## Layout
 
@@ -21,14 +21,14 @@ Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · S
 - `Lease/` — session and active-TX lease registries
 - `Session/` — coordinator + state store (transport injected)
 - `Transport/` — signaling / discovery / media protocols + mock Hub
-- `Auth/` — OIDC authorization-code + PKCE S256 stubs
+- `Auth/` — OIDC + PKCE, network profiles, Keychain refresh, session credential vault
 - `Support/` — bounded queues, replay guard, idempotency ledger
 
 ## Known gaps (draft v0.1)
 
 - **WebRTC / Opus**: `MockMediaNegotiator` records offers; no DTLS-SRTP or RTP clock implementation. Production adapters must bind ICE/SDP to the authenticated WSS session (contract invariant).
 - **HTTPS discovery**: `HTTPSDiscoveryClient` is a protocol; tests use in-memory documents.
-- **OIDC**: `OIDCAuthClient` performs PKCE-shaped token exchange against injectable endpoints; no system browser or keychain yet.
+- **OIDC**: `LabOIDCAuthClient` for mock Hub tests; `ASWebOIDCAuthClient` (iOS only) is a draft presentation seam; refresh tokens use `KeychainRefreshTokenStore`.
 
 ## Build & test
 

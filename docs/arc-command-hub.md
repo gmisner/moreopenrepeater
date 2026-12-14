@@ -1,0 +1,92 @@
+# ARC Command Hub sidecar (scaffold, #543)
+
+Status: **lab scaffolding** — parent epic [#521](https://github.com/gmisner/moreopenrepeater/issues/521),
+issue [#543](https://github.com/gmisner/moreopenrepeater/issues/543). Product ADR
+[0017](adr/0017-arc-command-mobile-clients.md); protocol ADR
+[0018](adr/0018-arc-command-handset-hub-protocol.md); wire shapes in
+[arc-command-client.md](contracts/arc-command-client.md) and
+`contracts.arc_command_client` (**import that module only**).
+
+## Role
+
+The Hub is a **#221 modular sidecar**: it terminates the versioned handset
+protocol, aggregates multiple MOR sites, and forwards **PTT intent** toward site
+cores. It does **not** own RF, GPIO, or TOT/ID. If the Hub stops, each site
+must keep autonomous repeating.
+
+| Plane | Transport | This scaffold |
+| --- | --- | --- |
+| Discovery / OIDC | HTTPS | Documented; `#525` owns credential lifecycle; no IdP wiring here |
+| Signaling | WSS JSON (`ARC1` client messages) | In-process `CommandHub.terminate()`; WSS adapter later |
+| Handset media | WebRTC DTLS-SRTP Opus | Stub capability only; Pi benchmarks `#529` before production |
+| Hub ↔ site | Site API TLS (± mTLS) | Mock site-session ages only; no live site sockets |
+| Management | HTTP `/health`, `/metrics`, `/manifest` | Stdlib `ModuleHttpServer` — **not** FastAPI |
+
+**FastAPI** remains dashboard/management for the repeater API. Do not put
+real-time signaling or media on FastAPI routes.
+
+## Multi-site, LAN, VPN, no mandatory cloud
+
+Operators may run a **self-hosted Hub** on a LAN or private VPN. Site lists are
+configured locally (`MOREOPENREPEATER_ARC_COMMAND_HUB_SITES`). Handsets use
+OIDC authorization code + **PKCE S256** against the operator's IdP (or a
+self-hosted deployment of the same flow). There is **no** requirement for a
+central MOR cloud. Future multi-hub selection uses `selected_hub_id` on
+`client.hello` with break-before-make and **no cross-hub TX grant migration**
+(ADR 0018).
+
+## Package layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/arc_command_hub/hub.py` | Parse/validate messages; session + TX lease screening |
+| `src/arc_command_hub/mock_sites.py` | Site-session freshness on Hub monotonic clock |
+| `src/arc_command_hub/management.py` | Management HTTP only |
+| `src/arc_command_hub/main.py` | Optional process entry (`python -m arc_command_hub`) |
+| `tests/arc_command_hub/test_hub_sim.py` | Simulation tests (no RF, no WSS) |
+
+## Leases (ADR 0018)
+
+- **Session** (`lease.granted`): 300s wall; heartbeat 2s; two misses revoke; late
+  heartbeat does not revive a dead session.
+- **Active TX**: TTL **1.0s** on grant and each valid `tx.lease.renew`; clients
+  send renews about every **250ms** (cadence only). Hub forwards intent; **core**
+  keys RF and enforces TOT.
+- After reconnect with session affinity, **TX grants are not restored**; the
+  operator must issue fresh hold intent.
+
+## Auth (framing)
+
+Handsets authenticate with **OIDC + PKCE**. `dashboard_token_permitted` stays
+false. Hub↔site machine credentials and optional **mTLS** are documented for
+`#525`; this PR does not terminate site TLS.
+
+## Pi / production gates (placeholders)
+
+| Gate | Issue / note |
+| --- | --- |
+| WebRTC CPU/RAM on Pi | #529 |
+| Weak-network TX + RF bench | #530 |
+| Auth hardening + revoke | #525 |
+| Live RF / media profile | Separate PRs + maintainer sign-off |
+
+## Run (lab)
+
+```bash
+MOREOPENREPEATER_ARC_COMMAND_HUB_ID=hub_dispatch_1 \
+MOREOPENREPEATER_ARC_COMMAND_HUB_SITES=site_27175,site_1999 \
+python -m arc_command_hub
+```
+
+Management port defaults to **9280** (`MOREOPENREPEATER_ARC_COMMAND_HUB_PORT`).
+
+## Rollback
+
+Stop the Hub process or omit it from Compose/supervision. Core, FastAPI, and PWA
+paths are unchanged. No GPIO or PTT controller changes in this scaffold.
+
+## Risks / follow-ups
+
+- WSS and WebRTC adapters are not wired; contract conformance is via sim tests.
+- Mock sites do not speak Arc or site API yet.
+- Production Hub↔site mTLS and OIDC (#525) remain open.

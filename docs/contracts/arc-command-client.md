@@ -103,3 +103,4 @@ Reject `quic.reserved` when negotiating v1 interop.
 
 - [arc.md](arc.md), [arc-threat-model.md](../research/arc-threat-model.md)
 - [arc-command-client-spikes.md](../research/arc-command-client-spikes.md)
+- Hub sidecar scaffold: [arc-command-hub.md](../arc-command-hub.md) ([#543](https://github.com/gmisner/moreopenrepeater/issues/543))

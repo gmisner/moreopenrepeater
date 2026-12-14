@@ -38,6 +38,7 @@ moreopenrepeater-api = "api.app:main"
 moreopenrepeater-core = "core.main:main"  # the core alone, no web app; off by default (docs/core-only.md)
 moreopenrepeater-logd = "logd.main:main"  # the log collector (docs/docker.md, Logs)
 moreopenrepeater-module-reference = "modules.reference:main"  # Stage 4 fake module (#230); lab profile only
+moreopenrepeater-arc-command-hub = "arc_command_hub.main:main"  # ARC Command Hub scaffold (#543); lab only
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

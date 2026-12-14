@@ -98,7 +98,9 @@ fake reference module).
    That is most likely the drain thread competing for Python's global
    interpreter lock. A 20 ms audio block leaves room, but a Pi 3B+ will be
    slower. `scripts/benchmark_emit.py` measures it; it must be run on the
-   smallest supported Pi before any controller or audio code calls `emit`.
+   smallest supported Pi before any controller or audio code calls `emit`
+   (today: Pi 3 Model B+, arm64 — see
+   [Supported platforms](../raspberry-pi.md#supported-platforms-and-hardware-verification)).
    If the worst case is too high there, the fix is to move serialization to a
    separate process, not to add locks.
 3. **Audio callbacks.** Even at about 1 us, the audio callback should emit

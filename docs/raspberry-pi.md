@@ -6,6 +6,32 @@ see the README's architecture section). Assumes Raspberry Pi OS Bookworm
 (64-bit, Debian 12-based), which ships Python 3.11.2, satisfying this
 project's `>=3.11` requirement.
 
+## Supported platforms and hardware verification
+
+Release and performance work treat the **Raspberry Pi 3 Model B+** (64-bit OS,
+**arm64**) as the smallest supported Pi ([#233](https://github.com/gmisner/moreopenrepeater/issues/233)).
+Container images and CI build **linux/amd64** and **linux/arm64** only; **32-bit
+armhf / armv7** is not published or tested.
+
+| Model | OS / CPU | Native install | Containers (`docker/`) | Project verification |
+| --- | --- | --- | --- | --- |
+| **Pi 3 Model B+** | Pi OS 64-bit, arm64 | Primary target | Measured ([docker.md](docker.md#measured-on-a-pi)) | Maintainer bench: synthetic audio timing, AIOC, Docker soak, USB `dwc_otg.speed=1` notes |
+| **Pi 4 Model B** | Pi OS 64-bit, arm64 | Supported | arm64 image expected to run | Maintainer field: Digirig Lite + CM108 on air ([troubleshooting Digirig + HT](troubleshooting-digirig-ht.md)); not the audio CPU benchmark rig |
+| **Pi 400** | Same SoC as Pi 4 | Same as Pi 4 | Same as Pi 4 | Not tested separately |
+| **Pi 5** | Pi OS 64-bit, arm64 | Untested by project | Untested | GPIO code handles the RP1 `gpiochip` ([`pi_gpio.py`](../src/audio_io/pi_gpio.py)); no soak or bench numbers |
+| **Pi 2, Zero, Zero 2 W** | — | Not supported | Not supported | Too little RAM/CPU; no project testing |
+
+**How to read verification elsewhere**
+
+| Label | Meaning |
+| --- | --- |
+| **Simulation / CI** | pytest, fake clocks, synthetic audio, Mac loopback, VMs. Safe for logic; **not** physical radio or PTT verification. |
+| **Maintainer bench** | Scripts and measurements on the maintainer's Pi 3B+ (or rig named in the doc). |
+| **Maintainer field** | On-air bring-up written up by maintainers (for example Digirig on a Pi 4). |
+| **Community recipe** | Entries in [known-working-configs.md](known-working-configs.md) from operators; the project does not re-test every listed rig. |
+
+Before trusting a CM108-family interface on air, run [`scripts/cm108_check.py`](../scripts/cm108_check.py) on the host with the repeater stopped. Simulation and dashboard tests do not prove RF or PTT behavior.
+
 ## Quick install
 
 ```
@@ -1159,17 +1185,23 @@ refills as new reports arrive.
 
 ## Still not covered here
 
-- The live audio engine is tested with synthetic signals and against Mac
-  audio devices, but not yet with a CM108 and a real radio. The CM108 PTT,
-  COS and GPIO code follows AllStarLink's SimpleUSB driver but hasn't run on
-  real hardware yet; the Pi header pins have been checked with `pinctrl`,
-  but not with a radio. Expect to tune the VOX threshold and TX gain on
-  first key-up, and check the "audio glitches" count on the Radio interface
-  card (dropped or late audio blocks).
-- Audio processing fits on a Raspberry Pi 3B+: it averages about 4 ms of
-  each 20 ms block, and 99% of blocks take under 6 ms
-  (`scripts/benchmark_audio.py`). A desktop Chromium session on the Pi
-  itself still competes for CPU; see
+- **Live audio and interfaces.** Automated tests use synthetic audio and Mac
+  loopback only (**simulation**). Maintainer **field** notes cover CM108 PTT
+  and audio through Digirig Lite on a Pi 4 ([troubleshooting Digirig +
+  HT](troubleshooting-digirig-ht.md), [known-working
+  configs](known-working-configs.md)); other presets (generic dongle, DMK URI,
+  AIOC, SVXLink GPIO) follow the same driver code but are not all re-tested on
+  air by the project. Header-pin PTT/COS has been exercised with `pinctrl`, not
+  signed off on every wiring combo. Expect to tune VOX and TX gain on first
+  key-up, run `scripts/cm108_check.py` before on-air use, and watch the Radio
+  interface card's **audio glitches** count (dropped or late blocks).
+- **CPU headroom on the smallest supported Pi.** On a Pi 3B+,
+  `scripts/benchmark_audio.py` (synthetic blocks, no sound card) has measured
+  about 4 ms mean per 20 ms block and p99 under 6 ms (~30% of the budget). The
+  script labels p99 below 25% as **OK** and up to 60% as **TIGHT** — so those
+  numbers are workable but leave limited margin for the web UI, Piper, and the
+  rest of the system. A desktop Chromium session on the Pi still competes for
+  CPU; see
   [On-Pi Chromium](#on-pi-chromium-stuck-nav-high-load-audio-glitches)
   above. GPIO and linked-radio status are pushed over the status socket,
   the service is niced above the desktop, and live-meter rate is a

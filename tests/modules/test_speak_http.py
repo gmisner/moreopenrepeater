@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-import pytest
-
 from contracts import SpeakDecision, SpeakRequest, SpeakStatus, new_id, utc_now
 from contracts import Header, Priority, Source
 from modules.speak_http import ModuleSpeakState

@@ -9,7 +9,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping
 
 from contracts.manifest import ModuleAnnounce, ModuleManifest, find_device_conflicts
 from pydantic import ValidationError

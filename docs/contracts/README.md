@@ -34,6 +34,10 @@ The non-blocking emit path and the per-module metrics registry are designed in
 shared module HTTP helper and a fake supervised reference service — see
 [module-foundation.md](module-foundation.md).
 
+Draft specs and golden telemetry slices for collectors and incident timelines:
+[redaction.md](redaction.md), [event-catalog.md](event-catalog.md),
+[telemetry-fixtures.md](telemetry-fixtures.md) ([#228](https://github.com/gmisner/moreopenrepeater/issues/228)).
+
 ## Rules
 
 **Ordering.** Wall-clock time can jump (a Pi without a clock, an NTP step), so
@@ -124,8 +128,9 @@ The coordinates are real; the log filter coarsens them.
 identifiers such as `ptt.commanded` or `tts.unavailable`. Variable data goes
 in `context`, never in the name.
 
-**Redaction.** `LogEvent.context` and `StructuredError.details` are redacted
-when the object is built, so a sender cannot forget:
+**Redaction.** See [redaction.md](redaction.md). `LogEvent.context` and
+`StructuredError.details` are redacted when the object is built, so a sender
+cannot forget:
 
 - keys that name a credential, token or PIN become `[redacted]`;
 - message and audio content (text, transcripts, DTMF digits) becomes

@@ -1,0 +1,14 @@
+{
+  "kind": "tx.started",
+  "header": {
+    "schema_version": 1,
+    "message_id": "22223333444455556666777788889999",
+    "emitted_at": "2026-11-16T18:00:00.500Z",
+    "boot_id": "c0ffee00c0ffee00c0ffee00c0ffee00",
+    "seq": 1208,
+    "source": {"module": "core", "version": "0.1.0"},
+    "correlation_id": "7e7e7e7e8f8f8f8f9a9a9a9ab0b0b0b0"
+  },
+  "transmission_id": "7e7e7e7e8f8f8f8f9a9a9a9ab0b0b0b0",
+  "source": "speak.request"
+}

@@ -9,8 +9,9 @@ vi.mock("../../clipboard", () => ({ copyToClipboard: vi.fn().mockResolvedValue(u
 
 import { api } from "../../api";
 import { copyToClipboard } from "../../clipboard";
+import { LINK_DEFAULTS } from "./constants";
 import { LinkCheckCard } from "./LinkCheckCard";
-import { linkStages, linkVerdict, radioClock } from "./linkChain";
+import { linkPeakSummary, linkSettingRows, linkStages, linkVerdict, radioClock } from "./linkChain";
 import type { AudioDiagnostics, LinkKeyup } from "./types";
 
 const DIRECTION = {
@@ -79,10 +80,16 @@ function snapshot(keyups: LinkKeyup[], link: Partial<AudioDiagnostics["linked_ra
   };
 }
 
-function renderCard() {
+function renderCard(overrides: Partial<Parameters<typeof LinkCheckCard>[0]> = {}) {
   return render(
     <MantineProvider>
-      <LinkCheckCard active />
+      <LinkCheckCard
+        active
+        linkValues={LINK_DEFAULTS}
+        linkSaved={LINK_DEFAULTS}
+        linkSettingsDirty={false}
+        {...overrides}
+      />
     </MantineProvider>,
   );
 }
@@ -149,6 +156,41 @@ describe("LinkCheckCard", () => {
     expect(card(grew, startup).state).toBe("warn");
   });
 
+  it("shows voice and tone-only peaks with live versus saved link settings", async () => {
+    vi.mocked(api).mockResolvedValue(
+      snapshot([
+        keyup({ id: 14, result: "no_voice", voice_ms: 0, peak_db: -120 }),
+        keyup({ id: 15 }),
+      ]),
+    );
+    const live = { ...LINK_DEFAULTS, link_radio_tx_gain_db: 6 };
+    renderCard({
+      linkValues: live,
+      linkSaved: LINK_DEFAULTS,
+      linkSettingsDirty: true,
+      mixerLevels: [
+        {
+          side: "link_output",
+          card: 2,
+          control: "Speaker",
+          min: 0,
+          max: 100,
+          value: 80,
+          db: -12,
+          saved: false,
+        },
+      ],
+    });
+
+    expect(await screen.findByText("Last voice key-up peak")).toBeInTheDocument();
+    expect(screen.getByText("Last voice key-up peak").closest(".mantine-Card-root")!).toHaveTextContent("-2.7 dB");
+    expect(screen.getByText("no voice (tone or carrier only)")).toBeInTheDocument();
+    expect(screen.getByText("6 dB")).toBeInTheDocument();
+    expect(screen.getByText("0 dB")).toBeInTheDocument();
+    expect(screen.getByText(/Link settings on this page differ from saved/)).toBeInTheDocument();
+    expect(screen.getByText("not saved")).toBeInTheDocument();
+  });
+
   it("copies a report with the key-ups and what the person ticked off", async () => {
     vi.mocked(api).mockResolvedValue(snapshot([keyup()]));
     renderCard();
@@ -158,6 +200,7 @@ describe("LinkCheckCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Copy report" }));
 
     const report = vi.mocked(copyToClipboard).mock.calls[0][0];
+    expect(report).toContain("Peaks — last voice key-up: -2.7 dB");
     expect(report).toContain("#15");
     expect(report).toContain("voice 7.0 s, peak -2.7 dB, voice sent");
     expect(report).toContain("[x] Second radio test");
@@ -179,6 +222,28 @@ describe("LinkCheckCard", () => {
 
     const row = (await screen.findByText("15")).closest("tr") as HTMLElement;
     expect(within(row).getByText(/radio clock/)).toBeInTheDocument();
+  });
+});
+
+describe("linkPeakSummary", () => {
+  it("picks the newest voice and tone-only key-ups", () => {
+    expect(
+      linkPeakSummary([
+        keyup({ result: "no_voice", voice_ms: 0, peak_db: -120 }),
+        keyup({ peak_db: -4.1 }),
+      ]),
+    ).toEqual({ voice: "-4.1 dB", toneOnly: "no voice (tone or carrier only)" });
+  });
+});
+
+describe("linkSettingRows", () => {
+  it("flags settings that differ from saved", () => {
+    const rows = linkSettingRows(
+      { ...LINK_DEFAULTS, link_radio_tx_gain_db: 3, link_radio_tx_ctcss_hz: 100.0 },
+      LINK_DEFAULTS,
+    );
+    expect(rows.find((row) => row.key === "link_radio_tx_gain_db")?.drifted).toBe(true);
+    expect(rows.find((row) => row.key === "link_radio_tx_ctcss_hz")?.live).toBe("100 Hz");
   });
 });
 

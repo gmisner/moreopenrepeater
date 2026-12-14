@@ -537,7 +537,13 @@ export function Audio() {
                 <AudioDiagnosticsCard active={tab === "diagnostics"} />
               </Tabs.Panel>
               <Tabs.Panel value="link-check" pt="md">
-                <LinkCheckCard active={tab === "link-check"} />
+                <LinkCheckCard
+                  active={tab === "link-check"}
+                  linkValues={link.values}
+                  linkSaved={link.baseline}
+                  linkSettingsDirty={link.dirty}
+                  mixerLevels={levels}
+                />
               </Tabs.Panel>
             </>
           )}

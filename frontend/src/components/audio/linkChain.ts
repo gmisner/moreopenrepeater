@@ -1,6 +1,8 @@
-import type { AudioDiagnostics, LinkKeyup } from "./types";
+import type { AudioDiagnostics, LinkKeyup, LinkValues, SoundLevel } from "./types";
 
 export type StageState = "ok" | "warn" | "bad" | "blind" | "unknown";
+export type LinkSettingRow = { key: string; label: string; live: string; saved: string; drifted: boolean };
+export type LinkPeakSummary = { voice: string; toneOnly: string };
 export type Stage = { key: string; title: string; state: StageState; value: string; detail: string };
 export type Verdict = { tone: "green" | "yellow" | "red" | "gray"; title: string; detail: string };
 
@@ -133,6 +135,66 @@ export function linkVerdict(snapshot: AudioDiagnostics): Verdict {
   };
 }
 
+const LINK_SETTING_KEYS = [
+  "link_radio_tx_gain_db",
+  "link_radio_tx_ctcss_hz",
+  "link_radio_tx_ctcss_level_db",
+  "link_radio_output_device",
+  "link_radio_input_device",
+] as const satisfies readonly (keyof LinkValues)[];
+
+const LINK_SETTING_LABELS: Record<(typeof LINK_SETTING_KEYS)[number], string> = {
+  link_radio_tx_gain_db: "Transmit gain",
+  link_radio_tx_ctcss_hz: "Transmit CTCSS",
+  link_radio_tx_ctcss_level_db: "CTCSS level",
+  link_radio_output_device: "Transmit sound card",
+  link_radio_input_device: "Receive sound card",
+};
+
+function formatLinkSetting(key: (typeof LINK_SETTING_KEYS)[number], value: LinkValues[typeof key]): string {
+  if (key === "link_radio_tx_ctcss_hz") {
+    return value === "" || value == null ? "off" : `${value} Hz`;
+  }
+  if (key === "link_radio_tx_gain_db" || key === "link_radio_tx_ctcss_level_db") {
+    return `${value} dB`;
+  }
+  const device = String(value || "").trim();
+  return device || "System default";
+}
+
+/** Link settings that change how voice and tone leave the sound card, with live vs saved for spotting unsaved edits. */
+export function linkSettingRows(live: LinkValues, saved: LinkValues): LinkSettingRow[] {
+  return LINK_SETTING_KEYS.map((key) => {
+    const liveText = formatLinkSetting(key, live[key]);
+    const savedText = formatLinkSetting(key, saved[key]);
+    return {
+      key,
+      label: LINK_SETTING_LABELS[key],
+      live: liveText,
+      saved: savedText,
+      drifted: liveText !== savedText,
+    };
+  });
+}
+
+export function linkMixerLevels(levels: SoundLevel[]): SoundLevel[] {
+  return levels.filter((level) => level.side === "link_input" || level.side === "link_output");
+}
+
+/** The loudest voice block on the last key-up that carried voice, and what the last tone-only key-up measured. */
+export function linkPeakSummary(keyups: LinkKeyup[]): LinkPeakSummary {
+  const lastVoice = keyups.find((keyup) => keyup.result === "voice");
+  const lastToneOnly = keyups.find((keyup) => keyup.result === "no_voice");
+  return {
+    voice: lastVoice ? peakText(lastVoice) : "no voice key-up yet",
+    toneOnly: lastToneOnly
+      ? lastToneOnly.peak_db <= -100
+        ? "no voice (tone or carrier only)"
+        : peakText(lastToneOnly)
+      : "no tone-only key-up yet",
+  };
+}
+
 export const HARDWARE_CHECKS: { key: string; title: string; detail: string }[] = [
   {
     key: "second-radio",
@@ -162,16 +224,40 @@ export function linkReport(
   snapshot: AudioDiagnostics,
   checked: ReadonlySet<string>,
   generated: Date = new Date(snapshot.generated_at * 1000),
+  options: { settings?: LinkSettingRow[]; peaks?: LinkPeakSummary; mixerLevels?: SoundLevel[] } = {},
 ): string {
   const verdict = linkVerdict(snapshot);
   const offset = snapshot.meta.utc_offset_minutes;
+  const peaks = options.peaks ?? linkPeakSummary(snapshot.link_keyups);
   const lines = [
     `Link check, ${generated.toISOString()}`,
     verdict.title,
     verdict.detail,
     "",
+    `Peaks — last voice key-up: ${peaks.voice}; last tone-only key-up: ${peaks.toneOnly}`,
+    "",
     ...linkStages(snapshot).map((s) => `${s.title}: ${s.value} (${s.detail})`),
     "",
+  ];
+  if (options.settings?.length) {
+    lines.push(
+      "Link settings (live vs saved):",
+      ...options.settings.map((row) =>
+        row.drifted ? `${row.label}: live ${row.live}, saved ${row.saved}` : `${row.label}: ${row.live}`,
+      ),
+      "",
+    );
+  }
+  if (options.mixerLevels?.length) {
+    lines.push(
+      "Link sound card levels:",
+      ...options.mixerLevels.map((level) =>
+        `${level.side} ${level.control}: ${level.value}${level.saved ? "" : " (live, not saved in config)"}`,
+      ),
+      "",
+    );
+  }
+  lines.push(
     `Key-ups, newest first (the radio's clock is UTC${offset < 0 ? "-" : "+"}${Math.abs(offset) / 60}):`,
     ...snapshot.link_keyups.map(
       (k) =>
@@ -180,6 +266,6 @@ export function linkReport(
     "",
     "Checked by a person:",
     ...HARDWARE_CHECKS.map((c) => `[${checked.has(c.key) ? "x" : " "}] ${c.title}`),
-  ];
+  );
   return lines.join("\n");
 }

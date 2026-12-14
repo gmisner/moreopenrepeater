@@ -15,7 +15,39 @@ from typing import Optional
 
 import numpy as np
 
+from controller.events import CtcssStrengthSnapshot
+
 _BAND_HZ = (200.0, 3500.0)  # above CTCSS, inside a radio's audio passband
+
+
+def ctcss_strength_log_fields(
+    *,
+    required_tone_hz: Optional[float] = None,
+    required_tone_magnitude: Optional[float] = None,
+    strongest_sub300_hz: Optional[float] = None,
+    strongest_sub300_magnitude: Optional[float] = None,
+    decoded_ctcss_hz: Optional[float] = None,
+    strength: Optional[CtcssStrengthSnapshot] = None,
+) -> dict:
+    """Structured facts for receiver opening / access-denied events."""
+    if strength is not None:
+        required_tone_hz = strength.required_tone_hz
+        required_tone_magnitude = strength.required_tone_magnitude
+        strongest_sub300_hz = strength.strongest_sub300_hz
+        strongest_sub300_magnitude = strength.strongest_sub300_magnitude
+        decoded_ctcss_hz = strength.decoded_ctcss_hz
+    facts: dict = {}
+    if required_tone_hz is not None:
+        facts["require_ctcss_hz"] = required_tone_hz
+    if decoded_ctcss_hz is not None:
+        facts["ctcss_hz"] = decoded_ctcss_hz
+    if required_tone_magnitude is not None:
+        facts["required_tone_magnitude"] = round(required_tone_magnitude, 4)
+    if strongest_sub300_hz is not None:
+        facts["strongest_sub300_hz"] = round(strongest_sub300_hz, 1)
+    if strongest_sub300_magnitude is not None:
+        facts["strongest_sub300_magnitude"] = round(strongest_sub300_magnitude, 4)
+    return facts
 _PEAK_BINS = 2  # each side of the strongest bin counted as "at" that frequency
 
 
@@ -27,6 +59,10 @@ class ReceiverOpening:
     strongest_hz: Optional[float]  # None: nothing in the voice band
     tone_share: float  # 0-1: how much of the voice-band power was at strongest_hz
     ctcss_hz: Optional[float]
+    required_tone_hz: Optional[float]  # configured access tone, if any, when the carrier opened
+    required_tone_magnitude_peak: Optional[float]  # peak measured level at that frequency
+    strongest_sub300_hz: Optional[float]  # peak sub-300 Hz tone seen during the opening
+    strongest_sub300_magnitude_peak: Optional[float]
     dtmf_digits: str
     # Seconds since the repeater's own transmitter unkeyed when it opened;
     # 0.0 = while transmitting, None = not in the last minute.
@@ -38,23 +74,53 @@ class OpeningTracker:
         self._rate = sample_rate
         self.start(0.0, None)
 
-    def start(self, open_db: float, after_tx: Optional[float]) -> None:
+    def start(
+        self,
+        open_db: float,
+        after_tx: Optional[float],
+        *,
+        required_tone_hz: Optional[float] = None,
+        required_tone_magnitude: Optional[float] = None,
+        strongest_sub300_hz: Optional[float] = None,
+        strongest_sub300_magnitude: Optional[float] = None,
+    ) -> None:
         self._samples = 0
         self._open_db = open_db
         self._peak_db = -math.inf
         self._after_tx = after_tx
+        self._required_tone_hz = required_tone_hz
+        self._required_peak = required_tone_magnitude
+        self._sub300_hz_peak = strongest_sub300_hz
+        self._sub300_mag_peak = strongest_sub300_magnitude
         self._ctcss: Optional[float] = None
         self._digits: list[str] = []
         self._spectrum: Optional[np.ndarray] = None
         self._window: Optional[np.ndarray] = None
 
-    def feed(self, block: np.ndarray, block_db: float, ctcss_hz: Optional[float], digit: Optional[str]) -> None:
+    def feed(
+        self,
+        block: np.ndarray,
+        block_db: float,
+        ctcss_hz: Optional[float],
+        digit: Optional[str],
+        *,
+        required_tone_magnitude: Optional[float] = None,
+        strongest_sub300_hz: Optional[float] = None,
+        strongest_sub300_magnitude: Optional[float] = None,
+    ) -> None:
         self._samples += len(block)
         self._peak_db = max(self._peak_db, block_db)
         if self._ctcss is None:
             self._ctcss = ctcss_hz
         if digit is not None:
             self._digits.append(digit)
+        if required_tone_magnitude is not None:
+            self._required_peak = max(self._required_peak or required_tone_magnitude, required_tone_magnitude)
+        if strongest_sub300_magnitude is not None and (
+            self._sub300_mag_peak is None or strongest_sub300_magnitude >= self._sub300_mag_peak
+        ):
+            self._sub300_hz_peak = strongest_sub300_hz
+            self._sub300_mag_peak = strongest_sub300_magnitude
         if self._window is None or len(self._window) != len(block):
             if self._spectrum is not None:
                 return  # the block size changed mid-opening; keep the first size's spectrum
@@ -71,6 +137,10 @@ class OpeningTracker:
             strongest_hz=strongest,
             tone_share=share,
             ctcss_hz=self._ctcss,
+            required_tone_hz=self._required_tone_hz,
+            required_tone_magnitude_peak=self._required_peak,
+            strongest_sub300_hz=self._sub300_hz_peak,
+            strongest_sub300_magnitude_peak=self._sub300_mag_peak,
             dtmf_digits="".join(self._digits),
             after_tx=self._after_tx,
         )

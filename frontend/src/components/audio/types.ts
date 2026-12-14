@@ -71,6 +71,14 @@ export type GlitchCounter =
   | "input_overflows"
   | "output_underflows";
 
+export type CtcssToneStrength = {
+  require_ctcss_hz: number | null;
+  required_tone_magnitude: number | null;
+  strongest_sub300_hz: number | null;
+  strongest_sub300_magnitude: number | null;
+  decoded_ctcss_hz: number | null;
+};
+
 export type AudioGlitchEvent = {
   at: number;
   last_at: number;
@@ -119,6 +127,8 @@ export type AudioDiagnostics = {
   repeater: DiagnosticsSide & {
     cos_open: boolean;
     controller_state: string | null;
+    require_ctcss_hz: number | null;
+    ctcss_tone_strength: CtcssToneStrength | null;
     retry_in_seconds: number | null;
     lost_for_seconds: number | null;
     stream_restarts: number;

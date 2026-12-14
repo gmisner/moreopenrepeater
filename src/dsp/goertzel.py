@@ -151,11 +151,43 @@ class CTCSSDetector:
         self.feed(block)
         return self.decide()
 
+    def _window_magnitudes(self) -> Optional[list[float]]:
+        if len(self._buffer) < self._window:
+            return None
+        return list(np.abs(self._bins) * 2.0 / self._window)
+
+    def _analysis_buffer(self) -> Optional[np.ndarray]:
+        min_samples = max(self.sample_rate // 50, 1)  # one 20 ms block at 8 kHz; coarse but enough at COS open
+        if len(self._buffer) < min_samples:
+            return None
+        return self._buffer
+
+    def magnitude_at(self, freq_hz: float) -> Optional[float]:
+        """Normalized Goertzel magnitude at an exact frequency over available audio."""
+        block = self._analysis_buffer()
+        return None if block is None else goertzel_magnitude(block, self.sample_rate, freq_hz)
+
+    def strongest_below(self, max_hz: float = 300.0) -> tuple[Optional[float], Optional[float]]:
+        """The loudest standard CTCSS tone under `max_hz`, and its magnitude."""
+        block = self._analysis_buffer()
+        if block is None:
+            return None, None
+        best_hz: Optional[float] = None
+        best_mag = -1.0
+        for tone_hz in self.tones_hz:
+            if tone_hz >= max_hz:
+                continue
+            magnitude = goertzel_magnitude(block, self.sample_rate, tone_hz)
+            if magnitude > best_mag:
+                best_hz, best_mag = tone_hz, magnitude
+        return (best_hz, best_mag) if best_hz is not None else (None, None)
+
     def decide(self) -> Optional[float]:
         if len(self._buffer) < self._window:
             return self._locked_tone  # not enough data yet to resolve tones reliably
 
-        magnitudes = list(np.abs(self._bins) * 2.0 / self._window)
+        magnitudes = self._window_magnitudes()
+        assert magnitudes is not None
         best_index = max(range(len(magnitudes)), key=lambda i: magnitudes[i])
         best_tone = self.tones_hz[best_index]
         best_magnitude = magnitudes[best_index]

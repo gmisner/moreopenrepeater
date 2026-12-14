@@ -26,6 +26,11 @@ function sideState(side: Side): { label: string; color: string } {
   return { label: "Stopped", color: "yellow" };
 }
 
+function toneMagnitude(value: number | null | undefined): string {
+  if (value == null) return "—";
+  return value.toFixed(3);
+}
+
 function rateText(side: Side): string {
   const device = side.device_sample_rate ?? side.sample_rate;
   if (device == null) return "—";
@@ -225,6 +230,17 @@ export function AudioDiagnosticsCard({ active }: { active: boolean }) {
         ) : null}
         {repeater && link ? (
           <>
+            {repeater.require_ctcss_hz != null ? (
+              <Text size="sm">
+                {labeled(
+                  `Required CTCSS ${repeater.require_ctcss_hz} Hz — measured ${toneMagnitude(repeater.ctcss_tone_strength?.required_tone_magnitude)}`,
+                  <>
+                    Live Goertzel level at the required tone and the strongest standard tone under 300 Hz. A carrier that
+                    fails access should match what you see in the event log.
+                  </>,
+                )}
+              </Text>
+            ) : null}
             <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
               <SideCard
                 title="Repeater"

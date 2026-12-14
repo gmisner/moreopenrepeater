@@ -52,7 +52,7 @@ Listen is receive-only. There is no phone control that owns the transmitter.
 
 - Issue: [#486](https://github.com/gmisner/moreopenrepeater/issues/486)
 - Parent research: [#393](https://github.com/gmisner/moreopenrepeater/issues/393)
-- ARC Command epic [#521](https://github.com/gmisner/moreopenrepeater/issues/521) and proposed ADR
+- ARC Command epic [#521](https://github.com/gmisner/moreopenrepeater/issues/521) and accepted ADR
   [0017](../adr/0017-arc-command-mobile-clients.md) ([#522](https://github.com/gmisner/moreopenrepeater/issues/522)) —
-  **native dispatch is not approved**; this PWA path stays the supported baseline.
+  **SwiftUI dispatch is separate**; this PWA stays the lightweight baseline.
 - UI rules: [dashboard-ui.md](../agents/dashboard-ui.md)

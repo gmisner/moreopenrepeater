@@ -1,12 +1,12 @@
 # ARC Command mobile — research inventory (#522)
 
-Status: research companion to proposed ADR
-[0017](../adr/0017-arc-command-mobile-clients.md). Parent epic
+Status: research companion to **accepted** ADR
+[0017](../adr/0017-arc-command-mobile-clients.md) (2026-12-14). Parent epic
 [#521](https://github.com/gmisner/moreopenrepeater/issues/521). Issue
 [#522](https://github.com/gmisner/moreopenrepeater/issues/522).
 
-This note is an **inventory only**; normative product choices stay in the
-ADR (Proposed until maintainer approval).
+This note is an **inventory only**; normative product choices are in ADR 0017.
+Client wire details: [#523](https://github.com/gmisner/moreopenrepeater/issues/523).
 
 ## Issue and ADR map
 
@@ -15,9 +15,10 @@ ADR (Proposed until maintainer approval).
 | Inter-site protocol (OIRP → Arc) | [#393](https://github.com/gmisner/moreopenrepeater/issues/393) | [0010](../adr/0010-arc-inter-repeater-protocol.md)–[0016](../adr/0016-openarc-oem-kit-legal.md), [arc.md](../contracts/arc.md) | Protocol ADRs **accepted**; module **disabled by default**, not production RF |
 | Modular migration | [#221](https://github.com/gmisner/moreopenrepeater/issues/221) | (parent epic) | Core/autonomy invariants apply to any mobile TX path |
 | Phone/iPad operator v1 (shipped surface) | [#486](https://github.com/gmisner/moreopenrepeater/issues/486) | [mobile-operator-client.md](mobile-operator-client.md) | **PWA chosen**; spike verified 2026-12-12 |
-| ARC Command product (iPhone + iPad) | [#521](https://github.com/gmisner/moreopenrepeater/issues/521) | [0017](../adr/0017-arc-command-mobile-clients.md) | Discovery / ADR only in #522 |
-| Client wire contracts (future) | [#523](https://github.com/gmisner/moreopenrepeater/issues/523) | TBD | Blocked on ADR approval |
-| UI kit (future) | [#526](https://github.com/gmisner/moreopenrepeater/issues/526) | TBD | Blocked on ADR approval |
+| ARC Command product (iPhone + iPad) | [#521](https://github.com/gmisner/moreopenrepeater/issues/521) | [0017](../adr/0017-arc-command-mobile-clients.md) | ADR **accepted** 2026-12-14 (#522) |
+| ARC Command Hub (sidecar) | #221 / #523+ | ADR 0017 decision 4 | Self-hostable multi-site; not FastAPI real-time media |
+| Client wire contracts | [#523](https://github.com/gmisner/moreopenrepeater/issues/523) | TBD | **Unblocked** |
+| UI kit | [#526](https://github.com/gmisner/moreopenrepeater/issues/526) | TBD | **Unblocked** |
 
 ## Shipped operator-mobile surface (#486)
 
@@ -28,7 +29,7 @@ ADR (Proposed until maintainer approval).
 | Live listen (receive-only) | Listen routes + existing API audio stream | Max listeners, drop-behind behavior per `docs/docker.md` |
 | Auth / roles | Existing dashboard login + API tokens | No phone-only PTT owner |
 | Arc status (read) | `GET /api/arc`, dashboard `/arc` | Same PWA; not a native Arc peer |
-| Hub multi-site view | Sites + per-site tokens | Poll remotes; not ARC Command dispatch yet |
+| Dashboard Sites hub | Sites + per-site tokens | PWA poll remotes; distinct from **ARC Command Hub** sidecar (ADR 0017) |
 
 Follow-on listen polish: #490–#496 (per #486).
 

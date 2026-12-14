@@ -6,10 +6,19 @@ public struct ArcPTTControl: View {
 
     public let phase: ArcPTTPhase
     public let isInteractive: Bool
+    public let onPress: (() -> Void)?
+    public let onRelease: (() -> Void)?
 
-    public init(phase: ArcPTTPhase, isInteractive: Bool = false) {
+    public init(
+        phase: ArcPTTPhase,
+        isInteractive: Bool = false,
+        onPress: (() -> Void)? = nil,
+        onRelease: (() -> Void)? = nil
+    ) {
         self.phase = phase
         self.isInteractive = isInteractive
+        self.onPress = onPress
+        self.onRelease = onRelease
     }
 
     public var body: some View {
@@ -37,8 +46,19 @@ public struct ArcPTTControl: View {
             }
             .buttonStyle(.plain)
             .disabled(!isInteractive || phase == .offline || phase == .stale)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        guard isInteractive else { return }
+                        onPress?()
+                    }
+                    .onEnded { _ in
+                        guard isInteractive else { return }
+                        onRelease?()
+                    }
+            )
             .accessibilityLabel(phase.accessibilityLabel)
-            .accessibilityHint(isInteractive ? "Sample fixture control" : "Disabled in concept preview")
+            .accessibilityHint(isInteractive ? "Hold to request transmit" : "Disabled in concept preview")
 
             statusRow
         }

@@ -24,6 +24,7 @@ public struct ArcSessionSnapshot: Equatable, Sendable {
     public var welcome: HubWelcome?
     public var sessionLeaseToken: String?
     public var sessionAffinityID: String?
+    public var sessionScopes: Set<LeaseScope>
     public var ptt: ArcPTTPresentationPhase
     public var channelStates: [String: ChannelState]
     public var inboundDropped: Int
@@ -34,6 +35,7 @@ public struct ArcSessionSnapshot: Equatable, Sendable {
         welcome: HubWelcome? = nil,
         sessionLeaseToken: String? = nil,
         sessionAffinityID: String? = nil,
+        sessionScopes: Set<LeaseScope> = [],
         ptt: ArcPTTPresentationPhase = .idle,
         channelStates: [String: ChannelState] = [:],
         inboundDropped: Int = 0,
@@ -43,6 +45,7 @@ public struct ArcSessionSnapshot: Equatable, Sendable {
         self.welcome = welcome
         self.sessionLeaseToken = sessionLeaseToken
         self.sessionAffinityID = sessionAffinityID
+        self.sessionScopes = sessionScopes
         self.ptt = ptt
         self.channelStates = channelStates
         self.inboundDropped = inboundDropped

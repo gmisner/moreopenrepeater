@@ -38,6 +38,8 @@ def _repeater(status: dict, glitches: list[dict], controller_state: Optional[str
         "cos_open": bool(status.get("cos_open", False)),
         "transmitting": bool(status.get("transmitting", False)),
         "controller_state": controller_state,
+        "require_ctcss_hz": status.get("require_ctcss_hz"),
+        "ctcss_tone_strength": status.get("ctcss_tone_strength"),
         **_counters(status),
         "retry_in_seconds": status.get("retry_in_seconds"),
         "lost_for_seconds": status.get("lost_for_seconds"),

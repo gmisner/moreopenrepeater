@@ -26,7 +26,7 @@ from typing import Callable, Literal, Optional
 
 import numpy as np
 
-from controller.events import COSChanged, ControllerEvent, CTCSSChanged, DTMFDigit, ToneBurst
+from controller.events import COSChanged, ControllerEvent, CTCSSChanged, CtcssStrengthSnapshot, DTMFDigit, ToneBurst
 from dsp.emphasis import emphasis_kernel
 from dsp.goertzel import CTCSSDetector, DTMFDetector, ToneBurstDetector
 from playout.wav import lowpass_kernel
@@ -72,6 +72,7 @@ class ProcessorSettings:
     squelch_tail_ms: float = 0.0  # cut this much received audio from the end of each transmission
     tx_delay_ms: float = 0.0  # silence after keying up, before any audio
     tone_burst_ms: Optional[float] = None  # detect (and mute) 1750 Hz access bursts this long; None = off
+    require_ctcss_hz: Optional[float] = None  # access gate; strengths are measured when this is set
     rx_deemphasis: bool = False
     tx_preemphasis: bool = False
 
@@ -166,6 +167,7 @@ class AudioProcessor:
         self._was_playing = False
         self._vox_deaf_samples = 0
         self._opening = OpeningTracker(settings.sample_rate)
+        self._ctcss_strength: Optional[CtcssStrengthSnapshot] = None
         # Called on the audio thread when the carrier drops.
         self.on_opening: Optional[Callable[[ReceiverOpening], None]] = None
 
@@ -173,6 +175,11 @@ class AudioProcessor:
     def repeating_voice(self) -> bool:
         """A local user is being repeated (what the links are sent)."""
         return self.cos_open and self._repeating
+
+    @property
+    def ctcss_strength(self) -> Optional[CtcssStrengthSnapshot]:
+        """Latest measured sub-audible strengths when a tone is required."""
+        return self._ctcss_strength
 
     # -- controls (service thread) -----------------------------------------
 
@@ -259,9 +266,20 @@ class AudioProcessor:
         cos = self._carrier(block)
         if cos != self.cos_open:
             self.cos_open = cos
-            events.append(COSChanged(active=cos))
             if cos:
-                self._opening.start(self.rx_level_db, self._after_tx())
+                self._refresh_ctcss_strength(self.ctcss_hz)
+            strength = self._ctcss_strength if cos else None
+            events.append(COSChanged(active=cos, ctcss_strength=strength))
+            if cos:
+                required = self.settings.require_ctcss_hz
+                self._opening.start(
+                    self.rx_level_db,
+                    self._after_tx(),
+                    required_tone_hz=required,
+                    required_tone_magnitude=strength.required_tone_magnitude if strength else None,
+                    strongest_sub300_hz=strength.strongest_sub300_hz if strength else None,
+                    strongest_sub300_magnitude=strength.strongest_sub300_magnitude if strength else None,
+                )
             else:
                 self._delay.mute_last(self._tail_blocks(len(block)))
                 if self.on_opening is not None:
@@ -275,7 +293,16 @@ class AudioProcessor:
         else:
             self._blocks_since_digit += 1
         if self.cos_open:
-            self._opening.feed(block, self.rx_level_db, self.ctcss_hz, digit)
+            strength = self._ctcss_strength
+            self._opening.feed(
+                block,
+                self.rx_level_db,
+                self.ctcss_hz,
+                digit,
+                required_tone_magnitude=strength.required_tone_magnitude if strength else None,
+                strongest_sub300_hz=strength.strongest_sub300_hz if strength else None,
+                strongest_sub300_magnitude=strength.strongest_sub300_magnitude if strength else None,
+            )
         self._mute_dtmf(digit)
         if self._detect_burst(block):
             events.append(ToneBurst())
@@ -420,7 +447,23 @@ class AudioProcessor:
         if self._ctcss_blocks < _CTCSS_ANALYZE_EVERY_BLOCKS:
             return self.ctcss_hz
         self._ctcss_blocks = 0
-        return self._ctcss.decide()
+        decided = self._ctcss.decide()
+        self._refresh_ctcss_strength(decided)
+        return decided
+
+    def _refresh_ctcss_strength(self, decoded_hz: Optional[float]) -> None:
+        required = self.settings.require_ctcss_hz
+        if required is None:
+            self._ctcss_strength = None
+            return
+        sub_hz, sub_mag = self._ctcss.strongest_below()
+        self._ctcss_strength = CtcssStrengthSnapshot(
+            required_tone_hz=required,
+            required_tone_magnitude=self._ctcss.magnitude_at(required),
+            strongest_sub300_hz=sub_hz,
+            strongest_sub300_magnitude=sub_mag,
+            decoded_ctcss_hz=decoded_hz,
+        )
 
     def _carrier(self, block: np.ndarray) -> bool:
         source = self.settings.cos_source

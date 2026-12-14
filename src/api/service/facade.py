@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import Callable, Optional, Union
 
 from controller.announcements import Announcement, AnnouncementScheduler
+from audio_io.openings import ctcss_strength_log_fields
 from controller.events import (
     AssertPTT,
     CodedCommand,
@@ -23,6 +24,7 @@ from controller.events import (
     CTCSSChanged,
     ControllerCommand,
     ControllerEvent,
+    CtcssStrengthSnapshot,
     DialPatch,
     DTMFDigit,
     HangupPatch,
@@ -410,8 +412,18 @@ class RepeaterService:
     def handle_audio_events(self, events: list[ControllerEvent]) -> None:
         """Carrier / CTCSS / DTMF detected by the live audio engine."""
         commands: list[ControllerCommand] = []
+        config = self.config
         for event in events:
+            access_denied = False
+            denied_strength: Optional[CtcssStrengthSnapshot] = None
             if isinstance(event, COSChanged):
+                if event.active:
+                    access_denied = (
+                        config.require_ctcss_hz is not None
+                        and config.transmitter_enabled
+                        and not self.controller.local_access_granted
+                    )
+                    denied_strength = event.ctcss_strength
                 self.cos_active = event.active
             elif isinstance(event, CTCSSChanged):
                 self.ctcss_hz = event.tone_hz
@@ -420,6 +432,25 @@ class RepeaterService:
                 log_event(_logger, logging.INFO, "dtmf.digit_received", "DTMF digit received")
                 self._pass_digit_to_call(event.digit)
             commands += self.controller.handle_event(event, self._clock())
+            if access_denied:
+                strength = denied_strength or CtcssStrengthSnapshot(
+                    required_tone_hz=config.require_ctcss_hz,
+                    required_tone_magnitude=None,
+                    strongest_sub300_hz=None,
+                    strongest_sub300_magnitude=None,
+                    decoded_ctcss_hz=self.ctcss_hz,
+                )
+                required = strength.required_tone_hz or config.require_ctcss_hz
+                measured = strength.required_tone_magnitude
+                measured_text = f"{measured:.3f}" if measured is not None else "—"
+                log_event(
+                    logging.getLogger("moreopenrepeater.receiver"),
+                    logging.INFO,
+                    "receiver.access_denied",
+                    f"carrier without access: tone required {required:g} Hz, measured {measured_text}",
+                    **ctcss_strength_log_fields(strength=strength),
+                    facts_in_text=False,
+                )
         self._apply_commands(commands)
 
     def tick(self) -> None:

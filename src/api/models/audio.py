@@ -123,6 +123,14 @@ class LinkAudioResponse(BaseModel):
     node: Optional[str]
     keyed: bool
 
+class CtcssToneStrength(BaseModel):
+    require_ctcss_hz: Optional[float]
+    required_tone_magnitude: Optional[float]
+    strongest_sub300_hz: Optional[float]
+    strongest_sub300_magnitude: Optional[float]
+    decoded_ctcss_hz: Optional[float]
+
+
 class ReceiverOpeningResponse(BaseModel):
     started_at: float
     duration: float
@@ -131,6 +139,10 @@ class ReceiverOpeningResponse(BaseModel):
     strongest_hz: Optional[float]
     tone_share: float
     ctcss_hz: Optional[float]
+    required_tone_hz: Optional[float] = None
+    required_tone_magnitude_peak: Optional[float] = None
+    strongest_sub300_hz: Optional[float] = None
+    strongest_sub300_magnitude_peak: Optional[float] = None
     dtmf_digits: str
     after_tx: Optional[float]  # 0 = while the repeater was transmitting; None = not in the last minute
 
@@ -158,6 +170,8 @@ class AudioEngineResponse(BaseModel):
     rx_level_db: float
     cos_open: bool
     ctcss_hz: Optional[float]
+    require_ctcss_hz: Optional[float] = None
+    ctcss_tone_strength: Optional[CtcssToneStrength] = None
     transmitting: bool
     dropped_input_blocks: int
     starved_output_blocks: int
@@ -186,6 +200,8 @@ class AudioDiagnosticsCounters(BaseModel):
 class AudioDiagnosticsRepeater(AudioDiagnosticsCounters):
     cos_open: bool
     controller_state: Optional[str]
+    require_ctcss_hz: Optional[float] = None
+    ctcss_tone_strength: Optional[CtcssToneStrength] = None
     retry_in_seconds: Optional[float]
     lost_for_seconds: Optional[float]
     stream_restarts: int = 0  # times the audio was reopened (tried again) after a drop, since the core started

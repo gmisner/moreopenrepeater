@@ -153,6 +153,11 @@ class RepeaterController:
         return self._burst_until is not None
 
     @property
+    def local_access_granted(self) -> bool:
+        """Whether the configured access mode would let a local carrier key the repeater."""
+        return self._access_ok
+
+    @property
     def locked_out(self) -> bool:
         return self._locked_out
 

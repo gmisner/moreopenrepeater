@@ -56,6 +56,8 @@ function snapshot(keyups: LinkKeyup[], link: Partial<AudioDiagnostics["linked_ra
       ...side,
       cos_open: false,
       controller_state: "idle",
+      require_ctcss_hz: null,
+      ctcss_tone_strength: null,
       retry_in_seconds: null,
       lost_for_seconds: null,
       stream_restarts: 0,

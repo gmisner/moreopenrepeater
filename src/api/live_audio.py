@@ -34,7 +34,7 @@ import numpy as np
 from audio_io.capture import capture_input
 from audio_io.cm108 import CM108Interface, LinuxHidrawDevice, find_interfaces
 from audio_io.engine import GLITCH_COUNTERS, AudioEngine
-from audio_io.openings import ReceiverOpening
+from audio_io.openings import ReceiverOpening, ctcss_strength_log_fields
 from audio_io.patch import LinkAudio, PatchAudio
 from audio_io.pi_gpio import GpioLine, open_header_pin
 from audio_io.processor import AudioProcessor, ProcessorSettings
@@ -109,6 +109,15 @@ def describe_opening(opening: ReceiverOpening) -> str:
     if opening.strongest_hz is not None:
         parts.append(f"strongest {opening.strongest_hz:.0f} Hz ({opening.tone_share:.0%} of the audio)")
     parts.append(f"CTCSS {opening.ctcss_hz:g} Hz" if opening.ctcss_hz is not None else "no CTCSS")
+    if opening.required_tone_hz is not None:
+        measured = opening.required_tone_magnitude_peak
+        measured_text = f"{measured:.3f}" if measured is not None else "—"
+        parts.append(f"tone required {opening.required_tone_hz:g} Hz, measured {measured_text}")
+        if opening.strongest_sub300_hz is not None and opening.strongest_sub300_magnitude_peak is not None:
+            parts.append(
+                f"strongest sub-300 Hz {opening.strongest_sub300_hz:g} Hz "
+                f"({opening.strongest_sub300_magnitude_peak:.3f})"
+            )
     if opening.dtmf_digits:
         parts.append(f"DTMF {opening.dtmf_digits}")
     if opening.after_tx == 0.0:
@@ -323,6 +332,7 @@ class LiveAudio:
                 setattr(settings, field, getattr(config, field))
             settings.local_repeat = config.node_mode == "repeater"
             settings.tone_burst_ms = _tone_burst_ms(config)
+            settings.require_ctcss_hz = config.require_ctcss_hz
             self.engine.set_max_transmit_seconds(repeater_transmit_limit(config))
 
     def status(self) -> dict:
@@ -345,6 +355,18 @@ class LiveAudio:
             "rx_level_db": processor.rx_level_db if processor else -120.0,
             "cos_open": processor.cos_open if processor else False,
             "ctcss_hz": processor.ctcss_hz if processor else None,
+            "require_ctcss_hz": config.require_ctcss_hz,
+            "ctcss_tone_strength": (
+                None
+                if processor is None or processor.ctcss_strength is None
+                else {
+                    "require_ctcss_hz": processor.ctcss_strength.required_tone_hz,
+                    "required_tone_magnitude": processor.ctcss_strength.required_tone_magnitude,
+                    "strongest_sub300_hz": processor.ctcss_strength.strongest_sub300_hz,
+                    "strongest_sub300_magnitude": processor.ctcss_strength.strongest_sub300_magnitude,
+                    "decoded_ctcss_hz": processor.ctcss_strength.decoded_ctcss_hz,
+                }
+            ),
             "transmitting": engine.transmitting if engine else False,
             **(engine.glitch_counts() if engine else dict.fromkeys(GLITCH_COUNTERS, 0)),
             "hardware_ptt": self.hardware_ptt,
@@ -598,9 +620,22 @@ class LiveAudio:
         entry = {**dataclasses.asdict(opening), "started_at": self._clock() - opening.duration}
         self.openings.append(entry)
         log_event(
-            _receiver_logger, logging.INFO, "receiver.opened", f"receiver opened: {describe_opening(opening)}",
-            duration_s=round(opening.duration, 2), open_dbfs=round(opening.open_db, 1), peak_dbfs=round(opening.peak_db, 1),
-            ctcss_hz=opening.ctcss_hz, after_tx_s=opening.after_tx, facts_in_text=False,
+            _receiver_logger,
+            logging.INFO,
+            "receiver.opened",
+            f"receiver opened: {describe_opening(opening)}",
+            duration_s=round(opening.duration, 2),
+            open_dbfs=round(opening.open_db, 1),
+            peak_dbfs=round(opening.peak_db, 1),
+            ctcss_hz=opening.ctcss_hz,
+            after_tx_s=opening.after_tx,
+            **ctcss_strength_log_fields(
+                required_tone_hz=opening.required_tone_hz,
+                required_tone_magnitude=opening.required_tone_magnitude_peak,
+                strongest_sub300_hz=opening.strongest_sub300_hz,
+                strongest_sub300_magnitude=opening.strongest_sub300_magnitude_peak,
+            ),
+            facts_in_text=False,
         )
 
     def _on_stream_dead(self, generation: int) -> None:
@@ -728,6 +763,7 @@ class LiveAudio:
                 cos_source="external" if cos_source in HARDWARE_COS else cos_source,
                 local_repeat=config.node_mode == "repeater",
                 tone_burst_ms=_tone_burst_ms(config),
+                require_ctcss_hz=config.require_ctcss_hz,
                 **{field: getattr(config, field) for field in _LIVE_FIELDS},
             )
         )

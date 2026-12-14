@@ -500,7 +500,8 @@ keeps its readable text line in the log file exactly as before:
 | `ptt.released_after_failures` | critical | `blocks`; `error_code` `audio.process`. The audio processor failed 5 blocks in a row while the transmitter was keyed, so the engine unkeyed it itself. It keys again if the controller still wants to transmit and processing recovers |
 | `audio.glitch` | info | `counter`, `count`, `state`, `transmitting` |
 | `audio.engine_started`, `audio.engine_stopped`, `audio.stream_died` | info, info, error | rates for the first; `reason` for the last: `inactive` (PortAudio said the stream stopped) or `no_audio` (it still looked active but delivered nothing for 1.5 s, which is what a USB drop usually looks like) |
-| `receiver.opened` | info | `duration_s`, `open_dbfs`, `peak_dbfs`, `ctcss_hz`, `after_tx_s` (never DTMF digits) |
+| `receiver.opened` | info | `duration_s`, `open_dbfs`, `peak_dbfs`, `ctcss_hz`, `after_tx_s`; when a tone is required, also `require_ctcss_hz`, `required_tone_magnitude`, `strongest_sub300_hz`, `strongest_sub300_magnitude` (never DTMF digits) |
+| `receiver.access_denied` | info | Carrier opened without access: same tone-strength fields as `receiver.opened`, plus `ctcss_hz` when decoded |
 | `dtmf.digit_received` | info | none: that a digit arrived, never which one (it could be part of a PIN or a code) |
 | `command.applied` | info | `command`: the name of a `core.command` the API sent, never its parameters |
 | `command.refused` | warning | `command`; `error_code` says why (`command.simulation_disabled`, `command.unknown_clip`, `command.queue_full`, ...) |

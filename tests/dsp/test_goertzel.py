@@ -38,6 +38,20 @@ def test_ctcss_detector_unlocks_on_silence():
     assert results[-1] is None
 
 
+def test_ctcss_detector_reports_magnitude_at_the_required_frequency():
+    tone_hz = 131.8
+    signal = ctcss_tone(tone_hz, SAMPLE_RATE, SAMPLE_RATE * 2, amplitude=0.4)
+
+    detector = CTCSSDetector(sample_rate=SAMPLE_RATE)
+    for block in _blocks(signal):
+        detector.feed(block)
+
+    measured = detector.magnitude_at(tone_hz)
+    sub_hz, sub_mag = detector.strongest_below()
+    assert measured is not None and measured > 0.3
+    assert sub_hz == tone_hz and sub_mag == pytest.approx(measured, rel=1e-6)
+
+
 def test_ctcss_detector_ignores_random_noise():
     rng = np.random.default_rng(seed=0)
     noise = rng.normal(scale=0.01, size=SAMPLE_RATE)

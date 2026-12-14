@@ -11,10 +11,22 @@ from typing import Optional, Union
 
 
 @dataclass(frozen=True)
+class CtcssStrengthSnapshot:
+    """Measured sub-audible tone levels at a moment (no audio content)."""
+
+    required_tone_hz: Optional[float]
+    required_tone_magnitude: Optional[float]
+    strongest_sub300_hz: Optional[float]
+    strongest_sub300_magnitude: Optional[float]
+    decoded_ctcss_hz: Optional[float]
+
+
+@dataclass(frozen=True)
 class COSChanged:
     """Local carrier-operated squelch state changed."""
 
     active: bool
+    ctcss_strength: Optional[CtcssStrengthSnapshot] = None
 
 
 @dataclass(frozen=True)

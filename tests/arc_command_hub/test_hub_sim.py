@@ -5,19 +5,15 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import pytest
-
 from arc_command_hub.hub import CommandHub
 from arc_command_hub.mock_sites import MockSiteDirectory
 from contracts.arc_command_client import (
     ACTIVE_TX_LEASE_TTL_S,
-    ClientHello,
     HubWelcome,
     LeaseScope,
     SessionLeaseDenied,
     SessionLeaseGrant,
     TxDecision,
-    TxRequest,
     TxStatus,
 )
 

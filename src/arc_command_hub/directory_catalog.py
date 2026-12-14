@@ -6,7 +6,7 @@ from datetime import datetime
 from contracts.arc_command_client import ChannelRef, ChannelState
 
 from .auth import AuthenticatedPrincipal
-from .mock_sites import site_id_from_channel
+from .mock_sites import MockSiteDirectory, site_id_from_channel
 
 
 def lab_channel_catalog(*, site_ids: tuple[str, ...], hub_id: str, now: datetime) -> list[ChannelRef]:
@@ -94,7 +94,7 @@ def filter_directory_for_principal(
     return scoped
 
 
-def channel_row_state(channel_id: str, sites: "MockSiteDirectory", hub_monotonic_s: float) -> ChannelState:
+def channel_row_state(channel_id: str, sites: MockSiteDirectory, hub_monotonic_s: float) -> ChannelState:
     return sites.channel_state(channel_id, hub_monotonic_s)
 
 

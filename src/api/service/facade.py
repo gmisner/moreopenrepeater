@@ -42,7 +42,7 @@ from wx.nws import WeatherAlert
 from ..activity import ActivityRecorder
 from ..persistence import StateStore
 from .config_persist import ConfigPersistence
-from .core_handle import CommandRefused
+from .core_handle import CommandRefused, CoreUnavailable
 from .links import LinkSupport
 from .patch import PatchSupport
 from .programming import Programming
@@ -571,6 +571,11 @@ class RepeaterService:
     def defer_announcement(self, clip: str, *, on_linked_radio: bool = False) -> None:
         self._programming.defer_announcement(clip, on_linked_radio=on_linked_radio)
 
+
+    def hardware_status(self, name: str) -> dict:
+        raise CoreUnavailable(
+            "in-process services read hardware through their runtime parts, not hardware_status"
+        )
 
     def export_snapshot(self) -> dict:
         return self._config.export_snapshot()

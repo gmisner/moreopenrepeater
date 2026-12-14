@@ -98,9 +98,10 @@ class SoundLevelResponse(BaseModel):
     control: str
     min: int
     max: int
-    value: int
+    value: int  # live on the sound card now
     db: Optional[float]
-    saved: bool  # set again whenever the engine opens the card
+    saved_value: Optional[int] = None  # in RepeaterConfig; re-applied on audio start
+    saved: bool  # live matches saved_value when one is stored
     kind: Literal["volume", "switch"] = "volume"  # ALSA switch (e.g. Auto Gain Control)
 
 

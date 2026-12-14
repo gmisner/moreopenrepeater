@@ -188,15 +188,15 @@ def test_levels_route_lists_each_sides_volumes_and_whether_theyre_saved():
     assert body["levels"] == [
         {
             "side": "input", "card": 2, "control": "Mic", "min": 0, "max": 35,
-            "value": 30, "db": 18.0, "saved": False, "kind": "volume",
+            "value": 30, "db": 18.0, "saved_value": None, "saved": True, "kind": "volume",
         },
         {
             "side": "input", "card": 2, "control": "Auto Gain Control", "min": 0, "max": 1,
-            "value": 1, "db": None, "saved": False, "kind": "switch",
+            "value": 1, "db": None, "saved_value": None, "saved": True, "kind": "switch",
         },
         {
             "side": "output", "card": 2, "control": "Speaker", "min": 0, "max": 37,
-            "value": 14, "db": -23.0, "saved": True, "kind": "volume",
+            "value": 14, "db": -23.0, "saved_value": 14, "saved": True, "kind": "volume",
         },
     ]
 
@@ -210,7 +210,9 @@ def test_setting_a_level_changes_the_card_and_saves_it():
     assert card.value("Mic", "capture") == 25 and card.value("Mic", "playback") == 16
     assert service.saved_config.audio_input_levels == {"Mic": 25}
     mic = next(level for level in response.json()["levels"] if level["control"] == "Mic")
-    assert (mic["value"], mic["db"], mic["saved"], mic["kind"]) == (25, 13.0, True, "volume")
+    assert (mic["value"], mic["db"], mic["saved_value"], mic["saved"], mic["kind"]) == (
+        25, 13.0, 25, True, "volume",
+    )
 
 
 def test_auto_gain_control_is_a_saved_switch():
@@ -222,7 +224,7 @@ def test_auto_gain_control_is_a_saved_switch():
     assert card.switches["Auto Gain Control"] == 0
     assert service.saved_config.audio_input_levels == {"Auto Gain Control": 0}
     agc = next(level for level in response.json()["levels"] if level["control"] == "Auto Gain Control")
-    assert (agc["value"], agc["kind"], agc["saved"]) == (0, "switch", True)
+    assert (agc["value"], agc["kind"], agc["saved_value"], agc["saved"]) == (0, "switch", 0, True)
 
 
 def test_a_level_past_the_controls_range_is_clamped():
@@ -338,11 +340,51 @@ def test_link_radio_levels_appear_when_its_devices_are_set():
 
     body = client.get("/api/audio/levels").json()
 
-    sides = {(level["side"], level["control"], level["card"], level["saved"]) for level in body["levels"]}
-    assert ("input", "Mic", 2, False) in sides
-    assert ("output", "Speaker", 2, False) in sides
-    assert ("link_input", "Mic", 3, False) in sides
-    assert ("link_output", "Speaker", 3, True) in sides
+    sides = {
+        (level["side"], level["control"], level["card"], level["saved_value"], level["saved"])
+        for level in body["levels"]
+    }
+    assert ("input", "Mic", 2, None, True) in sides
+    assert ("output", "Speaker", 2, None, True) in sides
+    assert ("link_input", "Mic", 3, None, True) in sides
+    assert ("link_output", "Speaker", 3, 14, True) in sides
+
+
+def test_live_mixer_levels_are_compared_to_saved_config():
+    cards = TwoCards()
+    client, _, _ = make_client(
+        config=RepeaterConfig(
+            callsign="W1AW",
+            audio_input_device=CM108,
+            audio_output_device=CM108,
+            link_radio_input_device=LINK,
+            link_radio_output_device=LINK,
+            link_radio_output_levels={"Speaker": 22},
+        ),
+        amixer=cards,
+    )
+    # Raised outside the dashboard; config still says 22.
+    cards.cards[3].volumes["Speaker"]["playback"][2] = 34
+
+    body = client.get("/api/audio/levels").json()
+    link_speaker = next(
+        level for level in body["levels"] if level["side"] == "link_output" and level["control"] == "Speaker"
+    )
+
+    assert link_speaker["value"] == 34
+    assert link_speaker["saved_value"] == 22
+    assert link_speaker["saved"] is False
+
+    revert = client.put(
+        "/api/audio/levels", json={"side": "link_output", "control": "Speaker", "value": 22}
+    )
+
+    assert revert.status_code == 200
+    assert cards.cards[3].value("Speaker", "playback") == 22
+    reverted = next(
+        level for level in revert.json()["levels"] if level["side"] == "link_output" and level["control"] == "Speaker"
+    )
+    assert reverted["value"] == 22 and reverted["saved"] is True
 
 
 def test_setting_a_link_level_saves_on_the_link_fields():

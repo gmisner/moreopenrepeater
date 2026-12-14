@@ -37,6 +37,8 @@ _RESTART_FIELDS = (
 
 def setup_problem(config: RepeaterConfig) -> Optional[str]:
     """Why these settings can't run the monitor, or None."""
+    if not (config.monitor_input_device or "").strip():
+        return "Pick an input device for the monitor."
     if config.audio_enabled and config.monitor_input_device == config.audio_input_device:
         return "The monitor needs its own input device, not the repeater's receiver."
     if config.monitor_squelch == "gpio":

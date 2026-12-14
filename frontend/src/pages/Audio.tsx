@@ -74,6 +74,7 @@ export function Audio() {
   const [levelNotes, setLevelNotes] = useState<string[]>([]);
   const [previewBusy, setPreviewBusy] = useState<string | null>(null);
   const [levelsSaving, setLevelsSaving] = useState(false);
+  const [levelActionKey, setLevelActionKey] = useState<string | null>(null);
   const [testIdBusy, setTestIdBusy] = useState<"local" | "link" | null>(null);
   const [testPttBusy, setTestPttBusy] = useState<"local" | "link" | null>(null);
   const [scoreBusy, setScoreBusy] = useState(false);
@@ -231,7 +232,11 @@ export function Audio() {
     sounds.setField("courtesy_tone_custom", serializeCustomTone(next));
   };
 
+  const levelKey = (level: SoundLevel) => `${level.side}-${level.control}-${level.card}`;
+
   const setLevel = async (level: SoundLevel, value: number) => {
+    const key = levelKey(level);
+    setLevelActionKey(key);
     try {
       const body = await api<{ levels: SoundLevel[]; notes: string[] }>("/api/audio/levels", {
         method: "PUT",
@@ -242,13 +247,20 @@ export function Audio() {
     } catch (error) {
       notifyError(error);
       void loadLevels();
+    } finally {
+      setLevelActionKey((prev) => (prev === key ? null : prev));
     }
+  };
+
+  const revertLevel = async (level: SoundLevel) => {
+    if (level.saved_value == null) return;
+    await setLevel(level, level.saved_value);
   };
 
   const saveUnsavedLevels = async () => {
     setLevelsSaving(true);
     try {
-      for (const level of levels.filter((item) => !item.saved)) {
+      for (const level of levels.filter((item) => item.saved_value != null && !item.saved)) {
         await api("/api/audio/levels", {
           method: "PUT",
           json: { side: level.side, control: level.control, value: level.value },
@@ -302,7 +314,7 @@ export function Audio() {
   const health = engineStatus?.running
     ? `${rateText}${PTT_LABELS[engineStatus.hardware_ptt ?? ""] ?? ""}${glitches ? ` · ${glitches}` : ""}`
     : "";
-  const unsavedLevels = levels.some((level) => !level.saved);
+  const unsavedLevels = levels.some((level) => level.saved_value != null && !level.saved);
   const linkError = link.values.link_radio_enabled ? linkStatus?.error : null;
 
   const sendTestId = async (side: "local" | "link" = "local") => {
@@ -499,10 +511,12 @@ export function Audio() {
                 levelNotes={levelNotes}
                 unsavedLevels={unsavedLevels}
                 levelsSaving={levelsSaving}
+                levelActionKey={levelActionKey}
                 isViewer={isViewer}
                 setLevels={setLevels}
                 setLevel={setLevel}
                 saveUnsavedLevels={saveUnsavedLevels}
+                revertLevel={revertLevel}
               />
                 </Stack>
               </Tabs.Panel>

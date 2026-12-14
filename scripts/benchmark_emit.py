@@ -3,7 +3,8 @@
 
 The emit path (docs/contracts/emit-path.md) must be cheap enough to call from a
 controller tick and must never wait on a sink. Run this on the target machine
-(the smallest supported Pi) before anything real calls it:
+(the smallest supported Pi — see docs/raspberry-pi.md#supported-platforms-and-hardware-verification)
+before anything real calls it:
 
     python scripts/benchmark_emit.py [--calls 200000]
 

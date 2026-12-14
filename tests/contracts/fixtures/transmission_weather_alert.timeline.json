@@ -1,0 +1,18 @@
+{
+  "description": "Golden correlated slice: geo module speak.request for a weather alert, core acceptance, transmission, PTT command/feedback, and structured log lines. Draft fixture for #228 / #221 incident reconstruction tests only.",
+  "transmission_id": "7e7e7e7e8f8f8f8f9a9a9a9ab0b0b0b0",
+  "speak_request_message_id": "5f1d0c9e7a2b4c3d8e6f001122334455",
+  "core_messages": [
+    "speak_request.json",
+    "speak_decision_accepted.json",
+    "tx_started.json",
+    "ptt_commanded.json",
+    "ptt_feedback_gpio_only.json",
+    "tx_ended_complete.json"
+  ],
+  "log_events": [
+    "log_event_ptt_commanded.json",
+    "log_event_log_dropped.json"
+  ],
+  "health": "health_report_geo_ok.json"
+}

@@ -1,7 +1,6 @@
 # Module foundation (Stage 4 of #221)
 
-Status: slices 1–2 on `main`; slice 4 (config HTTP) in this PR; slice 3
-registry in [#504](https://github.com/gmisner/moreopenrepeater/pull/504).
+Status: slices 1–3 on `main`; slice 4 (config HTTP) in this PR.
 Issue [#230](https://github.com/gmisner/moreopenrepeater/issues/230).
 Contracts from Stage 2; emit/metrics from [emit-path.md](emit-path.md). Slice 1
 adds a **fake supervised reference module** and the shared HTTP helper modules
@@ -19,6 +18,10 @@ behavior.
 | Alerts & health TCP poll | `api.service_health` + `MOREOPENREPEATER_MODULE_HEALTH` |
 | Tests (crash, hang, restart/reconnect, budget, queue flood, stale speak) | `tests/modules/test_reference.py` |
 | Tests (env parse, TCP ok/failed, collect_services append) | `tests/api/test_service_health.py` |
+| Lifecycle registry (API in-memory, announce POST, list GET) | `api.module_registry`, `api.routes.modules` |
+| Registry announce client (stdlib HTTP) | `contracts.module_registry_client` |
+| Reference module registry announce | `MOREOPENREPEATER_MODULE_REGISTRY_URL` on `modules.reference` |
+| Tests (announce, restart, unreachable, core autonomy) | `tests/api/test_module_registry.py`, `tests/modules/test_reference.py`, `tests/test_core_registry_autonomy.py` |
 | Reference config values schema (stub) | `contracts.ReferenceModuleConfigValues` → [module_reference_config.v1.json](schema/module_reference_config.v1.json) |
 | Module config apply helper | `modules.config_http.ModuleConfigState` |
 | Reference `GET/POST /config` (`config.snapshot` / `config.applied`) | `modules.reference` |
@@ -47,6 +50,15 @@ behavior.
   `MOREOPENREPEATER_MODULE_HEALTH=reference@module-reference:9199` and the
   Alerts & health page shows a **Reference module** row. Unset → omitted.
   Unreachable → `failed` (2 s timeout). Polling never touches radio paths.
+- Optional modules may **announce** a versioned `ModuleAnnounce` to the API at
+  `POST /api/modules/announce` (no dashboard session; reachability is the
+  operator's network boundary). The controller never imports the registry.
+  `GET /api/modules` (authenticated) lists the latest announce per module id
+  and any device-ownership conflicts from `find_device_conflicts`. A failed or
+  missing registry does not block module `/health` or local repeating.
+- Compose profile sets
+  `MOREOPENREPEATER_MODULE_REGISTRY_URL=http://api:8000/api/modules/announce`
+  on the reference module. Unset env → no announce attempt.
 
 ## Fault injection (lab/tests)
 
@@ -54,6 +66,7 @@ behavior.
 | --- | --- |
 | `MOREOPENREPEATER_REFERENCE_CRASH_AFTER_S` | Process exits after N seconds |
 | `MOREOPENREPEATER_REFERENCE_HANG_HEALTH=1` | `GET /health` never answers |
+| `MOREOPENREPEATER_MODULE_REGISTRY_URL` | After start, POST `module.announce` to this URL (2 s timeout; log on failure) |
 
 ## Radio safety
 
@@ -63,7 +76,6 @@ from these tests.
 
 ## Follow-ups
 
-- Lifecycle announce to a registry (slice 3, PR #504).
 - API-driven config push from saved module settings (after registry lands).
 - Crash/hang/restart under real Compose on a Pi; measure CPU/RAM.
 - Pilot extraction of one real integration (Stage 5 / #221).

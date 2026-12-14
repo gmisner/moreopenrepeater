@@ -1,8 +1,14 @@
-# Message contracts (Stage 2 of #221)
+# Message contracts (Stage 2)
 
-Status: draft. This is plain data and test fixtures. Nothing in production
-imports `src/contracts` yet, so it changes no core, audio, PTT or hardware
-behavior. Design context: [ADR 0005](../adr/0005-container-module-runtime.md).
+Tracking: [issue #228](https://github.com/gmisner/moreopenrepeater/issues/228),
+parent [#221](https://github.com/gmisner/moreopenrepeater/issues/221). Telemetry
+fixture and catalog drafts: sibling [PR #512](https://github.com/gmisner/moreopenrepeater/pull/512).
+
+Status: draft. Contract models and the `contracts.Emitter` prototype are test
+fixtures and the fake reference module — they are **not** wired into the live
+controller or audio paths. Core and API already use `observability` handlers for
+structured logs. Design context: draft
+[ADR 0005](https://github.com/gmisner/moreopenrepeater/pull/226) (Proposed, #226).
 
 ## What is here so far
 
@@ -34,6 +40,10 @@ The non-blocking emit path and the per-module metrics registry are designed in
 `contracts.Metrics`) and `scripts/benchmark_emit.py`. Stage 4 (#230) adds a
 shared module HTTP helper and a fake supervised reference service — see
 [module-foundation.md](module-foundation.md).
+
+Draft specs and golden telemetry slices for collectors and incident timelines:
+[redaction.md](redaction.md), [event-catalog.md](event-catalog.md),
+[telemetry-fixtures.md](telemetry-fixtures.md) ([#228](https://github.com/gmisner/moreopenrepeater/issues/228)).
 
 ## Rules
 
@@ -125,8 +135,9 @@ The coordinates are real; the log filter coarsens them.
 identifiers such as `ptt.commanded` or `tts.unavailable`. Variable data goes
 in `context`, never in the name.
 
-**Redaction.** `LogEvent.context` and `StructuredError.details` are redacted
-when the object is built, so a sender cannot forget:
+**Redaction.** See [redaction.md](redaction.md). `LogEvent.context` and
+`StructuredError.details` are redacted when the object is built, so a sender
+cannot forget:
 
 - keys that name a credential, token or PIN become `[redacted]`;
 - message and audio content (text, transcripts, DTMF digits) becomes

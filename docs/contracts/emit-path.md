@@ -1,10 +1,23 @@
-# Emit path and metrics (Stage 2 of #221)
+# Emit path and metrics (Stage 2)
+
+Tracking: [issue #228](https://github.com/gmisner/moreopenrepeater/issues/228)
+(sub-stage of parent epic
+[#221](https://github.com/gmisner/moreopenrepeater/issues/221)).
+Sibling work on telemetry fixtures, redaction and the event catalog is in
+[PR #512](https://github.com/gmisner/moreopenrepeater/pull/512); this document
+does not replace that slice.
 
 Status: design plus a standalone prototype (`src/contracts/emit.py`,
-`src/contracts/metrics.py`). Nothing in production uses it. It changes no
-core, audio or PTT behavior. Rules come from the radio safety invariants in
-`AGENTS.md` and the logging section of
-[ADR 0005](../adr/0005-container-module-runtime.md).
+`src/contracts/metrics.py`). **Not production-integrated** on the controller
+or audio hot paths. Validation here is **simulated only** (unit tests and
+`scripts/benchmark_emit.py`); no Pi or on-air claims.
+
+Rules come from the observability bullet in `AGENTS.md` (bounded nonblocking
+telemetry, dropped-event accounting, redaction by default, collector or full
+disk must not stall repeating) and from the logging goals in draft
+[ADR 0005: container module runtime](https://github.com/gmisner/moreopenrepeater/pull/226)
+(**Proposed**, issue #226 — cite as design context only; this doc does not
+choose transport or approve the ADR).
 
 ## The rule
 
@@ -12,6 +25,20 @@ A log call from a controller tick or an audio callback must never wait on a
 disk, a socket, a collector or another thread, and must never fail. If logging
 cannot keep up, events are dropped, counted and reported. The repeater keeps
 repeating.
+
+## What runs today vs this prototype
+
+| Piece | Where | Role |
+|---|---|---|
+| `log_event` + stdlib handlers | `src/observability/` | **Production** structured logging for core and API processes: `JsonLineHandler` (stdout) and `CollectorHandler` (nonblocking queue + datagrams to `logd`). See `tests/observability/test_event_handlers.py`. |
+| `contracts.Emitter` | `src/contracts/emit.py` | **Stage 2 prototype** for per-module emit and Prometheus metrics. Used by the fake reference module (`src/modules/reference.py`) and contract tests only — not by the real controller loop or audio callbacks. |
+| Target | This document | One mental model for optional modules at Stage 4+: same invariants as `CollectorHandler`, plus severity-aware queue eviction, multi-sink drain and the metrics in the table below. Converging the two paths is follow-up work after Pi latency measurement; it is out of scope for #228. |
+
+Production `CollectorHandler` uses a fixed-size `queue.Queue`, `put_nowait` on
+the logging thread, drop counters and a `logging.dropped` gap report when the
+collector is reachable again. It does not yet expose Prometheus gauges or
+evict routine events to preserve WARNING+ under load — those behaviors are what
+the `Emitter` prototype exercises in isolation.
 
 ## Shape
 

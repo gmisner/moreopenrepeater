@@ -170,7 +170,7 @@ APRS_PRUNE_SECONDS = 300
 ZONE_FETCHES_PER_POLL = 20
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 # POSTs that don't change anything, left out of the audit log.
-_UNAUDITED_PATHS = ("/api/audio/preview",)
+_UNAUDITED_PATHS = ("/api/audio/preview", "/api/modules/announce")
 DEFAULT_LOG_PATH = _resolve_log_path(os.environ, _REPO_DATA_DIR)
 APRS_DISABLED_POLL_SECONDS = 5.0
 LINK_RECONNECT_DELAY_SECONDS = 5.0

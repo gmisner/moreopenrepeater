@@ -51,6 +51,7 @@ from .routes import linking as linking_routes
 from .routes import mailbox as mailbox_routes
 from .routes import media as media_routes
 from .routes import metrics as metrics_routes
+from .routes import modules as modules_routes
 from .routes import nets as nets_routes
 from .routes import programming as programming_routes
 from .routes import realtime as realtime_routes
@@ -508,6 +509,8 @@ def create_app(
         auth_dependencies=runtime.auth_dependencies,
         admin_dependencies=runtime.admin_dependencies,
     )
+
+    modules_routes.register(app, auth_dependencies=runtime.auth_dependencies)
 
     log_history_routes.register(app, log_history=log_history, auth_dependencies=runtime.auth_dependencies)
 

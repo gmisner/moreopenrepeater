@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://moreopenrepeater.local/contracts/logd_stats.v1.json",
+  "title": "logd GET /stats",
+  "description": "Draft combined store and collector statistics (Stage 6 slice 1, #232).",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["events", "errors", "used_bytes", "quota_bytes", "retention", "collector", "volatile"],
+  "properties": {
+    "events": { "type": "integer", "minimum": 0 },
+    "errors": { "type": "integer", "minimum": 0 },
+    "oldest": { "type": ["string", "null"] },
+    "newest": { "type": ["string", "null"] },
+    "used_bytes": { "type": "integer", "minimum": 0 },
+    "quota_bytes": { "type": "integer", "minimum": 1 },
+    "retention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["routine_days", "critical_days"],
+      "properties": {
+        "routine_days": { "type": "integer", "minimum": 1 },
+        "critical_days": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "modules": { "type": "object" },
+    "collector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "received",
+        "rejected",
+        "written",
+        "dropped_queue",
+        "dropped_write",
+        "write_errors",
+        "queue",
+        "queue_size"
+      ],
+      "properties": {
+        "received": { "type": "integer", "minimum": 0 },
+        "rejected": { "type": "integer", "minimum": 0 },
+        "last_rejected": { "type": ["string", "null"] },
+        "written": { "type": "integer", "minimum": 0 },
+        "dropped_queue": { "type": "integer", "minimum": 0 },
+        "dropped_write": { "type": "integer", "minimum": 0 },
+        "write_errors": { "type": "integer", "minimum": 0 },
+        "writer_errors": { "type": "integer", "minimum": 0 },
+        "critical_errors": { "type": "integer", "minimum": 0 },
+        "queue": { "type": "integer", "minimum": 0 },
+        "queue_size": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "volatile": { "type": "boolean" },
+    "critical_file": {
+      "type": ["object", "null"]
+    }
+  }
+}

@@ -34,6 +34,11 @@ The non-blocking emit path and the per-module metrics registry are designed in
 shared module HTTP helper and a fake supervised reference service — see
 [module-foundation.md](module-foundation.md).
 
+Stage 6 ([#232](https://github.com/gmisner/moreopenrepeater/issues/232)) documents
+the **logd collector boundary** (intake datagrams, query HTTP-over-Unix, support
+bundle slice) in [logd-collector.md](logd-collector.md), with draft query
+response schemas under `schema/logd_*.v1.json`.
+
 ## Rules
 
 **Ordering.** Wall-clock time can jump (a Pi without a clock, an NTP step), so

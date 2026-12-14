@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "time": "2026-11-16T18:01:00Z",
+  "boot_id": "c0ffee00c0ffee00c0ffee00c0ffee00",
+  "seq": 502,
+  "severity": 30,
+  "event": "log.dropped",
+  "module": "geo",
+  "module_version": "0.1.0",
+  "message": "Log queue overflow",
+  "context": {
+    "dropped_total": 12,
+    "by_reason": {"queue_full": 10, "sink_failed": 2},
+    "sample_severity": "debug"
+  }
+}

@@ -16,6 +16,7 @@ export type SoundLevel = {
   max: number;
   value: number;
   db: number | null;
+  saved_value: number | null;
   saved: boolean;
   kind?: "volume" | "switch";
 };

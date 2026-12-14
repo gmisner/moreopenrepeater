@@ -44,6 +44,7 @@ from contracts import (
     utc_now,
 )
 from contracts.module_http import ModuleHttpServer
+from contracts.module_registry_client import post_module_announce
 from contracts.versioning import parse_version
 from modules.speak_http import ModuleSpeakState
 
@@ -77,11 +78,13 @@ class ReferenceModule:
         port: int = DEFAULT_PORT,
         hang_health: bool = False,
         crash_after_s: Optional[float] = None,
+        registry_url: Optional[str] = None,
     ) -> None:
         self.host = host
         self.port = port
         self.hang_health = hang_health
         self.crash_after_s = crash_after_s
+        self.registry_url = (registry_url or "").strip() or None
         self.started_at = time.monotonic()
         self.metrics = Metrics()
         self.emitter = Emitter(
@@ -211,6 +214,20 @@ class ReferenceModule:
             self._crash_timer.daemon = True
             self._crash_timer.start()
         self.emitter.emit(Severity.INFO, "module.started", health_port=self.health_port)
+        if self.registry_url:
+            threading.Thread(
+                target=self._announce_registry,
+                name="module-registry-announce",
+                daemon=True,
+            ).start()
+
+    def _announce_registry(self) -> None:
+        if not self.registry_url:
+            return
+        ok = post_module_announce(self.registry_url, self.announce())
+        event = "module.registry.announced" if ok else "module.registry.unreachable"
+        severity = Severity.INFO if ok else Severity.WARNING
+        self.emitter.emit(severity, event, url=self.registry_url)
 
     def stop(self) -> None:
         self._stop.set()
@@ -250,7 +267,14 @@ def settings_from_env(env: Mapping[str, str]) -> dict:
             crash_after = float(crash_raw)
         except ValueError:
             crash_after = None
-    return {"host": host, "port": port, "hang_health": hang, "crash_after_s": crash_after}
+    registry_url = (env.get("MOREOPENREPEATER_MODULE_REGISTRY_URL") or "").strip() or None
+    return {
+        "host": host,
+        "port": port,
+        "hang_health": hang,
+        "crash_after_s": crash_after,
+        "registry_url": registry_url,
+    }
 
 
 def main(argv: Optional[list[str]] = None) -> int:

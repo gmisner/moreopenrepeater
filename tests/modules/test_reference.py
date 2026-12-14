@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import timedelta
@@ -186,6 +187,40 @@ def test_crash_and_restart_gets_new_boot_id():
         assert decision.status is SpeakStatus.ACCEPTED
     finally:
         second.stop()
+
+
+def test_lifecycle_announce_to_registry_on_start(monkeypatch):
+    posted: list[tuple[str, ModuleAnnounce]] = []
+
+    def capture(url, announce, **kwargs):
+        posted.append((url, announce))
+        return True
+
+    monkeypatch.setattr("modules.reference.post_module_announce", capture)
+    mod = ReferenceModule(host="127.0.0.1", port=0, registry_url="http://api.test/announce")
+    mod.start()
+    try:
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and not posted:
+            time.sleep(0.05)
+        assert len(posted) == 1
+        url, announce = posted[0]
+        assert url == "http://api.test/announce"
+        assert announce.manifest.id == "reference"
+        assert announce.header.boot_id == mod.boot_id
+    finally:
+        mod.stop()
+
+
+def test_unreachable_registry_does_not_block_health(monkeypatch):
+    monkeypatch.setattr("modules.reference.post_module_announce", lambda *args, **kwargs: False)
+    mod = ReferenceModule(host="127.0.0.1", port=0, registry_url="http://127.0.0.1:1/announce")
+    mod.start()
+    try:
+        status, _ = _get(f"http://127.0.0.1:{mod.health_port}/health")
+        assert status == 200
+    finally:
+        mod.stop()
 
 
 def test_subprocess_crash_injection_exits_nonzero():

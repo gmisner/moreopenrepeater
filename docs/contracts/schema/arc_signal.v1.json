@@ -654,6 +654,13 @@
     "SessionHello": {
       "additionalProperties": false,
       "properties": {
+        "arc_version": {
+          "default": 1,
+          "maximum": 255,
+          "minimum": 1,
+          "title": "Arc Version",
+          "type": "integer"
+        },
         "boot_id": {
           "pattern": "^[A-Za-z0-9_-]{8,64}$",
           "title": "Boot Id",

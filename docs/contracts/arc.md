@@ -104,4 +104,6 @@ is OR across peers (one `LINK_ARC_NODE`).
 Related research: [arc-threat-model.md](../research/arc-threat-model.md),
 [arc-conformance-v1.md](../research/arc-conformance-v1.md),
 [arc-two-site-bench.md](../research/arc-two-site-bench.md).
+Handset operator wire (not site-to-site Arc): [arc-command-client.md](arc-command-client.md)
+(epic #521 / #523).
 Meshtastic dashboard telemetry card has landed (#428).

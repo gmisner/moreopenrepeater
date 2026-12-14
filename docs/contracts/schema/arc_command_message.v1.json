@@ -1,0 +1,974 @@
+{
+  "$defs": {
+    "ChannelRef": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "title": "Channel Id",
+          "type": "string"
+        },
+        "freshness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Freshness"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "label": {
+          "maxLength": 120,
+          "title": "Label",
+          "type": "string"
+        },
+        "ptt_allowed": {
+          "default": true,
+          "title": "Ptt Allowed",
+          "type": "boolean"
+        },
+        "service_class": {
+          "default": "amateur",
+          "enum": [
+            "amateur",
+            "gmrs",
+            "commercial",
+            "other"
+          ],
+          "title": "Service Class",
+          "type": "string"
+        },
+        "site_id": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "Site Id",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ChannelState",
+          "default": "offline"
+        },
+        "talkgroup_id": {
+          "default": 0,
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Talkgroup Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "channel_id",
+        "site_id",
+        "label"
+      ],
+      "title": "ChannelRef",
+      "type": "object"
+    },
+    "ChannelState": {
+      "enum": [
+        "online",
+        "degraded",
+        "offline",
+        "stale"
+      ],
+      "title": "ChannelState",
+      "type": "string"
+    },
+    "ClientCodec": {
+      "description": "Handset media wire preference order is hub policy; Opus primary per ADR 0017.",
+      "enum": [
+        "opus_nb",
+        "opus_wb",
+        "lpcm16_8k",
+        "lpcm16_16k"
+      ],
+      "title": "ClientCodec",
+      "type": "string"
+    },
+    "ClientHello": {
+      "additionalProperties": false,
+      "description": "First control message after transport connect (TLS expected in production).",
+      "properties": {
+        "client_install_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Client Install Id",
+          "type": "string"
+        },
+        "device_model": {
+          "maxLength": 80,
+          "title": "Device Model",
+          "type": "string"
+        },
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "kind": {
+          "const": "client.hello",
+          "default": "client.hello",
+          "title": "Kind",
+          "type": "string"
+        },
+        "media_offer": {
+          "$ref": "#/$defs/MediaOffer"
+        },
+        "operator_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Operator Ref"
+        },
+        "protocol": {
+          "$ref": "#/$defs/ProtocolVersion"
+        },
+        "session_boot_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Session Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "header",
+        "client_install_id",
+        "device_model",
+        "protocol",
+        "media_offer",
+        "session_boot_id"
+      ],
+      "title": "ClientHello",
+      "type": "object"
+    },
+    "ClientPresence": {
+      "additionalProperties": false,
+      "properties": {
+        "foreground": {
+          "default": true,
+          "title": "Foreground",
+          "type": "boolean"
+        },
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "kind": {
+          "const": "presence.client",
+          "default": "presence.client",
+          "title": "Kind",
+          "type": "string"
+        },
+        "monitoring_channel_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Monitoring Channel Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "header"
+      ],
+      "title": "ClientPresence",
+      "type": "object"
+    },
+    "DirectorySnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "channels": {
+          "items": {
+            "$ref": "#/$defs/ChannelRef"
+          },
+          "maxItems": 256,
+          "title": "Channels",
+          "type": "array"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "kind": {
+          "const": "directory.snapshot",
+          "default": "directory.snapshot",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "header",
+        "channels",
+        "generated_at"
+      ],
+      "title": "DirectorySnapshot",
+      "type": "object"
+    },
+    "DirectorySubscribe": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Channel Ids",
+          "type": "array"
+        },
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "include_offline": {
+          "default": true,
+          "title": "Include Offline",
+          "type": "boolean"
+        },
+        "kind": {
+          "const": "directory.subscribe",
+          "default": "directory.subscribe",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "header"
+      ],
+      "title": "DirectorySubscribe",
+      "type": "object"
+    },
+    "Freshness": {
+      "additionalProperties": false,
+      "description": "How old a value is allowed to be before a consumer must stop trusting it.\n\nA stale GPS fix, a stale weather alert and a stale status all use this, so\nconsumers handle \"old data\" one way.",
+      "properties": {
+        "max_age_s": {
+          "exclusiveMinimum": 0,
+          "title": "Max Age S",
+          "type": "number"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "max_age_s"
+      ],
+      "title": "Freshness",
+      "type": "object"
+    },
+    "Header": {
+      "additionalProperties": false,
+      "description": "Common header on commands, events, health, status and config messages.",
+      "properties": {
+        "boot_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Boot Id",
+          "type": "string"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "emitted_at": {
+          "format": "date-time",
+          "title": "Emitted At",
+          "type": "string"
+        },
+        "message_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "schema_version": {
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "required": [
+        "schema_version",
+        "message_id",
+        "emitted_at",
+        "boot_id",
+        "seq",
+        "source"
+      ],
+      "title": "Header",
+      "type": "object"
+    },
+    "HubWelcome": {
+      "additionalProperties": false,
+      "properties": {
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Capabilities",
+          "type": "array"
+        },
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "heartbeat_interval_s": {
+          "default": 2.0,
+          "exclusiveMinimum": 0,
+          "maximum": 60,
+          "title": "Heartbeat Interval S",
+          "type": "number"
+        },
+        "hub_id": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "Hub Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "hub.welcome",
+          "default": "hub.welcome",
+          "title": "Kind",
+          "type": "string"
+        },
+        "media_profile": {
+          "$ref": "#/$defs/MediaProfile"
+        },
+        "protocol": {
+          "$ref": "#/$defs/ProtocolVersion"
+        },
+        "sites": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Sites",
+          "type": "array"
+        }
+      },
+      "required": [
+        "header",
+        "hub_id",
+        "protocol",
+        "media_profile"
+      ],
+      "title": "HubWelcome",
+      "type": "object"
+    },
+    "LeaseScope": {
+      "enum": [
+        "monitor",
+        "ptt.request",
+        "directory.read"
+      ],
+      "title": "LeaseScope",
+      "type": "string"
+    },
+    "MediaNegotiate": {
+      "additionalProperties": false,
+      "properties": {
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "kind": {
+          "const": "media.negotiate",
+          "default": "media.negotiate",
+          "title": "Kind",
+          "type": "string"
+        },
+        "lease_token": {
+          "pattern": "^[A-Za-z0-9_-]{16,128}$",
+          "title": "Lease Token",
+          "type": "string"
+        },
+        "offer": {
+          "$ref": "#/$defs/MediaOffer"
+        }
+      },
+      "required": [
+        "header",
+        "lease_token",
+        "offer"
+      ],
+      "title": "MediaNegotiate",
+      "type": "object"
+    },
+    "MediaNegotiateAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "kind": {
+          "const": "media.negotiate.answer",
+          "default": "media.negotiate.answer",
+          "title": "Kind",
+          "type": "string"
+        },
+        "profile": {
+          "$ref": "#/$defs/MediaProfile"
+        }
+      },
+      "required": [
+        "header",
+        "profile"
+      ],
+      "title": "MediaNegotiateAnswer",
+      "type": "object"
+    },
+    "MediaOffer": {
+      "additionalProperties": false,
+      "properties": {
+        "codecs": {
+          "items": {
+            "$ref": "#/$defs/ClientCodec"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Codecs",
+          "type": "array"
+        },
+        "frame_ms": {
+          "default": 20,
+          "maximum": 60,
+          "minimum": 5,
+          "title": "Frame Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "codecs"
+      ],
+      "title": "MediaOffer",
+      "type": "object"
+    },
+    "MediaProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "codec": {
+          "$ref": "#/$defs/ClientCodec"
+        },
+        "frame_ms": {
+          "default": 20,
+          "maximum": 60,
+          "minimum": 5,
+          "title": "Frame Ms",
+          "type": "integer"
+        },
+        "sample_rate_hz": {
+          "default": 8000,
+          "maximum": 48000,
+          "minimum": 8000,
+          "title": "Sample Rate Hz",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "codec"
+      ],
+      "title": "MediaProfile",
+      "type": "object"
+    },
+    "ProtocolVersion": {
+      "additionalProperties": false,
+      "properties": {
+        "major": {
+          "maximum": 255,
+          "minimum": 0,
+          "title": "Major",
+          "type": "integer"
+        },
+        "minor": {
+          "maximum": 255,
+          "minimum": 0,
+          "title": "Minor",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "major",
+        "minor"
+      ],
+      "title": "ProtocolVersion",
+      "type": "object"
+    },
+    "SessionHeartbeat": {
+      "additionalProperties": false,
+      "properties": {
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "kind": {
+          "const": "session.heartbeat",
+          "default": "session.heartbeat",
+          "title": "Kind",
+          "type": "string"
+        },
+        "lease_token": {
+          "pattern": "^[A-Za-z0-9_-]{16,128}$",
+          "title": "Lease Token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "header",
+        "lease_token"
+      ],
+      "title": "SessionHeartbeat",
+      "type": "object"
+    },
+    "SessionLeaseDenied": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/StructuredError"
+        },
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "kind": {
+          "const": "lease.denied",
+          "default": "lease.denied",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "header",
+        "error"
+      ],
+      "title": "SessionLeaseDenied",
+      "type": "object"
+    },
+    "SessionLeaseGrant": {
+      "additionalProperties": false,
+      "properties": {
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "heartbeat_interval_s": {
+          "default": 2.0,
+          "exclusiveMinimum": 0,
+          "maximum": 60,
+          "title": "Heartbeat Interval S",
+          "type": "number"
+        },
+        "kind": {
+          "const": "lease.granted",
+          "default": "lease.granted",
+          "title": "Kind",
+          "type": "string"
+        },
+        "lease_token": {
+          "pattern": "^[A-Za-z0-9_-]{16,128}$",
+          "title": "Lease Token",
+          "type": "string"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/LeaseScope"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Scopes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "header",
+        "lease_token",
+        "expires_at",
+        "scopes"
+      ],
+      "title": "SessionLeaseGrant",
+      "type": "object"
+    },
+    "SitePresenceBatch": {
+      "additionalProperties": false,
+      "properties": {
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "kind": {
+          "const": "presence.sites",
+          "default": "presence.sites",
+          "title": "Kind",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/SitePresenceRow"
+          },
+          "maxItems": 64,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "header",
+        "rows"
+      ],
+      "title": "SitePresenceBatch",
+      "type": "object"
+    },
+    "SitePresenceRow": {
+      "additionalProperties": false,
+      "properties": {
+        "active_speaker_ref": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Active Speaker Ref"
+        },
+        "freshness": {
+          "$ref": "#/$defs/Freshness"
+        },
+        "last_seen_at": {
+          "format": "date-time",
+          "title": "Last Seen At",
+          "type": "string"
+        },
+        "site_id": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "title": "Site Id",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ChannelState"
+        }
+      },
+      "required": [
+        "site_id",
+        "state",
+        "last_seen_at",
+        "freshness"
+      ],
+      "title": "SitePresenceRow",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "module": {
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "title": "Module",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "module",
+        "version"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "StructuredError": {
+      "additionalProperties": false,
+      "description": "An error a module can return or log. `code` is stable and machine\nreadable; `message` is for people and must not carry secrets or content.",
+      "properties": {
+        "code": {
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+          "title": "Code",
+          "type": "string"
+        },
+        "details": {
+          "additionalProperties": true,
+          "title": "Details",
+          "type": "object"
+        },
+        "message": {
+          "maxLength": 300,
+          "title": "Message",
+          "type": "string"
+        },
+        "retry_after_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry After S"
+        },
+        "retryable": {
+          "default": false,
+          "title": "Retryable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "StructuredError",
+      "type": "object"
+    },
+    "TxDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StructuredError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "grant_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{8,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grant Id"
+        },
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "kind": {
+          "const": "tx.decision",
+          "default": "tx.decision",
+          "title": "Kind",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/TxStatus"
+        }
+      },
+      "required": [
+        "header",
+        "status"
+      ],
+      "title": "TxDecision",
+      "type": "object"
+    },
+    "TxRelease": {
+      "additionalProperties": false,
+      "properties": {
+        "grant_id": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Grant Id",
+          "type": "string"
+        },
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "kind": {
+          "const": "tx.release",
+          "default": "tx.release",
+          "title": "Kind",
+          "type": "string"
+        },
+        "lease_token": {
+          "pattern": "^[A-Za-z0-9_-]{16,128}$",
+          "title": "Lease Token",
+          "type": "string"
+        },
+        "wire_nonce": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Wire Nonce",
+          "type": "string"
+        }
+      },
+      "required": [
+        "header",
+        "lease_token",
+        "grant_id",
+        "wire_nonce"
+      ],
+      "title": "TxRelease",
+      "type": "object"
+    },
+    "TxRequest": {
+      "additionalProperties": false,
+      "description": "Remote PTT intent \u2014 core still keys RF after hub/site grant.",
+      "properties": {
+        "channel_id": {
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "title": "Channel Id",
+          "type": "string"
+        },
+        "deadline": {
+          "format": "date-time",
+          "title": "Deadline",
+          "type": "string"
+        },
+        "header": {
+          "$ref": "#/$defs/Header"
+        },
+        "idempotency_key": {
+          "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "kind": {
+          "const": "tx.request",
+          "default": "tx.request",
+          "title": "Kind",
+          "type": "string"
+        },
+        "lease_token": {
+          "pattern": "^[A-Za-z0-9_-]{16,128}$",
+          "title": "Lease Token",
+          "type": "string"
+        },
+        "wire_nonce": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "title": "Wire Nonce",
+          "type": "string"
+        }
+      },
+      "required": [
+        "header",
+        "lease_token",
+        "channel_id",
+        "idempotency_key",
+        "deadline",
+        "wire_nonce"
+      ],
+      "title": "TxRequest",
+      "type": "object"
+    },
+    "TxStatus": {
+      "enum": [
+        "granted",
+        "denied",
+        "duplicate",
+        "expired",
+        "released",
+        "revoked"
+      ],
+      "title": "TxStatus",
+      "type": "string"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "client.hello": "#/$defs/ClientHello",
+      "directory.snapshot": "#/$defs/DirectorySnapshot",
+      "directory.subscribe": "#/$defs/DirectorySubscribe",
+      "hub.welcome": "#/$defs/HubWelcome",
+      "lease.denied": "#/$defs/SessionLeaseDenied",
+      "lease.granted": "#/$defs/SessionLeaseGrant",
+      "media.negotiate": "#/$defs/MediaNegotiate",
+      "media.negotiate.answer": "#/$defs/MediaNegotiateAnswer",
+      "presence.client": "#/$defs/ClientPresence",
+      "presence.sites": "#/$defs/SitePresenceBatch",
+      "session.heartbeat": "#/$defs/SessionHeartbeat",
+      "tx.decision": "#/$defs/TxDecision",
+      "tx.release": "#/$defs/TxRelease",
+      "tx.request": "#/$defs/TxRequest"
+    },
+    "propertyName": "kind"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ClientHello"
+    },
+    {
+      "$ref": "#/$defs/HubWelcome"
+    },
+    {
+      "$ref": "#/$defs/DirectorySubscribe"
+    },
+    {
+      "$ref": "#/$defs/DirectorySnapshot"
+    },
+    {
+      "$ref": "#/$defs/ClientPresence"
+    },
+    {
+      "$ref": "#/$defs/SitePresenceBatch"
+    },
+    {
+      "$ref": "#/$defs/SessionLeaseGrant"
+    },
+    {
+      "$ref": "#/$defs/SessionLeaseDenied"
+    },
+    {
+      "$ref": "#/$defs/SessionHeartbeat"
+    },
+    {
+      "$ref": "#/$defs/MediaNegotiate"
+    },
+    {
+      "$ref": "#/$defs/MediaNegotiateAnswer"
+    },
+    {
+      "$ref": "#/$defs/TxRequest"
+    },
+    {
+      "$ref": "#/$defs/TxDecision"
+    },
+    {
+      "$ref": "#/$defs/TxRelease"
+    }
+  ]
+}

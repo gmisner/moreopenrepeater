@@ -1,0 +1,18 @@
+{
+  "kind": "hub.welcome",
+  "header": {
+    "schema_version": 1,
+    "message_id": "h01b0000112233445566778899aabbcc",
+    "emitted_at": "2026-12-14T20:00:00.050Z",
+    "boot_id": "hubsideboot00000000000000000002",
+    "seq": 1,
+    "source": {"module": "arc-cmd-hub", "version": "0.0.0-draft"},
+    "request_id": "c01a0000112233445566778899aabbcc"
+  },
+  "hub_id": "hub_dispatch_1",
+  "protocol": {"major": 0, "minor": 1},
+  "media_profile": {"codec": "opus_wb", "frame_ms": 20, "sample_rate_hz": 16000},
+  "heartbeat_interval_s": 2.0,
+  "sites": ["site_27175", "site_1999"],
+  "capabilities": ["directory.v1", "multi.monitor", "ptt.request"]
+}

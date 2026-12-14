@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from .arc import arc_signal_adapter
+from .arc_command_client import arc_command_adapter
 from .commands import CommandResult, CoreCommand
 from .common import Header, StructuredError
 from .configuration import ActivityRows, ConfigApplied, ConfigChange, ConfigSnapshot, ConfigState, CoreHardware, CoreHostFacts, CoreLogs, LinkEvents, ProgrammingState
@@ -57,6 +58,7 @@ def render() -> dict[str, str]:
     schemas = {name: model.model_json_schema() for name, model in MODELS.items()}
     schemas["core_event.v1.json"] = core_event_adapter.json_schema()
     schemas["arc_signal.v1.json"] = arc_signal_adapter.json_schema()
+    schemas["arc_command_message.v1.json"] = arc_command_adapter.json_schema()
     return {name: json.dumps(schema, indent=2, sort_keys=True) + "\n" for name, schema in schemas.items()}
 
 

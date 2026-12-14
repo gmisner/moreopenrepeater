@@ -1,0 +1,269 @@
+"""Signaling termination and lease state machine for ARC Command Hub (#543)."""
+from __future__ import annotations
+
+import secrets
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any, Callable
+
+from contracts import Header, Source, StructuredError, new_id, utc_now
+from contracts.arc_command_client import (
+    ACTIVE_TX_LEASE_RENEWAL_S,
+    ARC_COMMAND_SCHEMA_VERSION,
+    ActiveTxLeaseRegistry,
+    ChannelFreshnessPolicy,
+    ClientAuthMethod,
+    ClientCodec,
+    ClientHello,
+    HubAuthPolicy,
+    HubWelcome,
+    LeaseRegistry,
+    LeaseScope,
+    MediaTransport,
+    ProtocolVersion,
+    ReplayGuard,
+    SESSION_LEASE_WALL_S,
+    SessionHeartbeat,
+    SessionLeaseDenied,
+    SessionLeaseGrant,
+    TxDecision,
+    TxLeaseRenew,
+    TxRelease,
+    TxRequest,
+    TxStatus,
+    client_auth_method_allowed,
+    is_protocol_compatible,
+    negotiate_media,
+    parse_arc_command_message,
+    screen_tx_request,
+)
+from contracts.transmit import IdempotencyLedger
+
+from .mock_sites import MockSiteDirectory
+
+HUB_VERSION = "0.0.1-scaffold"
+HUB_MODULE_SOURCE = "arc-command-hub"
+
+
+def _lease_token() -> str:
+    return secrets.token_urlsafe(24)[:48]
+
+
+@dataclass
+class CommandHub:
+    """In-process Hub: parses contract messages, emits replies (simulation only)."""
+
+    hub_id: str
+    sites: MockSiteDirectory
+    freshness_policy: ChannelFreshnessPolicy = field(default_factory=ChannelFreshnessPolicy)
+    oidc_issuer: str | None = None
+    local_auth_enabled: bool = True
+    hub_protocol: ProtocolVersion = field(default_factory=lambda: ProtocolVersion(major=0, minor=1))
+    preferred_codecs: list[ClientCodec] = field(
+        default_factory=lambda: [ClientCodec.OPUS_WB, ClientCodec.OPUS_NB]
+    )
+    _now: Callable[[], datetime] = field(default_factory=utc_now)
+    _monotonic: Callable[[], float] = field(default=lambda: 0.0)
+    _boot_id: str = field(default_factory=new_id)
+    _seq: int = field(default=0, init=False)
+    _session_affinity_id: str | None = field(default=None, init=False)
+    _session_boot_id: str | None = field(default=None, init=False)
+    _lease_token: str | None = field(default=None, init=False)
+    _leases: LeaseRegistry = field(default_factory=LeaseRegistry, init=False)
+    _replay: ReplayGuard = field(default_factory=ReplayGuard, init=False)
+    _idempotency: IdempotencyLedger = field(default_factory=IdempotencyLedger, init=False)
+    _tx_leases: ActiveTxLeaseRegistry = field(default_factory=ActiveTxLeaseRegistry, init=False)
+
+    def _next_seq(self) -> int:
+        self._seq += 1
+        return self._seq
+
+    def _header(self, *, request_id: str | None = None) -> Header:
+        return Header(
+            schema_version=ARC_COMMAND_SCHEMA_VERSION,
+            message_id=new_id(),
+            emitted_at=self._now(),
+            boot_id=self._boot_id,
+            seq=self._next_seq(),
+            source=Source(module=HUB_MODULE_SOURCE, version=HUB_VERSION),
+            request_id=request_id,
+        )
+
+    def _auth_policy(self) -> HubAuthPolicy:
+        return HubAuthPolicy(
+            allowed_methods=[ClientAuthMethod.OIDC_AUTH_CODE_PKCE],
+            oidc_issuer=self.oidc_issuer,
+            local_auth_enabled=self.local_auth_enabled,
+            dashboard_token_permitted=False,
+        )
+
+    def terminate(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
+        """Parse, validate, and handle one inbound client message."""
+        msg = parse_arc_command_message(payload)
+        if isinstance(msg, ClientHello):
+            return [out.model_dump(mode="json") for out in self._handle_hello(msg)]
+        if isinstance(msg, SessionHeartbeat):
+            self._handle_heartbeat(msg)
+            return []
+        if isinstance(msg, TxRequest):
+            decision = self._handle_tx_request(msg)
+            return [decision.model_dump(mode="json")]
+        if isinstance(msg, TxLeaseRenew):
+            self._handle_tx_renew(msg)
+            return []
+        if isinstance(msg, TxRelease):
+            self._handle_tx_release(msg)
+            return []
+        raise ValueError(f"unsupported inbound kind for hub scaffold: {msg.kind}")
+
+    def _handle_hello(self, hello: ClientHello) -> list[HubWelcome | SessionLeaseGrant | SessionLeaseDenied]:
+        if hello.selected_hub_id != self.hub_id:
+            denied = SessionLeaseDenied(
+                header=self._header(request_id=hello.header.message_id),
+                error=StructuredError(
+                    code="hub.selected_mismatch",
+                    message="Client selected a different hub; break-before-make when switching hubs.",
+                    retryable=True,
+                ),
+            )
+            return [denied]
+        if hello.media_transport is MediaTransport.QUIC_RESERVED:
+            return [
+                SessionLeaseDenied(
+                    header=self._header(request_id=hello.header.message_id),
+                    error=StructuredError(
+                        code="media.transport_rejected",
+                        message="quic.reserved is not negotiated in protocol v0.1.",
+                        retryable=False,
+                    ),
+                )
+            ]
+        if not client_auth_method_allowed(hello.auth_method.value):
+            return [
+                SessionLeaseDenied(
+                    header=self._header(request_id=hello.header.message_id),
+                    error=StructuredError(
+                        code="auth.method_forbidden",
+                        message="Auth method is not permitted on this hub.",
+                        retryable=False,
+                    ),
+                )
+            ]
+        if not is_protocol_compatible(hello.protocol, self.hub_protocol):
+            return [
+                SessionLeaseDenied(
+                    header=self._header(request_id=hello.header.message_id),
+                    error=StructuredError(
+                        code="protocol.incompatible",
+                        message="Client protocol is newer than this hub supports.",
+                        retryable=False,
+                    ),
+                )
+            ]
+
+        affinity_hint = hello.session_affinity_hint
+        reconnect = (
+            affinity_hint is not None
+            and self._session_affinity_id is not None
+            and affinity_hint == self._session_affinity_id
+        )
+        if hello.session_boot_id != self._session_boot_id and not reconnect:
+            self._leases.revoke_all()
+            self._tx_leases = ActiveTxLeaseRegistry()
+            self._session_affinity_id = new_id()
+
+        if self._session_affinity_id is None:
+            self._session_affinity_id = new_id()
+        self._session_boot_id = hello.session_boot_id
+
+        if reconnect:
+            self._tx_leases = ActiveTxLeaseRegistry()
+
+        try:
+            profile = negotiate_media(hello.media_offer, self.preferred_codecs)
+        except ValueError:
+            return [
+                SessionLeaseDenied(
+                    header=self._header(request_id=hello.header.message_id),
+                    error=StructuredError(
+                        code="media.no_codec_overlap",
+                        message="No overlapping Opus codec with hub preferences.",
+                        retryable=False,
+                    ),
+                )
+            ]
+
+        welcome = HubWelcome(
+            header=self._header(request_id=hello.header.message_id),
+            hub_id=self.hub_id,
+            protocol=self.hub_protocol,
+            media_profile=profile,
+            auth_policy=self._auth_policy(),
+            freshness_policy=self.freshness_policy,
+            session_affinity_id=self._session_affinity_id,
+            sites=list(self.sites.site_ids),
+            capabilities=["directory.v1", "multi.monitor", "ptt.request", "webrtc.media.stub"],
+        )
+        now = self._now()
+        token = _lease_token()
+        self._lease_token = token
+        self._leases.grant(
+            token,
+            now + timedelta(seconds=SESSION_LEASE_WALL_S),
+            {LeaseScope.MONITOR, LeaseScope.PTT_REQUEST, LeaseScope.DIRECTORY_READ},
+            now,
+        )
+        grant = SessionLeaseGrant(
+            header=self._header(request_id=hello.header.message_id),
+            lease_token=token,
+            expires_at=now + timedelta(seconds=SESSION_LEASE_WALL_S),
+            scopes=[LeaseScope.MONITOR, LeaseScope.PTT_REQUEST, LeaseScope.DIRECTORY_READ],
+        )
+        return [welcome, grant]
+
+    def _handle_heartbeat(self, beat: SessionHeartbeat) -> None:
+        self._leases.heartbeat(beat.lease_token, self._now())
+
+    def _handle_tx_request(self, request: TxRequest) -> TxDecision:
+        header = self._header(request_id=request.header.message_id)
+        channel_state = self.sites.channel_state(request.channel_id, self._monotonic())
+        status, err = screen_tx_request(
+            request,
+            self._now(),
+            self._idempotency,
+            self._replay,
+            self._leases,
+            channel_state=channel_state,
+        )
+        if status is TxStatus.GRANTED:
+            grant_id = new_id()
+            expires = self._tx_leases.issue(grant_id, self._now())
+            return TxDecision(
+                header=header,
+                status=TxStatus.GRANTED,
+                grant_id=grant_id,
+                tx_lease_expires_at=expires,
+                tx_lease_renewal_s=ACTIVE_TX_LEASE_RENEWAL_S,
+            )
+        return TxDecision(header=header, status=status, error=err)
+
+    def _handle_tx_renew(self, renew: TxLeaseRenew) -> None:
+        if not self._leases.validate(renew.lease_token, LeaseScope.PTT_REQUEST, self._now()):
+            return
+        self._replay.check_and_record(renew.wire_nonce, self._now())
+        self._tx_leases.renew(renew.grant_id, self._now())
+
+    def _handle_tx_release(self, release: TxRelease) -> None:
+        if not self._leases.validate(release.lease_token, LeaseScope.PTT_REQUEST, self._now()):
+            return
+        self._replay.check_and_record(release.wire_nonce, self._now())
+        self._tx_leases.release(release.grant_id)
+
+    def tx_grant_valid(self, grant_id: str, at: datetime | None = None) -> bool:
+        return self._tx_leases.is_valid(grant_id, at or self._now())
+
+    def session_lease_valid(self, token: str | None = None, at: datetime | None = None) -> bool:
+        tok = token or self._lease_token
+        if tok is None:
+            return False
+        return self._leases.validate(tok, LeaseScope.PTT_REQUEST, at or self._now())

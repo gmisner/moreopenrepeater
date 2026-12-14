@@ -22,7 +22,7 @@ from .manifest import (
     DeviceAccess, DeviceNeed, ModuleAnnounce, ModuleManifest, ResourceBudget, SafeState, find_device_conflicts,
 )
 from .redaction import OMITTED, REDACTED, find_sensitive_keys, redact
-from .status import CoreStatus, FixQuality, LocationSource, SiteLocation
+from .status import CoreStatus, FixQuality, LocationSource, ModuleStatus, SiteLocation
 from .transmit import IdempotencyLedger, Priority, SpeakDecision, SpeakRequest, SpeakStatus, screen_speak_request
 from .versioning import CONTRACT_VERSION, is_compatible
 from .arc import (
@@ -100,6 +100,7 @@ __all__ = [
     "CoreHostFacts",
     "CoreLogs",
     "CoreStatus",
+    "ModuleStatus",
     "ProgrammingState",
     "DeviceAccess",
     "DeviceNeed",

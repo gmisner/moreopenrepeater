@@ -60,6 +60,13 @@ class Metrics:
         with self._lock:
             return self._values[name].get(self._key(name, labels), 0.0)
 
+    def counter_sum(self, name: str) -> float:
+        """Sum every series for a counter (all label combinations)."""
+        with self._lock:
+            if name not in self._meta or self._meta[name][0] != "counter":
+                raise ValueError(f"{name} is not a registered counter")
+            return sum(self._values[name].values())
+
     def render(self) -> str:
         lines: list[str] = []
         with self._lock:

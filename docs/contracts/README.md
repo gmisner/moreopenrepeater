@@ -22,6 +22,7 @@ behavior. Design context: [ADR 0005](../adr/0005-container-module-runtime.md).
 | One-shot commands and their result (API to core only) | `contracts.CoreCommand`, `CommandResult` | [core_command.v1.json](schema/core_command.v1.json), [core_command_result.v1.json](schema/core_command_result.v1.json) |
 | Config delivery and acknowledgement | `contracts.ConfigSnapshot`, `ConfigApplied` | [config_snapshot.v1.json](schema/config_snapshot.v1.json), [config_applied.v1.json](schema/config_applied.v1.json) |
 | Core status | `contracts.CoreStatus` | [core_status.v1.json](schema/core_status.v1.json) |
+| Module heartbeat | `contracts.ModuleStatus` | [module_status.v1.json](schema/module_status.v1.json) |
 | Site location (fixed or GPS) | `contracts.SiteLocation` | [site_location.v1.json](schema/site_location.v1.json) |
 | PTT, transmission start and end events | `contracts.core_event_adapter` | [core_event.v1.json](schema/core_event.v1.json) |
 | Arc site-to-site signaling (draft, #393) | `contracts.arc` / `parse_arc_signal` | [arc_signal.v1.json](schema/arc_signal.v1.json), [arc.md](arc.md) |

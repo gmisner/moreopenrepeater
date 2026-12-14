@@ -13,7 +13,6 @@ Fault-injection env (tests and lab only):
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 import signal
@@ -30,25 +29,23 @@ from contracts import (
     HealthCheck,
     HealthReport,
     HealthState,
-    IdempotencyLedger,
     ListSink,
     Metrics,
     ModuleAnnounce,
     ModuleManifest,
+    ModuleStatus,
     ResourceBudget,
     Severity,
     Source,
     SpeakDecision,
     SpeakRequest,
-    SpeakStatus,
-    StructuredError,
     is_compatible,
     new_id,
-    screen_speak_request,
     utc_now,
 )
 from contracts.module_http import ModuleHttpServer
 from contracts.versioning import parse_version
+from modules.speak_http import ModuleSpeakState
 
 _logger = logging.getLogger("moreopenrepeater.modules.reference")
 
@@ -63,7 +60,7 @@ def build_manifest(*, health_port: int) -> ModuleManifest:
         id=MODULE_ID,
         version=MODULE_VERSION,
         contract_version=f"{CONTRACT_VERSION[0]}.{CONTRACT_VERSION[1]}",
-        capabilities=["module.reference", "observability.health"],
+        capabilities=["module.reference", "observability.health", "speak.request.lab"],
         devices=[],
         resources=ResourceBudget(memory_mb=64, cpu_millicores=50),
         health_port=health_port,
@@ -95,7 +92,12 @@ class ReferenceModule:
             metrics=self.metrics,
         )
         self.sequencer = self.emitter.sequencer
-        self.ledger = IdempotencyLedger(max_entries=64)
+        self.speak = ModuleSpeakState(
+            module_id=MODULE_ID,
+            module_version=MODULE_VERSION,
+            boot_id=self.sequencer.boot_id,
+            next_seq=self.sequencer.next,
+        )
         self.manifest = build_manifest(health_port=port if port else DEFAULT_PORT)
         self._http: Optional[ModuleHttpServer] = None
         self._stop = threading.Event()
@@ -129,6 +131,25 @@ class ReferenceModule:
 
     def health(self) -> HealthReport:
         uptime = max(0.0, time.monotonic() - self.started_at)
+        checks = [
+            HealthCheck(name="module.alive", state=HealthState.OK),
+            HealthCheck(
+                name="module.contract",
+                state=HealthState.OK if self.works_with_core() else HealthState.FAILED,
+            ),
+        ]
+        try:
+            drops = self.metrics.counter_sum("mor_log_events_dropped_total")
+        except ValueError:
+            drops = 0.0
+        emit_state = HealthState.DEGRADED if drops > 0 else HealthState.OK
+        checks.append(HealthCheck(name="observability.emit", state=emit_state))
+        if any(c.state is HealthState.FAILED for c in checks):
+            overall = HealthState.FAILED
+        elif any(c.state is HealthState.DEGRADED for c in checks):
+            overall = HealthState.DEGRADED
+        else:
+            overall = HealthState.OK
         return HealthReport(
             header=Header(
                 schema_version=1,
@@ -138,17 +159,15 @@ class ReferenceModule:
                 seq=self.sequencer.next(),
                 source=Source(module=MODULE_ID, version=MODULE_VERSION),
             ),
-            state=HealthState.OK,
+            state=overall,
             uptime_s=uptime,
-            checks=[HealthCheck(name="module.alive", state=HealthState.OK)],
+            checks=checks,
         )
 
-    def decide_speak(self, request: SpeakRequest, *, now: Optional[datetime] = None) -> SpeakDecision:
-        """Apply core-equivalent stale / duplicate screening locally (no TX)."""
-        when = now or utc_now()
-        status, error = screen_speak_request(request, when, self.ledger)
-        transmission_id = new_id() if status is SpeakStatus.ACCEPTED else None
-        return SpeakDecision(
+    def module_status(self) -> ModuleStatus:
+        uptime = max(0.0, time.monotonic() - self.started_at)
+        manifest = self.manifest
+        return ModuleStatus(
             header=Header(
                 schema_version=1,
                 message_id=new_id(),
@@ -156,23 +175,21 @@ class ReferenceModule:
                 boot_id=self.boot_id,
                 seq=self.sequencer.next(),
                 source=Source(module=MODULE_ID, version=MODULE_VERSION),
-                request_id=request.header.message_id,
             ),
-            status=status,
-            transmission_id=transmission_id,
-            error=error,
+            module=manifest.id,
+            version=manifest.version,
+            contract_version=manifest.contract_version,
+            capabilities=list(manifest.capabilities),
+            uptime_s=uptime,
+            health_port=self.health_port,
         )
 
+    def decide_speak(self, request: SpeakRequest, *, now: Optional[datetime] = None) -> SpeakDecision:
+        """Apply core-equivalent stale / duplicate screening locally (no TX)."""
+        return self.speak.decide(request, now=now)
+
     def _on_post(self, path: str, raw: bytes) -> tuple[int, str, bytes]:
-        if path != "/speak":
-            return 404, "application/json", b'{"error":"not_found"}'
-        try:
-            request = SpeakRequest.model_validate_json(raw)
-            decision = self.decide_speak(request)
-        except Exception:  # noqa: BLE001 - bad client input stays on this connection
-            err = StructuredError(code="request.invalid", message="Speak request was rejected.")
-            return 400, "application/json", json.dumps({"error": err.model_dump()}).encode()
-        return 200, "application/json", decision.model_dump_json().encode("utf-8")
+        return self.speak.handle_post(path, raw)
 
     def start(self) -> None:
         self.emitter.start()
@@ -184,6 +201,7 @@ class ReferenceModule:
             metrics=self.metrics,
             announce=self.announce,
             hang_health=lambda: self.hang_health,
+            status=self.module_status,
             on_post=self._on_post,
         )
         self._http.start()

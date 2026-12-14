@@ -21,6 +21,7 @@ from .module_http import ModuleHttpServer
 from .manifest import (
     DeviceAccess, DeviceNeed, ModuleAnnounce, ModuleManifest, ResourceBudget, SafeState, find_device_conflicts,
 )
+from .module_config import ReferenceModuleConfigValues
 from .redaction import OMITTED, REDACTED, find_sensitive_keys, redact
 from .status import CoreStatus, FixQuality, LocationSource, ModuleStatus, SiteLocation
 from .transmit import IdempotencyLedger, Priority, SpeakDecision, SpeakRequest, SpeakStatus, screen_speak_request
@@ -124,6 +125,7 @@ __all__ = [
     "ModuleAnnounce",
     "ModuleHttpServer",
     "ModuleManifest",
+    "ReferenceModuleConfigValues",
     "OMITTED",
     "Priority",
     "PttCommanded",

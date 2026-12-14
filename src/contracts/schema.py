@@ -21,6 +21,7 @@ from .events import core_event_adapter
 from .health import HealthReport
 from .log_event import LogEvent
 from .manifest import ModuleAnnounce
+from .module_config import ReferenceModuleConfigValues
 from .status import CoreStatus, ModuleStatus, SiteLocation
 from .transmit import SpeakDecision, SpeakRequest
 
@@ -34,6 +35,7 @@ MODELS = {
     "speak_decision.v1.json": SpeakDecision,
     "health_report.v1.json": HealthReport,
     "module_announce.v1.json": ModuleAnnounce,
+    "module_reference_config.v1.json": ReferenceModuleConfigValues,
     "config_snapshot.v1.json": ConfigSnapshot,
     "config_applied.v1.json": ConfigApplied,
     "config_state.v1.json": ConfigState,

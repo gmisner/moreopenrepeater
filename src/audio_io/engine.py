@@ -77,6 +77,7 @@ class AudioEngine:
         ptt_allowed: Optional[Callable[[], bool]] = None,
         max_transmit_seconds: Optional[float] = None,
         on_transmit_capped: Optional[Callable[[float], None]] = None,
+        link_ptt_applied: bool = False,
     ) -> None:
         """`max_transmit_seconds`: the longest the transmitter may stay keyed
         without a break, enforced here on the audio worker thread, independent of
@@ -127,7 +128,13 @@ class AudioEngine:
         self._failure_release_logged = False
         self._tap_failures = 0
         self._ptt_pulse = threading.Lock()  # one wiring test at a time
+        self._link_ptt_applied = link_ptt_applied
+        self._staged_ptt_correlation: Optional[str] = None
         self._configure_device(processor.settings.sample_rate, block_size)
+
+    def stage_ptt_correlation(self, correlation_id: Optional[str]) -> None:
+        """The next PTT hardware write that is logged as applied carries this id (link radio threads)."""
+        self._staged_ptt_correlation = correlation_id
 
     def _configure_device(self, device_rate: int, device_block_size: int) -> None:
         rate = self.processor.settings.sample_rate
@@ -361,10 +368,20 @@ class AudioEngine:
             self._ptt_retry_delay = min(2 * self._ptt_retry_delay, PTT_RETRY_MAX_SECONDS)
             return False
         if active != self.transmitting:
-            log_event(
-                _logger, logging.INFO, "ptt.applied", f"transmitter {'keyed' if active else 'unkeyed'} at the hardware",
-                active=active, facts_in_text=False,
-            )
+            correlation_id = self._staged_ptt_correlation
+            self._staged_ptt_correlation = None
+            keyed = "keyed" if active else "unkeyed"
+            message = f"transmitter {keyed} at the hardware"
+            if self._link_ptt_applied:
+                log_event(
+                    _logger, logging.INFO, "link_ptt.applied", message,
+                    active=active, correlation_id=correlation_id, target="link_radio", phase="applied", facts_in_text=False,
+                )
+            else:
+                log_event(
+                    _logger, logging.INFO, "ptt.applied", message,
+                    active=active, correlation_id=correlation_id, facts_in_text=False,
+                )
         self.transmitting = active
         self.ptt_error = None
         self._ptt_retry_delay = PTT_RETRY_SECONDS

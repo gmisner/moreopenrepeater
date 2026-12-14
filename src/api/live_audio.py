@@ -45,6 +45,7 @@ from observability import log_event
 from playout.renderer import RECORDING_PREFIX, ClipRenderer, UnknownClipError
 from playout.tts import TTSError
 
+from .audio_diagnostics_store import AudioDiagnosticsStore
 from .audio_devices import resolve_audio_device
 from .boards import run_amixer
 from .host_hardware import header_pin_reason, serial_port_reason
@@ -201,6 +202,7 @@ class LiveAudio:
         open_serial: Callable[..., GpioLine] = open_serial_line,
         run_mixer: Callable[[list[str]], subprocess.CompletedProcess] = run_amixer,
         capture_input: Callable[..., tuple[np.ndarray, int]] = capture_input,
+        diagnostics_store: Optional[AudioDiagnosticsStore] = None,
     ) -> None:
         self._service = service
         self._run_mixer = run_mixer
@@ -241,7 +243,8 @@ class LiveAudio:
         # Audio glitches with what the repeater was doing, newest last.
         self.glitches: collections.deque[dict] = collections.deque(maxlen=GLITCHES_KEPT)
         self._last_stream_recover = float("-inf")
-        self._stream_restarts = 0  # times the audio was reopened (tried again) after a drop, since the core started
+        self._diagnostics_store = diagnostics_store
+        self._stream_restarts = 0  # times the audio was reopened this session; persisted totals include earlier runs
         self._retry_delay = STREAM_RECOVER_COOLDOWN
         self._retry_at: Optional[float] = None
         self._retry_handle: Optional[asyncio.TimerHandle] = None
@@ -265,6 +268,8 @@ class LiveAudio:
 
     def attach(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
+        if self._diagnostics_store is not None:
+            self._diagnostics_store.attach_loop(loop)
         self._service.audio_output = self
         self._service.add_config_listener(self.apply_config)
         self.apply_config(self._service.config)
@@ -273,6 +278,8 @@ class LiveAudio:
         self._closed = True
         self._cancel_recovery()
         self._stop_engine()
+        if self._diagnostics_store is not None:
+            self._diagnostics_store.flush()
 
     def progress(self) -> Optional[float]:
         """When the engine last handled a block (time.monotonic()), or None while it isn't running."""
@@ -337,7 +344,6 @@ class LiveAudio:
             "ptt_error": (engine.ptt_error if engine else None) or self._stopped_ptt_error,
             "retry_in_seconds": max(0.0, retry_at - self._monotonic()) if retry_at is not None else None,
             "lost_for_seconds": self._monotonic() - lost_at if lost_at is not None else None,
-            "stream_restarts": self._stream_restarts,
             "input_device": config.audio_input_device,
             "output_device": config.audio_output_device,
             "sample_rate": self._renderer.sample_rate,
@@ -346,7 +352,8 @@ class LiveAudio:
             "cos_open": processor.cos_open if processor else False,
             "ctcss_hz": processor.ctcss_hz if processor else None,
             "transmitting": engine.transmitting if engine else False,
-            **(engine.glitch_counts() if engine else dict.fromkeys(GLITCH_COUNTERS, 0)),
+            **self._glitch_counts(engine),
+            "stream_restarts": self._stream_restart_total(),
             "hardware_ptt": self.hardware_ptt,
             "listeners": self.monitor.listener_count,
         }
@@ -572,7 +579,19 @@ class LiveAudio:
         if self._loop is not None:
             self._loop.call_soon_threadsafe(self._record_glitch, counter, count)
 
+    def _glitch_counts(self, engine: Optional[AudioEngine]) -> dict[str, int]:
+        if self._diagnostics_store is not None:
+            return self._diagnostics_store.glitch_counts("repeater", engine)
+        return engine.glitch_counts() if engine else dict.fromkeys(GLITCH_COUNTERS, 0)
+
+    def _stream_restart_total(self) -> int:
+        if self._diagnostics_store is not None:
+            return self._diagnostics_store.stream_restarts("repeater")
+        return self._stream_restarts
+
     def _record_glitch(self, counter: str, count: int) -> None:
+        if self._diagnostics_store is not None and self.engine is not None:
+            self._diagnostics_store.stage_engine_glitches("repeater", self.engine)
         now = self._clock()
         state, transmitting = self._service.controller.state, self._service.ptt_active
         last = self.glitches[-1] if self.glitches else None
@@ -661,7 +680,10 @@ class LiveAudio:
         self._retry_handle = None
         self._retry_at = None
         self._last_stream_recover = self._monotonic()
-        self._stream_restarts += 1
+        if self._diagnostics_store is not None:
+            self._diagnostics_store.note_stream_restart("repeater")
+        else:
+            self._stream_restarts += 1
         log_event(_logger, logging.INFO, "audio.restarting", "restarting live audio after the stream died", target="live", facts_in_text=False)
         self._start_engine(config, recovering=True)
         if self.engine is None:
@@ -773,6 +795,8 @@ class LiveAudio:
             engine.stop()
             raise
         self.engine = engine
+        if self._diagnostics_store is not None:
+            self._diagnostics_store.begin_engine("repeater", engine)
         self.error = None
         self._lost_at = None
         self._retry_started_at = None
@@ -817,6 +841,8 @@ class LiveAudio:
         self._generation += 1
         engine = self.engine
         if engine is not None:
+            if self._diagnostics_store is not None:
+                self._diagnostics_store.end_engine("repeater", engine)
             engine.stop()
             self._stopped_ptt_error = engine.ptt_error or self._stopped_ptt_error
             self.engine = None

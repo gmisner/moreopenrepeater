@@ -24,6 +24,7 @@ structured logs. Design context: draft
 | Core's answer to a request | `contracts.SpeakDecision` | [speak_decision.v1.json](schema/speak_decision.v1.json) |
 | Health report | `contracts.HealthReport` | [health_report.v1.json](schema/health_report.v1.json) |
 | Module manifest and startup announce | `contracts.ModuleAnnounce` | [module_announce.v1.json](schema/module_announce.v1.json) |
+| Reference module config values (stub) | `contracts.ReferenceModuleConfigValues` | [module_reference_config.v1.json](schema/module_reference_config.v1.json) |
 | Whole configuration and a change to it (API to core only, carries secrets) | `contracts.ConfigState`, `ConfigChange` | [config_state.v1.json](schema/config_state.v1.json), [config_change.v1.json](schema/config_change.v1.json) |
 | One-shot commands and their result (API to core only) | `contracts.CoreCommand`, `CommandResult` | [core_command.v1.json](schema/core_command.v1.json), [core_command_result.v1.json](schema/core_command_result.v1.json) |
 | Config delivery and acknowledgement | `contracts.ConfigSnapshot`, `ConfigApplied` | [config_snapshot.v1.json](schema/config_snapshot.v1.json), [config_applied.v1.json](schema/config_applied.v1.json) |

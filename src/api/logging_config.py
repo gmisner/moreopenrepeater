@@ -19,6 +19,7 @@ from typing import Mapping, Optional
 from observability import CollectorHandler, JsonLineHandler, MaskingFormatter, ProcessIdentity
 
 from .log_hub import HubHandler, LogHub
+from .usb_drop_timeline import attach_usb_drop_handler
 
 LOGGER_NAME = "moreopenrepeater"
 LOG_FORMAT_ENV = "MOREOPENREPEATER_LOG_FORMAT"  # "json": one structured event per line on stdout, for a container's log driver
@@ -103,4 +104,5 @@ def configure_logging(
         hub_handler._moreopenrepeater_managed = True  # type: ignore[attr-defined]
         logger.addHandler(hub_handler)
 
+    attach_usb_drop_handler(logger)
     return logger

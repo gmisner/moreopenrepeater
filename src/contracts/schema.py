@@ -16,7 +16,10 @@ from pathlib import Path
 from .arc import arc_signal_adapter
 from .commands import CommandResult, CoreCommand
 from .common import Header, StructuredError
-from .configuration import ActivityRows, ConfigApplied, ConfigChange, ConfigSnapshot, ConfigState, CoreHardware, CoreHostFacts, CoreLogs, LinkEvents, ProgrammingState
+from .configuration import (
+    ActivityRows, ConfigApplied, ConfigChange, ConfigSnapshot, ConfigState, CoreHardware, CoreHostFacts, CoreLogs,
+    LinkEvents, ProgrammingState, UsbDropEvents,
+)
 from .events import core_event_adapter
 from .health import HealthReport
 from .log_event import LogEvent
@@ -41,6 +44,7 @@ MODELS = {
     "programming_state.v1.json": ProgrammingState,
     "activity_rows.v1.json": ActivityRows,
     "link_events.v1.json": LinkEvents,
+    "usb_drop_events.v1.json": UsbDropEvents,
     "core_logs.v1.json": CoreLogs,
     "core_hardware.v1.json": CoreHardware,
     "core_host_facts.v1.json": CoreHostFacts,

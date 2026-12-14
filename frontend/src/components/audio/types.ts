@@ -133,7 +133,24 @@ export type AudioDiagnostics = {
   };
   crossing: { repeater_to_link: AudioCrossingDirection; link_to_repeater: AudioCrossingDirection } | null;
   link_keyups: LinkKeyup[]; // newest first
+  usb_timeline: {
+    events: UsbDropEvent[];
+    kernel_error: string | null;
+  };
   meta: { live_audio_enabled: boolean; link_radio_enabled: boolean; hints: string[]; utc_offset_minutes: number };
+};
+
+export type UsbDropEvent = {
+  at: number;
+  seconds_ago: number;
+  kind: string;
+  source: string;
+  detail: string;
+  target?: string;
+  device?: string;
+  reason?: string;
+  correlation_id?: string;
+  paired_disconnect_seconds_ago?: number;
 };
 
 export type SoundValues = {

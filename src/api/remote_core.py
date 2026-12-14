@@ -45,6 +45,7 @@ from contracts import (
     Header,
     CoreHostFacts,
     LinkEvents,
+    UsbDropEvents,
     CommandName,
     PROGRAMMING,
     ProgrammingState,
@@ -110,6 +111,7 @@ class RemoteCore:
         self._started_at: float = clock()
         self._seen_before = False  # a first status is not a change
         self._hardware: dict[str, dict] = {}
+        self._usb_drops: dict = {"events": [], "kernel_error": None}
         self._hardware_at: Optional[float] = None
         self._hardware_task: Optional[asyncio.Task] = None
         self._log_hub = None  # where the core's log lines are published (the dashboard's Logs page)
@@ -753,14 +755,25 @@ class RemoteCore:
                 if self._connected:
                     async with self._client() as client:
                         response = await client.get("/hardware")
+                        usb_response = await client.get("/usb-drops")
                     if response.status_code == 200 and len(response.content) <= MAX_CONFIG_BYTES:
                         hardware = CoreHardware.model_validate_json(response.content)
                         self._hardware, self._hardware_at = dict(hardware.statuses), self._clock()
+                    if usb_response.status_code == 200 and len(usb_response.content) <= MAX_CONFIG_BYTES:
+                        parsed = UsbDropEvents.model_validate_json(usb_response.content)
+                        self._usb_drops = {
+                            "events": list(parsed.events),
+                            "kernel_error": parsed.kernel_error,
+                        }
             except asyncio.CancelledError:
                 raise
             except Exception as error:  # noqa: BLE001 - the pages say "not known" until the next read
                 _logger.debug("could not read the core's hardware state: %s", type(error).__name__)
             await asyncio.sleep(HARDWARE_POLL_SECONDS)
+
+    def usb_drop_snapshot(self) -> dict:
+        """USB drop timeline cached from the core's last answer (refreshed with hardware polls)."""
+        return dict(self._usb_drops)
 
     async def _arm_capture(self, max_seconds: float) -> None:
         try:

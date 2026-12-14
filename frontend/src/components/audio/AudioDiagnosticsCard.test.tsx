@@ -13,6 +13,7 @@ import { AudioDiagnosticsCard, DIAGNOSTICS_POLL_MS } from "./AudioDiagnosticsCar
 import type { AudioDiagnostics } from "./types";
 
 const COUNTERS = { dropped_input_blocks: 0, starved_output_blocks: 0, input_overflows: 0, output_underflows: 0 };
+const USB_TIMELINE = { events: [], kernel_error: null };
 
 function snapshot(linkOverflows: number): AudioDiagnostics {
   return {
@@ -83,6 +84,7 @@ function snapshot(linkOverflows: number): AudioDiagnostics {
       },
     },
     link_keyups: [],
+    usb_timeline: USB_TIMELINE,
     meta: { live_audio_enabled: true, link_radio_enabled: true, hints: [], utc_offset_minutes: 0 },
   };
 }

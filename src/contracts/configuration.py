@@ -110,6 +110,14 @@ class LinkEvents(Message):
     events: list[dict[str, Any]] = Field(max_length=500)
 
 
+class UsbDropEvents(Message):
+    """Recent USB disconnect/reopen signals for Diagnostics (`GET /usb-drops`), newest first."""
+
+    kind: Literal["usb.drop_events"] = "usb.drop_events"
+    events: list[dict[str, Any]] = Field(max_length=50)
+    kernel_error: Optional[str] = None
+
+
 class ActivityEntry(BaseModel):
     """One thing the core recorded: a reception, a transmission, an ID, an announcement, a
     filtered kerchunk or a lockout."""

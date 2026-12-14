@@ -15,6 +15,20 @@ const COUNTERS: GlitchCounter[] = [
   "output_underflows",
 ];
 const EVENTS_SHOWN = 10;
+const USB_EVENTS_SHOWN = 8;
+
+function usbKindLabel(kind: string): string {
+  const labels: Record<string, string> = {
+    disconnect: "Disconnect",
+    reopen: "Reopened",
+    stream_died: "Stream died",
+    restarting: "Restarting audio",
+    watchdog_stalled: "Watchdog stalled",
+    reset: "USB reset",
+    kernel_usb: "Kernel (USB)",
+  };
+  return labels[kind] ?? kind.replace(/_/g, " ");
+}
 
 type Side = AudioDiagnostics["repeater"] | AudioDiagnostics["linked_radio"];
 
@@ -273,6 +287,58 @@ export function AudioDiagnosticsCard({ active }: { active: boolean }) {
                 <Text size="sm" c="dimmed">
                   Shown while the linked radio is running.
                 </Text>
+              )}
+            </Stack>
+            <Stack gap="xs">
+              <Text component="h3" fw={600}>
+                {labeled(
+                  "Recent USB drops",
+                  <>
+                    Kernel USB lines (when the core can read the host log) plus structured events such as CM108 reopen
+                    and audio stream death. A reopen within a few seconds of a disconnect is paired in the table.
+                  </>,
+                )}
+              </Text>
+              {snapshot.usb_timeline.kernel_error ? (
+                <Text size="sm" c="dimmed">
+                  Host kernel log: {snapshot.usb_timeline.kernel_error}
+                </Text>
+              ) : null}
+              {snapshot.usb_timeline.events.length ? (
+                <Table striped withTableBorder={false} verticalSpacing={4}>
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th>When</Table.Th>
+                      <Table.Th>What</Table.Th>
+                      <Table.Th>Source</Table.Th>
+                      <Table.Th>Detail</Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {snapshot.usb_timeline.events.slice(0, USB_EVENTS_SHOWN).map((event) => (
+                      <Table.Tr key={`${event.at}-${event.kind}-${event.detail.slice(0, 24)}`}>
+                        <Table.Td>{agoText(event.seconds_ago)}</Table.Td>
+                        <Table.Td>
+                          {usbKindLabel(event.kind)}
+                          {event.paired_disconnect_seconds_ago != null ? (
+                            <Text span size="xs" c="dimmed">
+                              {" "}
+                              (drop {agoText(event.paired_disconnect_seconds_ago)})
+                            </Text>
+                          ) : null}
+                        </Table.Td>
+                        <Table.Td>{event.source}</Table.Td>
+                        <Table.Td>
+                          <Text size="sm" lineClamp={2}>
+                            {event.detail}
+                          </Text>
+                        </Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              ) : (
+                <EmptyState>No USB drop or reopen events recorded yet.</EmptyState>
               )}
             </Stack>
             <Stack gap="xs">

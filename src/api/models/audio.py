@@ -170,6 +170,8 @@ class AudioEngineResponse(BaseModel):
     rx_level_db: float
     cos_open: bool
     ctcss_hz: Optional[float]
+    require_ctcss_hz: Optional[float] = None
+    ctcss_tone_strength: Optional[CtcssToneStrength] = None
     transmitting: bool
     dropped_input_blocks: int
     starved_output_blocks: int

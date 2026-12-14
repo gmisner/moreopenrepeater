@@ -1,8 +1,20 @@
 # Known-working configurations
 
-Hardware setups tested with moreopenrepeater. Use these as a starting point,
-then trim levels on **Audio & tones**. If yours works and isn’t listed, open a
-PR that adds a section like the ones below.
+Hardware setups that have worked with moreopenrepeater in the field. Use them as
+a starting point, then trim levels on **Audio & tones**. If yours works and isn’t
+listed, open a PR that adds a section like the ones below.
+
+These are **community or maintainer recipes**, not a guarantee that the project
+re-tested every row on air. For how that differs from CI simulation and the
+maintainer Pi 3B+ bench, see [Supported platforms and hardware
+verification](raspberry-pi.md#supported-platforms-and-hardware-verification).
+
+| Section | Verification |
+| --- | --- |
+| Digirig Lite + Baofeng HT + Pi 4 | Maintainer **field** ([troubleshooting Digirig + HT](troubleshooting-digirig-ht.md)) |
+| Digirig Lite local + link | Same field rig |
+| DMK URI / generic CM108 / AIOC / SVXLink | Board presets and wiring docs; treat as **community recipe** until you verify on your bench |
+| Submit yours | **Community recipe** (PR) |
 
 Related wiring notes: [Raspberry Pi](raspberry-pi.md), [CM108](cm108-wiring.md),
 [Digirig Lite + HT](troubleshooting-digirig-ht.md).

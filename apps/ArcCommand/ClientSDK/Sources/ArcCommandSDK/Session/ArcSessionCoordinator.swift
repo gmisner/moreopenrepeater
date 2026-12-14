@@ -190,6 +190,28 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         try await processNextInbound()
     }
 
+    public func releasePTT(grantID: String) async throws {
+        guard let token = await store.snapshot.sessionLeaseToken else { return }
+        let emitted = now()
+        let release = TxRelease(
+            kind: TxRelease.kind,
+            header: MessageHeader(
+                schemaVersion: ArcCommandConstants.schemaVersion,
+                messageID: ArcIDs.newMessageID(),
+                emittedAt: emitted,
+                bootID: configuration.sessionBootID,
+                seq: 1,
+                source: MessageSource(module: "arc-cmd-client", version: "0.0.0-sdk")
+            ),
+            leaseToken: token,
+            grantID: grantID,
+            wireNonce: ArcIDs.newNonce()
+        )
+        await store.apply { $0.ptt = .idle }
+        try await signaling.send(try ArcCommandMessageCodec.encode(.txRelease(release)))
+        try await processNextInbound()
+    }
+
     public func ingestInbound() async throws {
         let data = try await signaling.receive()
         let msg = try ArcCommandMessageCodec.parse(data: data)

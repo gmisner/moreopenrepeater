@@ -36,13 +36,24 @@ public struct ArcChannelTile: View {
 
             Spacer(minLength: 0)
 
-            Text(channel.activity.shortLabel)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(activityColor)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(activityColor.opacity(0.15))
-                .clipShape(Capsule())
+            VStack(alignment: .trailing, spacing: 4) {
+                if channel.availability != .online {
+                    Text(channel.availability.label)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(availabilityColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(availabilityColor.opacity(0.15))
+                        .clipShape(Capsule())
+                }
+                Text(channel.activity.shortLabel)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(activityColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(activityColor.opacity(0.15))
+                    .clipShape(Capsule())
+            }
         }
         .padding(12)
         .frame(minHeight: ArcMetrics.minTouchTarget)
@@ -52,9 +63,55 @@ public struct ArcChannelTile: View {
                 .stroke(channel.isSelected ? palette.selection : palette.border, lineWidth: channel.isSelected ? 2 : 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: ArcMetrics.chipCornerRadius))
+        .overlay(alignment: .topLeading) {
+            if channel.isTransmitDestination {
+                Text("TX dest")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(palette.txConfirmed)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(palette.txConfirmed.opacity(0.2))
+                    .clipShape(Capsule())
+                    .padding(6)
+                    .accessibilityHidden(true)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if channel.isMonitoring {
+                Text("Monitor")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(palette.selection)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(palette.selection.opacity(0.15))
+                    .clipShape(Capsule())
+                    .padding(6)
+                    .accessibilityHidden(true)
+            }
+        }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(channel.name), \(channel.frequencyLabel), \(channel.activity.accessibilityLabel)")
+        .accessibilityLabel(tileAccessibilityLabel)
         .accessibilityAddTraits(channel.isSelected ? .isSelected : [])
+    }
+
+    private var availabilityColor: Color {
+        switch channel.availability {
+        case .online: palette.rx
+        case .stale: palette.txConfirmed
+        case .offline, .unavailable: palette.fault
+        }
+    }
+
+    private var tileAccessibilityLabel: String {
+        var parts = [
+            channel.name,
+            channel.frequencyLabel,
+            channel.availability.accessibilityLabel,
+            channel.activity.accessibilityLabel,
+        ]
+        if channel.isTransmitDestination { parts.append("Transmit destination") }
+        if channel.isMonitoring { parts.append("Monitoring") }
+        return parts.joined(separator: ", ")
     }
 
     private var activityIcon: String {

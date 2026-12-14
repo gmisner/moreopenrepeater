@@ -28,8 +28,13 @@ import { UserMenu } from "./UserMenu";
 import "./shell.css";
 import "./mor-brand.css";
 
-/** Phone + iPad (incl. landscape) and installed PWA — keep the operator tab bar (#486). */
-const TAB_BAR_MQ = "(max-width: 64em), (display-mode: standalone)";
+/**
+ * Phone + touch tablets (incl. iPad landscape) and installed PWA (#486).
+ * 64em was too narrow for iPad landscape (~1180–1366px); use coarse pointer so
+ * mouse desktops keep the sidebar while tablets get the operator tab bar.
+ */
+const TAB_BAR_MQ =
+  "(max-width: 48em), (display-mode: standalone), ((max-width: 90em) and (hover: none) and (pointer: coarse))";
 
 export function AppShell() {
   const { session, logout } = useSession();
@@ -103,7 +108,12 @@ export function AppShell() {
       className="mor-shell"
       layout="alt"
       header={{ height: showTabBar ? 56 : 72 }}
-      navbar={{ width: 248, breakpoint: "md", collapsed: { mobile: !opened } }}
+      navbar={{
+        width: 248,
+        breakpoint: "md",
+        // On tablet tab-bar mode the sidebar is an overlay opened from More, not a permanent column.
+        collapsed: { mobile: !opened, desktop: showTabBar ? !opened : false },
+      }}
       footer={{ height: showTabBar ? "calc(56px + env(safe-area-inset-bottom, 0px))" : 0 }}
       padding="lg"
     >

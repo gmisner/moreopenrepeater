@@ -155,7 +155,8 @@ button.mor-usermenu {
   border-top: 1px solid var(--mor-border, var(--mantine-color-default-border));
 }
 
-@media (max-width: 64em), (display-mode: standalone) {
+/* Keep in sync with TAB_BAR_MQ in AppShell.tsx (#486). */
+@media (max-width: 48em), (display-mode: standalone), ((max-width: 90em) and (hover: none) and (pointer: coarse)) {
   .mor-listen-tabbar {
     display: block;
   }
@@ -166,7 +167,7 @@ button.mor-usermenu {
 }
 
 /* Landscape iPad / wide phones: keep tab icons readable without crowding. */
-@media (max-width: 64em) and (orientation: landscape) {
+@media (max-width: 90em) and (orientation: landscape) and (hover: none) and (pointer: coarse) {
   .mor-tabbar-btn {
     font-size: 0.68rem;
   }
@@ -245,7 +246,7 @@ html {
   background: var(--mor-amber);
 }
 
-@media (max-width: 64em), (display-mode: standalone) {
+@media (max-width: 48em), (display-mode: standalone), ((max-width: 90em) and (hover: none) and (pointer: coarse)) {
   .mor-savebar[data-dirty] {
     bottom: calc(56px + env(safe-area-inset-bottom, 0px));
   }

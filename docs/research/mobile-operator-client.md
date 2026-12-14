@@ -28,7 +28,8 @@ receive-only and says so on screen.
 2. Standalone display (`display: standalone`) + apple-touch meta / safe areas
 3. Document “Add to Home Screen” for operators
 4. Phone tab bar: Dashboard · Activity · Listen · Links (+ More) — also on
-   `/listen` and up through iPad landscape / standalone (`max-width: 64em`)
+   `/listen`, installed PWA, and touch tablets through ~iPad Pro landscape
+   (`max-width: 90em` + coarse pointer; not mouse desktops)
 
 ## Install on iPhone / iPad (operator)
 

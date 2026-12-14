@@ -432,7 +432,15 @@ def test_a_key_up_is_counted_and_named_so_a_test_can_show_the_link_transmitted(s
     assert status["ptt_last_keyed_seconds_ago"] == 5.0
     keyed = [e for e in structured_events.named("link_ptt.keyed") if e.context["target"] == "link_radio"]
     released = [e for e in structured_events.named("link_ptt.released") if e.context["target"] == "link_radio"]
-    assert keyed and released
+    applied = structured_events.named("link_ptt.applied")
+    assert keyed and released and applied
+    cycle = structured_events.named("controller.state_changed")[0].correlation_id
+    assert cycle is not None
+    for event in keyed + released + applied:
+        assert event.correlation_id == cycle
+    assert keyed[0].context["phase"] == "commanded" and keyed[0].context["active"] is True
+    assert applied[0].context["phase"] == "applied" and [e.context["active"] for e in applied] == [True, False]
+    assert [e.event for e in structured_events if e.event == "ptt.applied" and e.context.get("target") == "link_radio"] == []
 
 
 def test_the_crossing_shows_audio_moved_and_played_not_just_nothing_lost():

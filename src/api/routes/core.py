@@ -173,9 +173,11 @@ def register(
                     notes.append(f"Couldn't read sound card {card}'s levels: {error}")
                     read[card] = []
             for volume in side_volumes(side, read[card]):
+                stored = saved.get(volume.control) if volume.control in saved else None
                 levels.append({
                     **dataclasses.asdict(volume), "side": side, "card": card,
-                    "saved": saved.get(volume.control) == volume.value,
+                    "saved_value": stored,
+                    "saved": stored is None or stored == volume.value,
                 })
         return SoundLevelsResponse(levels=levels, notes=notes)
 

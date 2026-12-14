@@ -1,0 +1,11 @@
+Target dependency graph (4 targets)
+Target 'AllIncludingTests' in project 'Aggregate'
+➜ Explicit dependency on target 'ArcCommandDesignSystemTests-product' in project 'ArcCommandDesignSystem'
+➜ Dependency on target 'ArcCommandDesignSystemTests-product' in project 'ArcCommandDesignSystem' via transitive dependency through 'ArcCommandDesignSystemTests-test-runner'
+➜ Explicit dependency on target 'ArcCommandDesignSystem-product' in project 'ArcCommandDesignSystem'
+➜ Explicit dependency on target 'ArcCommandDesignSystem' in project 'ArcCommandDesignSystem'
+Target 'ArcCommandDesignSystem-product' in project 'ArcCommandDesignSystem'
+➜ Explicit dependency on target 'ArcCommandDesignSystem' in project 'ArcCommandDesignSystem'
+Target 'ArcCommandDesignSystemTests-product' in project 'ArcCommandDesignSystem'
+➜ Explicit dependency on target 'ArcCommandDesignSystem' in project 'ArcCommandDesignSystem'
+Target 'ArcCommandDesignSystem' in project 'ArcCommandDesignSystem' (no dependencies)

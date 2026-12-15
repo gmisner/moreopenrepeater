@@ -61,6 +61,25 @@ public final class MockArcCommandHub: @unchecked Sendable {
             _ = txLeases.renew(grantID: renew.grantID, now: now)
         case .txRelease(let release):
             txLeases.release(grantID: release.grantID)
+            seq += 1
+            let decision = TxDecision(
+                kind: TxDecision.kind,
+                header: MessageHeader(
+                    schemaVersion: ArcCommandConstants.schemaVersion,
+                    messageID: "txdec\(String(format: "%04d", seq))",
+                    emittedAt: now,
+                    bootID: welcomeTemplate.header.bootID,
+                    seq: seq,
+                    source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock"),
+                    requestID: release.header.messageID
+                ),
+                status: .released,
+                grantID: release.grantID,
+                txLeaseExpiresAt: nil,
+                txLeaseRenewalSeconds: nil,
+                error: nil
+            )
+            try await transport.send(ArcCommandMessageCodec.encode(.txDecision(decision)))
         default:
             break
         }

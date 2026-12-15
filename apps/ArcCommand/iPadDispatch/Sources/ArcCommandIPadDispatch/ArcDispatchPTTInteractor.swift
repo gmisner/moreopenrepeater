@@ -51,7 +51,7 @@ public final class ArcDispatchPTTInteractor {
     public func endHold() async {
         holdActive = false
         guard case .granted(let grantID, _) = sessionStore.snapshot.ptt else { return }
-        try? await coordinator.releasePTT(grantID: grantID)
+        try? await coordinator.releasePTT(grantID: grantID, wireNonce: ArcDispatchIDs.newNonce())
     }
 }
 

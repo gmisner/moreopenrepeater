@@ -120,6 +120,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         await store.apply {
             $0.phase = .disconnected
             $0.sessionLeaseToken = nil
+            $0.sessionScopes = []
             $0.ptt = .idle
         }
     }
@@ -190,22 +191,21 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         try await processNextInbound()
     }
 
-    public func releasePTT(grantID: String) async throws {
+    public func releasePTT(grantID: String, wireNonce: String) async throws {
         guard let token = await store.snapshot.sessionLeaseToken else { return }
-        let emitted = now()
         let release = TxRelease(
             kind: TxRelease.kind,
             header: MessageHeader(
                 schemaVersion: ArcCommandConstants.schemaVersion,
                 messageID: ArcIDs.newMessageID(),
-                emittedAt: emitted,
+                emittedAt: now(),
                 bootID: configuration.sessionBootID,
-                seq: 1,
+                seq: 0,
                 source: MessageSource(module: "arc-cmd-client", version: "0.0.0-sdk")
             ),
             leaseToken: token,
             grantID: grantID,
-            wireNonce: ArcIDs.newNonce()
+            wireNonce: wireNonce
         )
         await store.apply { $0.ptt = .idle }
         try await signaling.send(try ArcCommandMessageCodec.encode(.txRelease(release)))
@@ -292,7 +292,10 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                 scopes: Set(grant.scopes),
                 now: now()
             )
-            await store.apply { $0.sessionLeaseToken = grant.leaseToken }
+            await store.apply {
+                $0.sessionLeaseToken = grant.leaseToken
+                $0.sessionScopes = Set(grant.scopes)
+            }
             if grant.scopes.contains(.directoryRead) {
                 try? await directoryCoordinator.subscribe(leaseToken: grant.leaseToken)
             }

@@ -1,0 +1,26 @@
+name: arc-operator-shell
+
+on:
+  pull_request:
+    paths:
+      - "apps/ArcCommand/OperatorShell/**"
+      - "apps/ArcCommand/DesignSystem/**"
+      - "apps/ArcCommand/ClientSDK/**"
+      - "scripts/check-arc-operator-shell.sh"
+      - ".github/workflows/arc-operator-shell.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/ArcCommand/OperatorShell/**"
+      - "apps/ArcCommand/DesignSystem/**"
+      - "apps/ArcCommand/ClientSDK/**"
+      - "scripts/check-arc-operator-shell.sh"
+      - ".github/workflows/arc-operator-shell.yml"
+
+jobs:
+  swift-test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift test (ArcCommandOperatorShell)
+        run: ./scripts/check-arc-operator-shell.sh

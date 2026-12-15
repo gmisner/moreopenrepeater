@@ -69,7 +69,7 @@ CI runs the same script on `macos-latest` when this package changes.
 ## Out of scope (other stories)
 
 - Hub wire protocol and REST/WebSocket APIs ([#523](https://github.com/gmisner/moreopenrepeater/issues/523))
-- Production app shell, auth, or media ([#527+](https://github.com/gmisner/moreopenrepeater/issues/521))
+- Production app shell ([#527](https://github.com/gmisner/moreopenrepeater/issues/527) operator package), live auth, or device media
 - MOR PWA styling changes
 
 ## Radio safety

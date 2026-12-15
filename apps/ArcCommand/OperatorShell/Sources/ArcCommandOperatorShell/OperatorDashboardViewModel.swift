@@ -1,0 +1,240 @@
+import ArcCommandDesignSystem
+import ArcCommandSDK
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+public final class OperatorDashboardViewModel {
+    public let sessionStore: ArcSessionStateStore
+    public let directoryStore: ArcDirectoryStore
+    public var coordinator: ArcSessionCoordinator?
+    public var hub: MockArcCommandHub?
+
+    public var scanState: ArcScanState = .stopped
+    public var listenVolume: Double = 0.72
+    public var activityEvents: [OperatorActivityEvent] = OperatorActivityEvent.labSample
+    public var activeSpeaker: SpeakerIdentity?
+    public var activeSpeakerChannelID: String?
+    public var destinationError: String?
+    public var showsLabBanner: Bool = true
+    public var isPttHeld: Bool = false
+
+    private let now: @Sendable () -> Date
+    private var hubPumpTask: Task<Void, Never>?
+
+    public init(
+        sessionStore: ArcSessionStateStore = ArcSessionStateStore(),
+        directoryStore: ArcDirectoryStore = ArcDirectoryStore(),
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.sessionStore = sessionStore
+        self.directoryStore = directoryStore
+        self.now = now
+    }
+
+    public func attachLabSession(_ session: OperatorLabEnvironment.Session) {
+        coordinator = session.coordinator
+        hub = session.hub
+        hubPumpTask?.cancel()
+        hubPumpTask = Task { [weak self] in
+            guard let self, let hub = self.hub else { return }
+            while !Task.isCancelled {
+                try? await hub.runOnce(now: self.now())
+                try? await self.coordinator?.ingestInbound()
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+    }
+
+    public var sessionMode: OperatorPresentation.SessionMode {
+        OperatorPresentation.sessionMode(
+            phase: sessionStore.snapshot.phase,
+            sessionScopes: sessionStore.snapshot.sessionScopes
+        )
+    }
+
+    public var isReceiveOnly: Bool { sessionMode == .receiveOnly }
+
+    public var transmitDestinationLabel: String? {
+        guard let id = directoryStore.transmitChannelID else { return nil }
+        return directoryStore.channels[id]?.label
+    }
+
+    public var destinationBlocked: Bool {
+        guard let id = directoryStore.transmitChannelID else { return true }
+        return directoryStore.transmitFailure(for: id, now: now()) != nil
+    }
+
+    public var pttPhase: ArcPTTPhase {
+        OperatorPresentation.pttPhase(
+            connectionPhase: sessionStore.snapshot.phase,
+            presentation: sessionStore.snapshot.ptt,
+            isReceiveOnly: isReceiveOnly,
+            hasTransmitDestination: directoryStore.transmitChannelID != nil,
+            destinationBlocked: destinationBlocked
+        )
+    }
+
+    public var channelRows: [ArcChannelFixture] {
+        directoryStore.channels.values
+            .sorted { $0.label < $1.label }
+            .map { ref in
+                let activity = OperatorPresentation.localActivity(
+                    ptt: sessionStore.snapshot.ptt,
+                    channelID: directoryStore.transmitChannelID,
+                    activeSpeakerChannelID: activeSpeakerChannelID
+                )
+                return OperatorPresentation.channelFixture(
+                    ref: ref,
+                    isMonitor: directoryStore.monitorChannelIDs.contains(ref.channelID),
+                    isTransmitDestination: directoryStore.transmitChannelID == ref.channelID,
+                    activity: ref.channelID == activeSpeakerChannelID ? .receiving : activity
+                )
+            }
+    }
+
+    public func connectLab() async {
+        guard let coordinator, let hub else { return }
+        destinationError = nil
+        let instant = now()
+        async let connectWork: Void = coordinator.connect()
+        do {
+            try await OperatorLabEnvironment.pumpHub(
+                hub,
+                coordinator: coordinator,
+                until: { self.sessionStore.snapshot.sessionLeaseToken != nil },
+                now: instant
+            )
+            try await connectWork
+            if directoryStore.channels.isEmpty {
+                try? await coordinator.subscribeDirectory()
+                try await OperatorLabEnvironment.pumpHub(
+                    hub,
+                    coordinator: coordinator,
+                    until: { !self.directoryStore.channels.isEmpty },
+                    now: instant
+                )
+            }
+            if directoryStore.transmitChannelID == nil,
+               let first = directoryStore.channels.values.sorted(by: { $0.channelID < $1.channelID }).first?.channelID
+            {
+                _ = await coordinator.setTransmitDestination(first)
+            }
+            seedLabSpeakerIfNeeded()
+        } catch {
+            destinationError = error.localizedDescription
+        }
+    }
+
+    public func disconnectLab() async {
+        hubPumpTask?.cancel()
+        await coordinator?.disconnect()
+        hub = nil
+        coordinator = nil
+    }
+
+    public func toggleMonitor(_ channelID: String) async {
+        var next = directoryStore.monitorChannelIDs
+        if next.contains(channelID) {
+            next.remove(channelID)
+        } else {
+            next.insert(channelID)
+        }
+        destinationError = nil
+        do {
+            try await coordinator?.updateMonitorSelection(next)
+        } catch {
+            destinationError = error.localizedDescription
+        }
+    }
+
+    public func selectTransmitDestination(_ channelID: String) async {
+        destinationError = nil
+        if let failure = await coordinator?.setTransmitDestination(channelID) {
+            destinationError = failure.operatorMessage
+            return
+        }
+        if directoryStore.transmitChannelID != channelID {
+            destinationError = "Could not retarget transmit — selection unchanged."
+        }
+    }
+
+    public func toggleScan() {
+        switch scanState {
+        case .stopped: scanState = .scanning
+        case .scanning: scanState = .paused
+        case .paused: scanState = .stopped
+        }
+    }
+
+    public func pttPressBegan() async {
+        guard !isReceiveOnly else { return }
+        guard let channelID = directoryStore.transmitChannelID else {
+            destinationError = "Choose a transmit destination before PTT."
+            return
+        }
+        guard !destinationBlocked else {
+            destinationError = "Transmit destination is stale or unavailable."
+            return
+        }
+        isPttHeld = true
+        guard case .idle = sessionStore.snapshot.ptt else { return }
+        do {
+            try await coordinator?.requestPTT(
+                channelID: channelID,
+                idempotencyKey: "ptt-\(channelID)-\(now().timeIntervalSince1970)",
+                wireNonce: String(UUID().uuidString.prefix(16))
+            )
+        } catch ArcSessionError.directoryTransmitDenied(let failure) {
+            destinationError = failure.operatorMessage
+            isPttHeld = false
+        } catch {
+            destinationError = error.localizedDescription
+            isPttHeld = false
+        }
+    }
+
+    public func pttPressEnded() async {
+        guard isPttHeld else { return }
+        isPttHeld = false
+        if case .granted(let grantID, _) = sessionStore.snapshot.ptt {
+            try? await coordinator?.releasePTT(
+                grantID: grantID,
+                wireNonce: String(UUID().uuidString.prefix(16))
+            )
+        }
+    }
+
+    private func seedLabSpeakerIfNeeded() {
+        guard activeSpeaker == nil else { return }
+        activeSpeakerChannelID = "site_27175.main"
+        let json = """
+        {
+          "speaker_ref": "speaker:site27175:rx:9f3a2b1c0d8e7f6a",
+          "callsign": "K7GMR",
+          "display_name": "Net Control",
+          "source_site_id": "site_27175",
+          "source_type": "local.rf",
+          "verification": { "level": "site.attested", "verified_at": "2026-12-14T20:00:30Z" }
+        }
+        """
+        activeSpeaker = try? ArcCommandMessageCodec.jsonDecoder.decode(
+            SpeakerIdentity.self,
+            from: Data(json.utf8)
+        )
+    }
+}
+
+extension ArcDirectorySelectionFailure {
+    fileprivate var operatorMessage: String {
+        switch self {
+        case .notInDirectory: return "Channel is not in the directory."
+        case .unknownChannel: return "Unknown channel."
+        case .destinationOffline: return "Transmit destination is offline."
+        case .destinationStale: return "Transmit destination is stale — refresh or pick another channel."
+        case .transmitNotPermitted: return "PTT is not allowed on this channel."
+        case .destinationUnknown: return "Transmit destination state is unknown."
+        }
+    }
+}

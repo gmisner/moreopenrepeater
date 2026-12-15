@@ -32,7 +32,7 @@ Status is never color-only: every component pairs color with text and SF Symbol 
 
 - `Theme/` — `ArcAppearance` (dark / dim / light) and semantic colors
 - `Models/` — fixture enums (`ArcPTTPhase`, `ArcRadioActivity`, …)
-- `Components/` — adaptive cards, channel tile, speaker, meters, scan, hub health, PTT
+- `Components/` — adaptive cards, channel tile, activity timeline, speaker, meters, scan, hub health, PTT
 - `Previews/` — component gallery and state matrices
 
 ## Accessibility

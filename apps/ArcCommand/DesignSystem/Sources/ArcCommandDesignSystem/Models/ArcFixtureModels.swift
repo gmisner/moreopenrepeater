@@ -94,11 +94,40 @@ public enum ArcScanState: String, Sendable, CaseIterable {
     }
 }
 
+/// Directory / hub freshness for channel tiles (distinct from on-air activity).
+public enum ArcChannelAvailability: String, Sendable, CaseIterable {
+    case online
+    case stale
+    case offline
+    case unavailable
+
+    public var label: String {
+        switch self {
+        case .online: "Available"
+        case .stale: "Stale"
+        case .offline: "Offline"
+        case .unavailable: "Unavailable"
+        }
+    }
+
+    public var accessibilityLabel: String {
+        switch self {
+        case .online: "Channel available"
+        case .stale: "Channel data stale"
+        case .offline: "Channel offline"
+        case .unavailable: "Channel unavailable"
+        }
+    }
+}
+
 public struct ArcChannelFixture: Sendable, Equatable, Identifiable {
     public var id: String
     public var name: String
     public var frequencyLabel: String
     public var activity: ArcRadioActivity
+    public var availability: ArcChannelAvailability
+    public var isMonitoring: Bool
+    public var isTransmitDestination: Bool
     public var isSelected: Bool
 
     public init(
@@ -106,13 +135,41 @@ public struct ArcChannelFixture: Sendable, Equatable, Identifiable {
         name: String,
         frequencyLabel: String,
         activity: ArcRadioActivity,
+        availability: ArcChannelAvailability = .online,
+        isMonitoring: Bool = false,
+        isTransmitDestination: Bool = false,
         isSelected: Bool = false
     ) {
         self.id = id
         self.name = name
         self.frequencyLabel = frequencyLabel
         self.activity = activity
+        self.availability = availability
+        self.isMonitoring = isMonitoring
+        self.isTransmitDestination = isTransmitDestination
         self.isSelected = isSelected
+    }
+}
+
+public struct ArcActivityTimelineEntry: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var channelName: String
+    public var summary: String
+    public var occurredAt: Date
+    public var activity: ArcRadioActivity
+
+    public init(
+        id: String,
+        channelName: String,
+        summary: String,
+        occurredAt: Date,
+        activity: ArcRadioActivity
+    ) {
+        self.id = id
+        self.channelName = channelName
+        self.summary = summary
+        self.occurredAt = occurredAt
+        self.activity = activity
     }
 }
 

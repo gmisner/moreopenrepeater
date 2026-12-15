@@ -207,6 +207,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             grantID: grantID,
             wireNonce: wireNonce
         )
+        await store.apply { $0.ptt = .idle }
         try await signaling.send(try ArcCommandMessageCodec.encode(.txRelease(release)))
         try await processNextInbound()
     }

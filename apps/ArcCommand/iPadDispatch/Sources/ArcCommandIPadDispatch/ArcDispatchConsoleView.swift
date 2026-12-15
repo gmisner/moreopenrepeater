@@ -1,0 +1,88 @@
+import ArcCommandDesignSystem
+import SwiftUI
+
+/// iPad dispatch console: sidebar, multi-channel grid, fixed TX panel, activity timeline (#528).
+public struct ArcDispatchConsoleView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    @Bindable public var model: ArcDispatchConsoleModel
+    public let pttInteractor: ArcDispatchPTTInteractor?
+    public let hubDisplayName: String
+
+    public init(
+        model: ArcDispatchConsoleModel,
+        pttInteractor: ArcDispatchPTTInteractor?,
+        hubDisplayName: String = "ARC Command Hub"
+    ) {
+        self.model = model
+        self.pttInteractor = pttInteractor
+        self.hubDisplayName = hubDisplayName
+    }
+
+    public var body: some View {
+        let layout = activeLayout
+        Group {
+            if layout.sidebarWidth > 0, horizontalSizeClass == .regular {
+                NavigationSplitView {
+                    ArcDispatchSidebar(
+                        siteLabel: hubDisplayName,
+                        health: model.networkHealth(),
+                        channels: model.channelFixtures(),
+                        onSelectChannel: { id in
+                            model.selectedSidebarChannelID = id
+                        }
+                    )
+                    .navigationTitle("Dispatch")
+                } detail: {
+                    consoleDetail(layout: layout)
+                }
+            } else {
+                NavigationStack {
+                    consoleDetail(layout: layout)
+                        .navigationTitle("Dispatch")
+                }
+            }
+        }
+        .arcTheme(.dark)
+        .safeAreaInset(edge: .top) {
+            ArcFixtureBanner()
+        }
+    }
+
+    private var activeLayout: ArcDispatchLayoutConfiguration {
+        let sizeClass: ArcDispatchHorizontalSizeClass =
+            horizontalSizeClass == .regular ? .regular : .compact
+        return model.layout.adapted(for: sizeClass)
+    }
+
+    @ViewBuilder
+    private func consoleDetail(layout: ArcDispatchLayoutConfiguration) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if horizontalSizeClass != .regular {
+                    ArcNetworkHealthChip(health: model.networkHealth(), latencyMs: 42)
+                }
+                ArcDispatchChannelGrid(
+                    channels: model.channelFixtures(),
+                    onSelectTransmit: { id in
+                        _ = model.selectTransmitDestination(id, now: Date())
+                    },
+                    onToggleMonitor: { id in
+                        Task { await model.toggleMonitor(channelID: id) }
+                    }
+                )
+                if layout.showsActivityTimeline {
+                    ArcActivityTimeline(entries: model.activityTimeline)
+                }
+            }
+            .padding()
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if layout.txPanelPinned {
+                ArcDispatchTXPanel(model: model, pttInteractor: pttInteractor)
+                    .padding()
+                    .background(.ultraThinMaterial)
+            }
+        }
+    }
+}

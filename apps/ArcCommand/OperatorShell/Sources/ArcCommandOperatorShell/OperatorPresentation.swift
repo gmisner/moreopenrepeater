@@ -1,0 +1,144 @@
+import ArcCommandDesignSystem
+import ArcCommandSDK
+import Foundation
+
+/// Maps SDK/session state into design-system fixtures (#527). Pure helpers for unit tests.
+public enum OperatorPresentation {
+    public enum SessionMode: Equatable, Sendable {
+        case disconnected
+        case connected
+        case receiveOnly
+    }
+
+    public static func sessionMode(
+        phase: ArcConnectionPhase,
+        sessionScopes: Set<LeaseScope>
+    ) -> SessionMode {
+        switch phase {
+        case .active:
+            if sessionScopes.contains(.pttRequest) {
+                return .connected
+            }
+            return .receiveOnly
+        default:
+            return .disconnected
+        }
+    }
+
+    public static func networkHealth(
+        phase: ArcConnectionPhase,
+        sessionMode: SessionMode
+    ) -> ArcNetworkHealth {
+        switch phase {
+        case .active:
+            return sessionMode == .receiveOnly ? .degraded : .healthy
+        case .disconnected:
+            return .offline
+        case .discovering, .authenticating, .connectingSignaling, .awaitingWelcome:
+            return .degraded
+        case .unsupportedProtocol, .failed:
+            return .offline
+        }
+    }
+
+    public static func pttPhase(
+        connectionPhase: ArcConnectionPhase,
+        presentation: ArcPTTPresentationPhase,
+        isReceiveOnly: Bool,
+        hasTransmitDestination: Bool,
+        destinationBlocked: Bool
+    ) -> ArcPTTPhase {
+        if connectionPhase != .active { return .offline }
+        if isReceiveOnly { return .offline }
+        if !hasTransmitDestination || destinationBlocked { return .stale }
+        switch presentation {
+        case .idle: return .idle
+        case .requesting: return .request
+        case .granted: return .granted
+        case .denied: return .denied
+        }
+    }
+
+    /// Confirmed TX styling only after hub grant — never on request alone.
+    public static func localActivity(
+        ptt: ArcPTTPresentationPhase,
+        channelID: String?,
+        activeSpeakerChannelID: String?
+    ) -> ArcRadioActivity {
+        if case .granted = ptt, channelID != nil {
+            return .transmittingConfirmed
+        }
+        if let activeSpeakerChannelID, channelID == activeSpeakerChannelID {
+            return .receiving
+        }
+        return .idle
+    }
+
+    public static func channelFixture(
+        ref: ChannelRef,
+        isMonitor: Bool,
+        isTransmitDestination: Bool,
+        activity: ArcRadioActivity
+    ) -> ArcChannelFixture {
+        let freq =
+            ArcDirectoryPolicy.frequencySummary(fromLabel: ref.label)
+            ?? (ArcDirectoryPolicy.isIPOnlyEndpoint(label: ref.label, frequencySummary: nil) ? "IP bridge" : "—")
+        return ArcChannelFixture(
+            id: ref.channelID,
+            name: ref.label,
+            frequencyLabel: freq,
+            activity: activity,
+            isSelected: isTransmitDestination || isMonitor
+        )
+    }
+
+    public static func speakerFixture(
+        identity: SpeakerIdentity?,
+        localOperatorSubject: String?
+    ) -> ArcSpeakerFixture? {
+        guard let identity else { return nil }
+        let callsign = identity.callsign ?? "Unknown"
+        let isLocal = identity.speakerRef.contains("local") // opaque ref; lab heuristic only
+        return ArcSpeakerFixture(
+            callsign: callsign,
+            displayName: identity.displayName,
+            isLocal: isLocal
+        )
+    }
+
+    public static func speakerAccessibilityLabel(identity: SpeakerIdentity) -> String {
+        var parts = ["Active speaker reference \(identity.speakerRef)"]
+        if let callsign = identity.callsign { parts.append(callsign) }
+        if let name = identity.displayName { parts.append(name) }
+        parts.append("Receiving")
+        return parts.joined(separator: ", ")
+    }
+}
+
+public struct OperatorActivityEvent: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var timeLabel: String
+    public var kindLabel: String
+    public var durationLabel: String
+    public var barFill: Double
+
+    public init(
+        id: String,
+        timeLabel: String,
+        kindLabel: String,
+        durationLabel: String,
+        barFill: Double
+    ) {
+        self.id = id
+        self.timeLabel = timeLabel
+        self.kindLabel = kindLabel
+        self.durationLabel = durationLabel
+        self.barFill = barFill
+    }
+
+    public static let labSample: [OperatorActivityEvent] = [
+        OperatorActivityEvent(id: "1", timeLabel: "20:00", kindLabel: "Kerchunk", durationLabel: "0.8s", barFill: 0.2),
+        OperatorActivityEvent(id: "2", timeLabel: "19:58", kindLabel: "QSO", durationLabel: "12s", barFill: 0.85),
+        OperatorActivityEvent(id: "3", timeLabel: "19:55", kindLabel: "ID", durationLabel: "2s", barFill: 0.35),
+    ]
+}

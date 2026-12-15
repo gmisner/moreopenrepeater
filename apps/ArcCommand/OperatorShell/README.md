@@ -5,6 +5,7 @@ SwiftUI **iPhone operator dashboard** for lab / mock Hub sessions ([#527](https:
 ## Scope
 
 - Channel list from `ArcDirectoryStore` with **distinct** monitor taps vs TX destination
+- Scan / monitor via shared `ArcMonitorController` (ARC-M11 / #532); scan never retargets TX
 - Explicit TX destination banner (never silent retarget)
 - Active speaker + receive-oriented status (opaque `speaker_ref` in accessibility copy)
 - Scan / volume lab controls, network session chip, activity strip (fixtures)

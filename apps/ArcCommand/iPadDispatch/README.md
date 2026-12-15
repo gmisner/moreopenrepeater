@@ -6,6 +6,7 @@ Adaptive **iPad dispatch console** for lab / Mock Hub sessions. Parent epic [#52
 
 - `NavigationSplitView` sidebar + scrollable **multi-channel tile grid** (concurrent RX fixtures)
 - **Fixed TX panel** with explicit destination (never follows monitor/scan alone)
+- Monitor taps via `ArcMonitorController` (#532), including visual-only lab mode
 - Horizontal **recent activity** timeline (fixture events)
 - Hub / site health chips with truthful stale and offline channel badges
 - Portrait, landscape, and compact-width layouts via `ArcDispatchLayoutConfiguration`

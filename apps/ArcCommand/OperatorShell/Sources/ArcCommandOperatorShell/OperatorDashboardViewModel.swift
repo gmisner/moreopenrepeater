@@ -12,6 +12,7 @@ public final class OperatorDashboardViewModel {
     public var hub: MockArcCommandHub?
 
     public var scanState: ArcScanState = .stopped
+    public let monitorController = ArcMonitorController()
     public var listenVolume: Double = 0.72
     public var activityEvents: [OperatorActivityEvent] = OperatorActivityEvent.labSample
     public var activeSpeaker: SpeakerIdentity?
@@ -36,12 +37,16 @@ public final class OperatorDashboardViewModel {
     public func attachLabSession(_ session: OperatorLabEnvironment.Session) {
         coordinator = session.coordinator
         hub = session.hub
+        monitorController.bind(directoryStore: directoryStore, coordinator: session.coordinator)
         hubPumpTask?.cancel()
         hubPumpTask = Task { [weak self] in
             guard let self, let hub = self.hub else { return }
             while !Task.isCancelled {
                 try? await hub.runOnce(now: self.now())
                 try? await self.coordinator?.ingestInbound()
+                if self.monitorController.scanStateLabel == "scanning" {
+                    await self.monitorController.tickScan()
+                }
                 try? await Task.sleep(for: .milliseconds(5))
             }
         }
@@ -107,6 +112,9 @@ public final class OperatorDashboardViewModel {
                 now: instant
             )
             try await connectWork
+            if let welcome = sessionStore.snapshot.welcome {
+                monitorController.applyHubCapabilities(welcome.capabilities)
+            }
             if directoryStore.channels.isEmpty {
                 try? await coordinator.subscribeDirectory()
                 try await OperatorLabEnvironment.pumpHub(
@@ -135,17 +143,12 @@ public final class OperatorDashboardViewModel {
     }
 
     public func toggleMonitor(_ channelID: String) async {
-        var next = directoryStore.monitorChannelIDs
-        if next.contains(channelID) {
-            next.remove(channelID)
-        } else {
-            next.insert(channelID)
-        }
         destinationError = nil
-        do {
-            try await coordinator?.updateMonitorSelection(next)
-        } catch {
-            destinationError = error.localizedDescription
+        await monitorController.toggleMonitor(channelID)
+        if let refusal = monitorController.lastTelemetry.lastRefusal,
+           refusal.channelID == channelID
+        {
+            destinationError = refusal.reason?.rawValue ?? "monitor.denied"
         }
     }
 
@@ -160,11 +163,27 @@ public final class OperatorDashboardViewModel {
         }
     }
 
-    public func toggleScan() {
+    public func toggleScan() async {
+        let order = directoryStore.channels.keys.sorted()
+        guard !order.isEmpty else {
+            scanState = .stopped
+            return
+        }
         switch scanState {
-        case .stopped: scanState = .scanning
-        case .scanning: scanState = .paused
-        case .paused: scanState = .stopped
+        case .stopped:
+            let priorities = directoryStore.transmitChannelID.map { Set([$0]) } ?? []
+            if priorities.isEmpty {
+                await monitorController.setMode(.traditionalScan(ScanPlan(channelOrder: order)))
+            } else {
+                await monitorController.setMode(.priorityScan(ScanPlan(channelOrder: order), priorityChannelIDs: priorities))
+            }
+            scanState = .scanning
+        case .scanning:
+            await monitorController.setScanPaused(true)
+            scanState = .paused
+        case .paused:
+            await monitorController.setMode(.idle)
+            scanState = .stopped
         }
     }
 

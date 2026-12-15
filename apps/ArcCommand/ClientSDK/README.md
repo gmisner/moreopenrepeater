@@ -2,7 +2,7 @@
 
 Shared Swift library for **handset ↔ ARC Command Hub** control (ADR [0017](../../../docs/adr/0017-arc-command-mobile-clients.md), [0018](../../../docs/adr/0018-arc-command-handset-hub-protocol.md), [arc-command-client.md](../../../docs/contracts/arc-command-client.md)). **Lab / mock-backed only** — no production media, live Hub, GPIO, or RF.
 
-Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · Stories: [#524](https://github.com/gmisner/moreopenrepeater/issues/524), receive audio [#529](https://github.com/gmisner/moreopenrepeater/issues/529)
+Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · Stories: [#524](https://github.com/gmisner/moreopenrepeater/issues/524), receive audio [#529](https://github.com/gmisner/moreopenrepeater/issues/529), monitor/scan [#532](https://github.com/gmisner/moreopenrepeater/issues/532)
 
 ## Scope
 
@@ -14,6 +14,7 @@ Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · S
 | Observable session state store (UI-agnostic) | SwiftUI app shell (#527+) |
 | OIDC + PKCE, profiles, Keychain refresh, Bearer WSS | ASWebAuthenticationSession device path (draft; lab uses `LabOIDCAuthClient`) |
 | `ReceiveAudioEngine` (listen-only), jitter, mute, fixture decoders | Live WebRTC ingress, Opus decode on device, Pi CPU/RAM gates |
+| `Monitor/` — scan modes, capability gates, overlap arbitration, resource limits (`presence.client` monitor IDs only) | Live multi-stream WebRTC on Pi ([#532](https://github.com/gmisner/moreopenrepeater/issues/532)) |
 
 ## Layout
 
@@ -26,6 +27,20 @@ Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · S
 - `Auth/` — OIDC + PKCE, network profiles, Keychain refresh, session credential vault
 - `Support/` — bounded queues, replay guard, idempotency ledger
 - `Receive/` — receive-only audio pipeline, mock transport/decoder/sink, iOS playback draft seam
+- `Monitor/` — `ArcMonitorSession`, policy, `ArcMonitorController` (never mutates TX destination)
+
+## Monitor / scan capability gates (#532)
+
+`hub.welcome` `capabilities` drive lab degradation (no new wire kinds):
+
+| Capability | Behavior when absent |
+| --- | --- |
+| `multi.monitor` | Monitor taps refused (`monitor.not_capable`) |
+| `multi.monitor.mix` | At most one concurrent audio monitor (`monitor.single_stream_only`); overlaps arbitrated to a single channel |
+| `multi.monitor.stereo` | Stereo layout falls back to mixed or single |
+| `multi.monitor.limit.N` | Refuse taps beyond `N` (`monitor.concurrent_limit`) |
+
+Modes: single channel, traditional scan, priority scan (TX destination channel treated as priority tier in OperatorShell lab), and visual-only (UI activity without audio mix claim).
 
 ## Known gaps (draft v0.1)
 
@@ -38,6 +53,7 @@ Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · S
 
 ```bash
 ./scripts/check-arc-command-sdk.sh
+./scripts/check-arc-monitor-scan.sh
 ```
 
 Requires Swift 6 / Xcode 16+ (iOS 18 SDK). Fixtures mirror `tests/contracts/fixtures/`.

@@ -313,3 +313,24 @@ private func loadTopologyFixture(_ name: String) throws -> Data {
     #expect(!text.localizedCaseInsensitiveContains("peer_id"))
     #expect(!text.localizedCaseInsensitiveContains("remote_site_id"))
 }
+
+
+@Test @MainActor func topologyRecoversAfterClearOnFreshDirectorySnapshot() {
+    let directory = ArcDirectoryStore()
+    let controller = ArcTopologyController()
+    controller.bind(directoryStore: directory)
+    directory.applySnapshot(labDirectorySnapshot(now: topoNow), now: topoNow)
+    controller.refresh(now: topoNow)
+    #expect(!controller.snapshot.rows.isEmpty)
+
+    // Disconnect/logout/Hub switch: data wiped and held empty (stale directory rows not shown).
+    controller.clear()
+    controller.refresh(now: topoNow)
+    #expect(controller.snapshot.rows.isEmpty)
+
+    // Reconnect: a fresh directory snapshot releases the hold and re-derives scope.
+    directory.applySnapshot(labDirectorySnapshot(now: topoNow), now: topoNow)
+    controller.syncDirectoryReadScopeIfNeeded()
+    controller.refresh(now: topoNow)
+    #expect(!controller.snapshot.rows.isEmpty)
+}

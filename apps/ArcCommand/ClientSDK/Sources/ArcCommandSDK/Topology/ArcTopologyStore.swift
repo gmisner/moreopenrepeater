@@ -9,6 +9,7 @@ public final class ArcTopologyStore {
     public private(set) var hubTelemetry: ArcHubTopologyTelemetry?
     public var allowedSiteIDs: Set<String>?
     var derivesReadScopeFromDirectory = false
+    private(set) var awaitingFreshDirectory = false
 
     private weak var directoryStore: ArcDirectoryStore?
     public var now: @Sendable () -> Date = { Date() }
@@ -29,13 +30,21 @@ public final class ArcTopologyStore {
         rebuild()
     }
 
+    /// Wipes topology data and holds the snapshot empty until a fresh directory snapshot
+    /// releases it (logout, disconnect, Hub switch, permission change). Keeps the directory
+    /// binding so a reconnect recovers; an explicit (non-derived) read scope resets to deny.
     public func clear() {
         hubTelemetry = nil
         presenceRows = []
-        allowedSiteIDs = nil
-        derivesReadScopeFromDirectory = false
-        directoryStore = nil
+        if !derivesReadScopeFromDirectory {
+            allowedSiteIDs = nil
+        }
+        awaitingFreshDirectory = true
         snapshot = ArcTopologySnapshot()
+    }
+
+    public func releaseFreshDirectoryHold() {
+        awaitingFreshDirectory = false
     }
 
     public func applySitePresence(_ batch: SitePresenceBatch) {
@@ -54,7 +63,7 @@ public final class ArcTopologyStore {
 
     public func rebuild(now: Date? = nil) {
         let tick = now ?? self.now()
-        guard let directoryStore else {
+        guard let directoryStore, !awaitingFreshDirectory else {
             snapshot = ArcTopologySnapshot()
             return
         }

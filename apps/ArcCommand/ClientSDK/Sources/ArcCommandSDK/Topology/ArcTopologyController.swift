@@ -23,6 +23,7 @@ public final class ArcTopologyController {
     public func bind(directoryStore: ArcDirectoryStore, allowedSiteIDs: Set<String>? = nil) {
         self.directoryStore = directoryStore
         store.bind(directoryStore: directoryStore)
+        store.releaseFreshDirectoryHold()
         if let allowedSiteIDs {
             syncReadScopeFromDirectory = false
             store.derivesReadScopeFromDirectory = false
@@ -36,20 +37,22 @@ public final class ArcTopologyController {
     }
 
     public func setAllowedSiteIDs(_ ids: Set<String>?) {
+        store.releaseFreshDirectoryHold()
         syncReadScopeFromDirectory = false
         store.derivesReadScopeFromDirectory = false
         store.allowedSiteIDs = ids
         refresh()
     }
 
+    /// Called when a fresh `directory.snapshot` arrives: releases the post-clear hold and
+    /// re-derives the read scope from the directory.
     public func syncDirectoryReadScopeIfNeeded() {
+        store.releaseFreshDirectoryHold()
         guard syncReadScopeFromDirectory, let directoryStore else { return }
         store.allowedSiteIDs = ArcDirectoryPolicy.authorizedReadSiteIDs(channels: directoryStore.channels.values)
     }
 
     public func clear() {
-        syncReadScopeFromDirectory = false
-        directoryStore = nil
         store.clear()
         lastRefreshAt = nil
     }

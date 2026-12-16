@@ -43,7 +43,8 @@ public enum OperatorLabEnvironment {
                 issuer: URL(string: "https://auth.example-club/realms/mor")!,
                 clientID: "arc-command-ios",
                 redirectURI: URL(string: "com.mor.arccommand:/oauth")!
-            )
+            ),
+            profileID: "lab-operator-profile"
         )
         let coordinator = ArcSessionCoordinator(
             configuration: config,

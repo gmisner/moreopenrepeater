@@ -54,6 +54,7 @@ Modes: single channel, traditional scan, priority scan (TX destination channel t
 ```bash
 ./scripts/check-arc-command-sdk.sh
 ./scripts/check-arc-monitor-scan.sh
+./scripts/check-arc-workspaces.sh
 ```
 
 Requires Swift 6 / Xcode 16+ (iOS 18 SDK). Fixtures mirror `tests/contracts/fixtures/`.

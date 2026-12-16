@@ -106,6 +106,15 @@ public enum OperatorPresentation {
         )
     }
 
+    public static func scanState(from session: ArcMonitorSession) -> ArcScanState {
+        switch session.mode {
+        case .traditionalScan, .priorityScan:
+            return session.scanPaused ? .paused : .scanning
+        default:
+            return .stopped
+        }
+    }
+
     public static func speakerAccessibilityLabel(identity: SpeakerIdentity) -> String {
         var parts = ["Active speaker reference \(identity.speakerRef)"]
         if let callsign = identity.callsign { parts.append(callsign) }

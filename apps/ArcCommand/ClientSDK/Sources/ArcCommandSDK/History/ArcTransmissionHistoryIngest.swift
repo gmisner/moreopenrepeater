@@ -15,7 +15,6 @@ public enum ArcTransmissionHistoryIngest {
         _ message: ArcCommandMessage,
         store: ArcTransmissionHistoryStore,
         directory: ArcDirectoryStore,
-        transmitChannelID: String?,
         now: Date
     ) {
         switch message {
@@ -29,11 +28,9 @@ public enum ArcTransmissionHistoryIngest {
                 now: now
             )
         case .txDecision(let decision):
-            let channelID = transmitChannelID ?? directory.transmitChannelID
             store.ingestTxDecision(
                 decision,
-                channelID: channelID,
-                channelLabel: channelID.flatMap { directory.channels[$0]?.label },
+                channelLabel: { id in directory.channels[id]?.label },
                 now: now
             )
         default:

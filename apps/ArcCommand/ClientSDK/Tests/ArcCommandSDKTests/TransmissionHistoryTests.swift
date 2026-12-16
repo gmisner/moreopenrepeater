@@ -89,7 +89,7 @@ private let historyNow = ArcCommandDates.parse("2026-12-14T20:05:00Z")!
         txLeaseRenewalSeconds: nil,
         error: nil
     )
-    store.ingestTxDecision(decision, channelID: "ch.tx", channelLabel: "TX", now: historyNow)
+    store.ingestTxDecision(decision, channelLabel: { _ in "TX" }, now: historyNow)
     let row = store.records.first
     #expect(row?.txState == .denied)
     #expect(!ArcTransmissionHistoryPresentation.confirmedTransmitChrome(for: row!))
@@ -97,7 +97,7 @@ private let historyNow = ArcCommandDates.parse("2026-12-14T20:05:00Z")!
     decision.grantID = "grant0123456789abcdef0123456789ab"
     decision.txLeaseExpiresAt = historyNow.addingTimeInterval(1)
     decision.header.messageID = "txdec-granted"
-    store.ingestTxDecision(decision, channelID: "ch.tx", channelLabel: "TX", now: historyNow)
+    store.ingestTxDecision(decision, channelLabel: { _ in "TX" }, now: historyNow)
     let confirmed = store.records.first { $0.txState == .confirmed }
     #expect(confirmed != nil)
     #expect(ArcTransmissionHistoryPresentation.confirmedTransmitChrome(for: confirmed!))
@@ -127,6 +127,65 @@ private let historyNow = ArcCommandDates.parse("2026-12-14T20:05:00Z")!
     let row = store.records.first!
     #expect(row.txState == .requested)
     #expect(!ArcTransmissionHistoryPresentation.confirmedTransmitChrome(for: row))
+}
+
+@Test @MainActor func txDecisionUsesRequestChannelNotCurrentDestination() {
+    let store = ArcTransmissionHistoryStore()
+    let requestHeader = MessageHeader(
+        schemaVersion: 1,
+        messageID: "txreq-channel-a",
+        emittedAt: historyNow,
+        bootID: "boot",
+        seq: 1,
+        source: MessageSource(module: "client", version: "0"),
+        correlationID: nil,
+        requestID: nil
+    )
+    let request = TxRequest(
+        kind: TxRequest.kind,
+        header: requestHeader,
+        leaseToken: "lease",
+        channelID: "ch.a",
+        idempotencyKey: "idem-a",
+        deadline: historyNow.addingTimeInterval(30),
+        wireNonce: "nonce"
+    )
+    store.ingestTxRequest(request, channelLabel: "Alpha", now: historyNow)
+
+    let decision = TxDecision(
+        kind: TxDecision.kind,
+        header: MessageHeader(
+            schemaVersion: 1,
+            messageID: "txdec-grant-a",
+            emittedAt: historyNow.addingTimeInterval(0.5),
+            bootID: "hub",
+            seq: 2,
+            source: MessageSource(module: "hub", version: "0"),
+            correlationID: nil,
+            requestID: requestHeader.messageID
+        ),
+        status: .granted,
+        grantID: "grant-aaaa1111bbbb2222cccc3333dddd4444",
+        txLeaseExpiresAt: historyNow.addingTimeInterval(1),
+        txLeaseRenewalSeconds: 0.25,
+        error: nil
+    )
+    store.ingestTxDecision(
+        decision,
+        channelLabel: { id in
+            switch id {
+            case "ch.a": "Alpha"
+            case "ch.b": "Bravo"
+            default: nil
+            }
+        },
+        now: historyNow
+    )
+
+    let confirmed = store.records.first { $0.txState == .confirmed }
+    #expect(confirmed?.channelID == "ch.a")
+    #expect(confirmed?.channelLabel == "Alpha")
+    #expect(store.records.contains { $0.channelID == "ch.b" && $0.txState == .confirmed } == false)
 }
 
 @Test func transmissionHistoryPrivacySurface() {

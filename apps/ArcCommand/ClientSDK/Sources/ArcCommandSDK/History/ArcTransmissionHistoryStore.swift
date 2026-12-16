@@ -15,6 +15,7 @@ public final class ArcTransmissionHistoryStore {
     private var openRXByChannel: [String: ArcTransmissionHistoryRecord] = [:]
     private var openTXByGrantID: [String: ArcTransmissionHistoryRecord] = [:]
     private var pendingTXByChannel: [String: ArcTransmissionHistoryRecord] = [:]
+    private var pendingTXByRequestMessageID: [String: ArcTransmissionHistoryRecord] = [:]
 
     public init(policy: ArcTransmissionHistoryPolicy = .labDefault) {
         self.policy = policy
@@ -40,6 +41,7 @@ public final class ArcTransmissionHistoryStore {
         openRXByChannel = [:]
         openTXByGrantID = [:]
         pendingTXByChannel = [:]
+        pendingTXByRequestMessageID = [:]
     }
 
     @discardableResult
@@ -86,6 +88,7 @@ public final class ArcTransmissionHistoryStore {
             correlationID: request.header.correlationID
         )
         pendingTXByChannel[request.channelID] = record
+        pendingTXByRequestMessageID[request.header.messageID] = record
         upsertCompleted(record)
         prune(now: now)
         return true
@@ -94,13 +97,13 @@ public final class ArcTransmissionHistoryStore {
     @discardableResult
     public func ingestTxDecision(
         _ decision: TxDecision,
-        channelID: String?,
-        channelLabel: String?,
+        channelLabel: (String) -> String?,
         now: Date
     ) -> Bool {
         guard registerEvent(header: decision.header) else { return false }
-        let resolvedChannel = channelID ?? decision.header.correlationID ?? "unknown"
-        let label = channelLabel
+        let resolved = resolveTxDecisionChannel(decision, channelLabel: channelLabel)
+        let resolvedChannel = resolved.channelID
+        let label = resolved.label
         switch decision.status {
         case .granted:
             guard let grantID = decision.grantID, decision.txLeaseExpiresAt != nil else {
@@ -122,7 +125,6 @@ public final class ArcTransmissionHistoryStore {
                 prune(now: now)
                 return true
             }
-            pendingTXByChannel.removeValue(forKey: resolvedChannel)
             let open = ArcTransmissionHistoryRecord(
                 id: stableRowID(header: decision.header, suffix: "tx-\(grantID)"),
                 eventMessageID: decision.header.messageID,
@@ -138,7 +140,6 @@ public final class ArcTransmissionHistoryStore {
             openTXByGrantID[grantID] = open
             upsertCompleted(open)
         case .denied, .expired, .revoked:
-            pendingTXByChannel.removeValue(forKey: resolvedChannel)
             let state: ArcTxLifecycleState = {
                 switch decision.status {
                 case .denied: .denied
@@ -270,6 +271,20 @@ public final class ArcTransmissionHistoryStore {
     }
 
     // MARK: - Private
+
+    private func resolveTxDecisionChannel(
+        _ decision: TxDecision,
+        channelLabel: (String) -> String?
+    ) -> (channelID: String, label: String?) {
+        if let requestID = decision.header.requestID,
+           let pending = pendingTXByRequestMessageID.removeValue(forKey: requestID)
+        {
+            pendingTXByChannel.removeValue(forKey: pending.channelID)
+            let label = pending.channelLabel ?? channelLabel(pending.channelID)
+            return (pending.channelID, label)
+        }
+        return ("unknown", nil)
+    }
 
     private func registerEvent(header: MessageHeader) -> Bool {
         if seenEventIDs.contains(header.messageID) {

@@ -334,7 +334,6 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                     .txDecision(decision),
                     store: historyStore,
                     directory: directoryStore,
-                    transmitChannelID: directoryStore.transmitChannelID,
                     now: now()
                 )
             }
@@ -344,7 +343,6 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                     .sitePresenceBatch(batch),
                     store: historyStore,
                     directory: directoryStore,
-                    transmitChannelID: directoryStore.transmitChannelID,
                     now: now()
                 )
             }

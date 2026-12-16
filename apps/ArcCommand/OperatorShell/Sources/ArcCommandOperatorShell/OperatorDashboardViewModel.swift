@@ -15,6 +15,7 @@ public final class OperatorDashboardViewModel {
     public let monitorController = ArcMonitorController()
     public var listenVolume: Double = 0.72
     public let historyStore: ArcTransmissionHistoryStore
+    public let diagnosticsCollector: ArcDiagnosticsCollector
 
     public var activityEvents: [OperatorActivityEvent] {
         OperatorPresentation.activityStrip(
@@ -39,18 +40,30 @@ public final class OperatorDashboardViewModel {
         sessionStore: ArcSessionStateStore = ArcSessionStateStore(),
         directoryStore: ArcDirectoryStore = ArcDirectoryStore(),
         historyStore: ArcTransmissionHistoryStore = ArcTransmissionHistoryStore(),
+        diagnosticsCollector: ArcDiagnosticsCollector = ArcDiagnosticsCollector(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.sessionStore = sessionStore
         self.directoryStore = directoryStore
         self.historyStore = historyStore
+        self.diagnosticsCollector = diagnosticsCollector
         self.now = now
+    }
+
+    public var connectionQuality: ArcConnectionQualityPresentation.Summary {
+        OperatorPresentation.connectionQuality(
+            sessionSnapshot: sessionStore.snapshot,
+            diagnostics: diagnosticsCollector.snapshot,
+            sessionMode: sessionMode,
+            now: now()
+        )
     }
 
     public func attachLabSession(_ session: OperatorLabEnvironment.Session) {
         coordinator = session.coordinator
         hub = session.hub
         coordinator?.historyStore = historyStore
+        coordinator?.diagnosticsCollector = diagnosticsCollector
         monitorController.bind(directoryStore: directoryStore, coordinator: session.coordinator)
         if let profileID = session.coordinator.configuration.profileID {
             let store = InMemoryArcWorkspaceStore()

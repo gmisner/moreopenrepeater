@@ -14,6 +14,7 @@ public final class ArcDispatchConsoleModel {
     public var hubLinkStale: Bool
     public private(set) var observedActivities: [String: ArcRadioActivity]
     public let historyStore: ArcTransmissionHistoryStore
+    public let diagnosticsCollector: ArcDiagnosticsCollector
     public let monitorController: ArcMonitorController
     public var workspaceController: ArcWorkspaceController?
     public var transmitRestoreHint: String?
@@ -31,6 +32,7 @@ public final class ArcDispatchConsoleModel {
         sessionStore: ArcSessionStateStore,
         directoryStore: ArcDirectoryStore,
         historyStore: ArcTransmissionHistoryStore = ArcTransmissionHistoryStore(),
+        diagnosticsCollector: ArcDiagnosticsCollector = ArcDiagnosticsCollector(),
         layout: ArcDispatchLayoutConfiguration = .default,
         hubLinkStale: Bool = false,
         observedActivities: [String: ArcRadioActivity] = [:],
@@ -40,6 +42,7 @@ public final class ArcDispatchConsoleModel {
         self.sessionStore = sessionStore
         self.directoryStore = directoryStore
         self.historyStore = historyStore
+        self.diagnosticsCollector = diagnosticsCollector
         self.layout = layout
         self.hubLinkStale = hubLinkStale
         self.observedActivities = observedActivities
@@ -51,6 +54,16 @@ public final class ArcDispatchConsoleModel {
     public func bindSessionCoordinator(_ coordinator: ArcSessionCoordinator?) {
         monitorController.bind(directoryStore: directoryStore, coordinator: coordinator)
         coordinator?.historyStore = historyStore
+        coordinator?.diagnosticsCollector = diagnosticsCollector
+    }
+
+    public func connectionQuality(now: Date = Date()) -> ArcConnectionQualityPresentation.Summary {
+        ArcDispatchPresentation.connectionQuality(
+            snapshot: sessionStore.snapshot,
+            diagnostics: diagnosticsCollector.snapshot,
+            hubStale: hubLinkStale,
+            now: now
+        )
     }
 
     public func applyHubMonitorCapabilities(_ capabilityStrings: [String]) {

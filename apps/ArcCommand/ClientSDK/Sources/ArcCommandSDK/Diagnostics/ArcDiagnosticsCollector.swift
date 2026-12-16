@@ -2,6 +2,7 @@ import Foundation
 import Observation
 
 /// Bounded diagnostic telemetry and live snapshot for lab clients (#537).
+/// Does not participate in TX authorization or lease timing.
 @Observable
 @MainActor
 public final class ArcDiagnosticsCollector {
@@ -13,9 +14,9 @@ public final class ArcDiagnosticsCollector {
     private var sequence: UInt64 = 0
     private var rttSamples: [Double] = []
     private var sentSignalingCount: Int = 0
-    private var receivedSignalingCount: Int = 0
     private var droppedSignalingCount: Int = 0
-    private var pendingHeartbeatSentAt: Date?
+    private var simulatedReceiveDropCount: Int = 0
+    private var pendingCorrelatedPingMonotonic: [String: UInt64] = [:]
     private var sessionCorrelationID: String?
 
     public init(policy: ArcDiagnosticsPolicy = .labDefault) {
@@ -38,9 +39,9 @@ public final class ArcDiagnosticsCollector {
         sequence = 0
         rttSamples = []
         sentSignalingCount = 0
-        receivedSignalingCount = 0
         droppedSignalingCount = 0
-        pendingHeartbeatSentAt = nil
+        simulatedReceiveDropCount = 0
+        pendingCorrelatedPingMonotonic.removeAll()
         snapshot = ArcDiagnosticsSnapshot()
     }
 
@@ -56,9 +57,8 @@ public final class ArcDiagnosticsCollector {
             )
         )
         if phase == .disconnected {
-            snapshot.signalingLatencyMs = ArcMeasuredMilliseconds(unavailable: ())
-            snapshot.packetLoss = ArcMeasuredRatio(unavailable: ())
-            snapshot.jitterMs = ArcMeasuredMilliseconds(unavailable: ())
+            markSignalingMeasurementsUnavailable()
+            markRtpInboundMeasurementsUnavailable()
             snapshot.reconnect = snapshot.reconnect == .reconnecting ? .failed : .idle
         }
     }
@@ -89,8 +89,8 @@ public final class ArcDiagnosticsCollector {
         )
     }
 
+    /// Session lease heartbeat send (observability only; not an RTT ping).
     public func recordHeartbeatSent(at: Date) {
-        pendingHeartbeatSentAt = at
         append(
             ArcDiagnosticsEvent(
                 kind: .heartbeatSent,
@@ -125,11 +125,10 @@ public final class ArcDiagnosticsCollector {
                 )
             )
         }
-        recomputeLoss(at: at)
+        recomputeLocalSignalingQueueDropRatio(at: at)
     }
 
     public func recordSignalingReceive(at: Date) {
-        receivedSignalingCount += 1
         append(
             ArcDiagnosticsEvent(
                 kind: .signalingReceive,
@@ -138,7 +137,22 @@ public final class ArcDiagnosticsCollector {
                 sequence: nextSequence()
             )
         )
-        recomputeLoss(at: at)
+    }
+
+    /// Lab transport: simulated loss on the receive path before session delivery.
+    public func recordSimulatedSignalingReceiveDrop(at: Date) {
+        simulatedReceiveDropCount += 1
+        snapshot.simulatedSignalingReceiveDrops = simulatedReceiveDropCount
+        snapshot.lastSampleAt = at
+        append(
+            ArcDiagnosticsEvent(
+                kind: .signalingReceiveSimulatedDrop,
+                correlationID: sessionCorrelationID,
+                emittedAt: at,
+                detailCode: "simulated_receive_drop",
+                sequence: nextSequence()
+            )
+        )
     }
 
     public func recordInboundQueueOverflow(totalDropped: Int, at: Date) {
@@ -154,7 +168,41 @@ public final class ArcDiagnosticsCollector {
         )
     }
 
-    /// Lab/measured RTT sample (from mock transport instrumentation or hub clock).
+    public func recordCorrelatedSignalingPing(
+        correlationID: String,
+        at: Date,
+        monotonic: ArcMonotonicInstant
+    ) {
+        pendingCorrelatedPingMonotonic[correlationID] = monotonic.nanosecondsSinceBoot
+    }
+
+    /// RTT is recorded only when `correlationID` matches a prior ping on the monotonic clock.
+    public func recordCorrelatedSignalingPong(
+        correlationID: String,
+        at: Date,
+        monotonic: ArcMonotonicInstant
+    ) {
+        guard let pingMono = pendingCorrelatedPingMonotonic.removeValue(forKey: correlationID) else {
+            return
+        }
+        let deltaNs = monotonic.nanosecondsSinceBoot &- pingMono
+        let sample = ArcMatchedSignalingRoundTripSample(
+            correlationID: correlationID,
+            rttNanoseconds: deltaNs,
+            pongReceivedAt: at
+        )
+        ingestMatchedSignalingRoundTrip(sample)
+    }
+
+    public func ingestMatchedSignalingRoundTrip(_ sample: ArcMatchedSignalingRoundTripSample) {
+        ingestMeasuredRoundTrip(
+            milliseconds: sample.rttMilliseconds,
+            at: sample.pongReceivedAt,
+            correlationID: sample.correlationID
+        )
+    }
+
+    /// Direct RTT ingest (tests or transports that already computed a matched sample).
     public func ingestMeasuredRoundTrip(milliseconds: Double, at: Date, correlationID: String? = nil) {
         pushRTTSample(milliseconds, at: at)
         append(
@@ -166,14 +214,26 @@ public final class ArcDiagnosticsCollector {
                 sequence: nextSequence()
             )
         )
-        recomputeAggregates(at: at)
+        recomputeSignalingAggregates(at: at)
     }
 
-    public func completeHeartbeatRoundTrip(at: Date) {
-        guard let sent = pendingHeartbeatSentAt else { return }
-        pendingHeartbeatSentAt = nil
-        let ms = max(0, at.timeIntervalSince(sent) * 1000)
-        ingestMeasuredRoundTrip(milliseconds: ms, at: at)
+    /// Future native WebRTC inbound-audio stats; pass nil fields when absent or reset.
+    public func ingestRtpInboundMediaDiagnostics(
+        packetLossRatio: Double?,
+        jitterMilliseconds: Double?,
+        sampledAt: Date
+    ) {
+        applyStaleRtpIfNeeded(now: sampledAt)
+        if let packetLossRatio {
+            snapshot.rtpInboundPacketLossRatio = ArcMeasuredRatio(measured: packetLossRatio, sampledAt: sampledAt)
+        } else {
+            snapshot.rtpInboundPacketLossRatio = ArcMeasuredRatio(unavailable: ())
+        }
+        if let jitterMilliseconds {
+            snapshot.rtpInboundJitterMs = ArcMeasuredMilliseconds(measured: jitterMilliseconds, sampledAt: sampledAt)
+        } else {
+            snapshot.rtpInboundJitterMs = ArcMeasuredMilliseconds(unavailable: ())
+        }
     }
 
     private func pushRTTSample(_ ms: Double, at: Date) {
@@ -184,31 +244,61 @@ public final class ArcDiagnosticsCollector {
         snapshot.lastSampleAt = at
     }
 
-    private func recomputeLoss(at: Date) {
+    private func recomputeLocalSignalingQueueDropRatio(at: Date) {
         let total = sentSignalingCount + droppedSignalingCount
         guard total > 0 else {
-            snapshot.packetLoss = ArcMeasuredRatio(unavailable: ())
+            snapshot.localSignalingQueueDropRatio = ArcMeasuredRatio(unavailable: ())
             return
         }
-        snapshot.packetLoss = ArcMeasuredRatio(measured: Double(droppedSignalingCount) / Double(total))
+        snapshot.localSignalingQueueDropRatio = ArcMeasuredRatio(
+            measured: Double(droppedSignalingCount) / Double(total),
+            sampledAt: at
+        )
         snapshot.lastSampleAt = at
     }
 
-    private func recomputeAggregates(at: Date) {
+    private func recomputeSignalingAggregates(at: Date) {
         guard !rttSamples.isEmpty else {
             snapshot.signalingLatencyMs = ArcMeasuredMilliseconds(unavailable: ())
-            snapshot.jitterMs = ArcMeasuredMilliseconds(unavailable: ())
+            snapshot.signalingJitterMs = ArcMeasuredMilliseconds(unavailable: ())
             return
         }
         let mean = rttSamples.reduce(0, +) / Double(rttSamples.count)
-        snapshot.signalingLatencyMs = ArcMeasuredMilliseconds(measured: mean)
+        snapshot.signalingLatencyMs = ArcMeasuredMilliseconds(measured: mean, sampledAt: at)
         if rttSamples.count >= 2 {
             let jitter = rttSamples.map { abs($0 - mean) }.reduce(0, +) / Double(rttSamples.count)
-            snapshot.jitterMs = ArcMeasuredMilliseconds(measured: jitter)
+            snapshot.signalingJitterMs = ArcMeasuredMilliseconds(measured: jitter, sampledAt: at)
         } else {
-            snapshot.jitterMs = ArcMeasuredMilliseconds(unavailable: ())
+            snapshot.signalingJitterMs = ArcMeasuredMilliseconds(unavailable: ())
         }
         snapshot.lastSampleAt = at
+    }
+
+    private func markSignalingMeasurementsUnavailable() {
+        snapshot.signalingLatencyMs = ArcMeasuredMilliseconds(unavailable: ())
+        snapshot.localSignalingQueueDropRatio = ArcMeasuredRatio(unavailable: ())
+        snapshot.signalingJitterMs = ArcMeasuredMilliseconds(unavailable: ())
+        rttSamples = []
+        pendingCorrelatedPingMonotonic.removeAll()
+    }
+
+    private func markRtpInboundMeasurementsUnavailable() {
+        snapshot.rtpInboundPacketLossRatio = ArcMeasuredRatio(unavailable: ())
+        snapshot.rtpInboundJitterMs = ArcMeasuredMilliseconds(unavailable: ())
+    }
+
+    private func applyStaleRtpIfNeeded(now: Date) {
+        let stale = policy.staleSampleSeconds
+        if let sampled = snapshot.rtpInboundPacketLossRatio.sampledAt,
+           now.timeIntervalSince(sampled) > stale
+        {
+            snapshot.rtpInboundPacketLossRatio = ArcMeasuredRatio(unavailable: ())
+        }
+        if let sampled = snapshot.rtpInboundJitterMs.sampledAt,
+           now.timeIntervalSince(sampled) > stale
+        {
+            snapshot.rtpInboundJitterMs = ArcMeasuredMilliseconds(unavailable: ())
+        }
     }
 
     private func append(_ event: ArcDiagnosticsEvent) {

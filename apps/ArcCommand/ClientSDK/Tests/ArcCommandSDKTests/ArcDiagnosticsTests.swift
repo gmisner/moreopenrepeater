@@ -49,6 +49,7 @@ import Testing
     #expect(!text.localizedCaseInsensitiveContains("lease_token_abc"))
     #expect(!text.localizedCaseInsensitiveContains("bearer eyj"))
     #expect(!text.localizedCaseInsensitiveContains("\"audio\""))
+    #expect(text.contains("local_signaling_queue_drop_ratio"))
 
     #expect(
         ArcDiagnosticsRedaction.scrubSignalingPayloadPreview(
@@ -60,6 +61,66 @@ import Testing
             Data("{\"audio\":{\"opus\":\"payload\"}}".utf8)
         ) == nil
     )
+}
+
+@Test @MainActor func signalingReceiveDoesNotProduceRTT() {
+    let collector = ArcDiagnosticsCollector()
+    let instant = ArcCommandDates.parse("2026-12-14T20:00:01Z")!
+    collector.recordSignalingReceive(at: instant)
+    #expect(collector.snapshot.signalingLatencyMs.availability == .unavailable)
+    #expect(collector.snapshot.signalingJitterMs.availability == .unavailable)
+}
+
+@Test @MainActor func correlatedPingPongProducesRTT() {
+    let collector = ArcDiagnosticsCollector()
+    let instant = ArcCommandDates.parse("2026-12-14T20:00:02Z")!
+    collector.recordCorrelatedSignalingPing(
+        correlationID: "ping-1",
+        at: instant,
+        monotonic: ArcMonotonicInstant(nanosecondsSinceBoot: 1_000_000_000)
+    )
+    collector.recordCorrelatedSignalingPong(
+        correlationID: "ping-1",
+        at: instant.addingTimeInterval(0.01),
+        monotonic: ArcMonotonicInstant(nanosecondsSinceBoot: 1_025_000_000)
+    )
+    #expect(collector.snapshot.signalingLatencyMs.availability == .measured)
+    #expect(collector.snapshot.signalingLatencyMs.roundedMilliseconds == 25)
+}
+
+@Test @MainActor func unmatchedPongLeavesRTTUnavailable() {
+    let collector = ArcDiagnosticsCollector()
+    let instant = ArcCommandDates.parse("2026-12-14T20:00:03Z")!
+    collector.recordCorrelatedSignalingPong(
+        correlationID: "orphan",
+        at: instant,
+        monotonic: ArcMonotonicInstant(nanosecondsSinceBoot: 2_000_000_000)
+    )
+    #expect(collector.snapshot.signalingLatencyMs.availability == .unavailable)
+}
+
+@Test @MainActor func simulatedReceiveDropsSeparateFromQueueDrops() {
+    let collector = ArcDiagnosticsCollector()
+    let instant = ArcCommandDates.parse("2026-12-14T20:00:04Z")!
+    collector.recordSimulatedSignalingReceiveDrop(at: instant)
+    collector.recordSignalingSend(at: instant, dropped: true)
+    #expect(collector.snapshot.simulatedSignalingReceiveDrops == 1)
+    #expect(collector.snapshot.signalingDropped == 1)
+    #expect(collector.snapshot.localSignalingQueueDropRatio.availability == .measured)
+}
+
+@Test @MainActor func rtpInboundUnavailableUntilIngest() {
+    let collector = ArcDiagnosticsCollector()
+    #expect(collector.snapshot.rtpInboundPacketLossRatio.availability == .unavailable)
+    #expect(collector.snapshot.rtpInboundJitterMs.availability == .unavailable)
+    let instant = ArcCommandDates.parse("2026-12-14T20:00:05Z")!
+    collector.ingestRtpInboundMediaDiagnostics(
+        packetLossRatio: 0.02,
+        jitterMilliseconds: 12,
+        sampledAt: instant
+    )
+    #expect(collector.snapshot.rtpInboundPacketLossRatio.availability == .measured)
+    #expect(collector.snapshot.rtpInboundJitterMs.roundedMilliseconds == 12)
 }
 
 @Test @MainActor func weakNetworkSimulatorRecordsLossAndLatency() async throws {
@@ -120,6 +181,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(5))
     }
     try await connectResult
+    #expect(collector.snapshot.signalingLatencyMs.availability == .unavailable)
     instrumented.simulation = LabInstrumentedSignalingTransport.Simulation(
         oneWayLatencyMs: 5,
         receiveDropProbability: 0,
@@ -129,7 +191,7 @@ import Testing
         try? await instrumented.send(Data([0x01]))
     }
     #expect(collector.snapshot.signalingDropped >= 3)
-    #expect(collector.snapshot.packetLoss.availability == .measured)
+    #expect(collector.snapshot.localSignalingQueueDropRatio.availability == .measured)
 }
 
 @Test @MainActor func reconnectStormUpdatesPresentation() {

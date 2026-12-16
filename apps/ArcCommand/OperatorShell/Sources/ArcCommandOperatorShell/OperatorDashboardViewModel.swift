@@ -14,7 +14,15 @@ public final class OperatorDashboardViewModel {
     public var scanState: ArcScanState = .stopped
     public let monitorController = ArcMonitorController()
     public var listenVolume: Double = 0.72
-    public var activityEvents: [OperatorActivityEvent] = OperatorActivityEvent.labSample
+    public let historyStore: ArcTransmissionHistoryStore
+
+    public var activityEvents: [OperatorActivityEvent] {
+        OperatorPresentation.activityStrip(
+            from: historyStore.orderedRecords(),
+            limit: 12,
+            now: now()
+        )
+    }
     public var activeSpeaker: SpeakerIdentity?
     public var activeSpeakerChannelID: String?
     public var destinationError: String?
@@ -27,16 +35,19 @@ public final class OperatorDashboardViewModel {
     public init(
         sessionStore: ArcSessionStateStore = ArcSessionStateStore(),
         directoryStore: ArcDirectoryStore = ArcDirectoryStore(),
+        historyStore: ArcTransmissionHistoryStore = ArcTransmissionHistoryStore(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.sessionStore = sessionStore
         self.directoryStore = directoryStore
+        self.historyStore = historyStore
         self.now = now
     }
 
     public func attachLabSession(_ session: OperatorLabEnvironment.Session) {
         coordinator = session.coordinator
         hub = session.hub
+        coordinator?.historyStore = historyStore
         monitorController.bind(directoryStore: directoryStore, coordinator: session.coordinator)
         hubPumpTask?.cancel()
         hubPumpTask = Task { [weak self] in

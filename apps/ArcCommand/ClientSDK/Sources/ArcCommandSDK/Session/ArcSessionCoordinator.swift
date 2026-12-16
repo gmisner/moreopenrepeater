@@ -12,6 +12,7 @@ public enum ArcSessionError: Error, Sendable {
 public final class ArcSessionCoordinator: @unchecked Sendable {
     public let store: ArcSessionStateStore
     public let directoryStore: ArcDirectoryStore
+    public var historyStore: ArcTransmissionHistoryStore?
     public private(set) var configuration: ArcSessionConfiguration
 
     private let discovery: HTTPSDiscoveryClient
@@ -188,6 +189,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         )
         await store.apply { $0.ptt = .requesting }
         try await signaling.send(try ArcCommandMessageCodec.encode(.txRequest(req)))
+        if let historyStore {
+            await ArcTransmissionHistoryIngest.ingestTxRequest(req, store: historyStore, directory: directoryStore, now: now())
+        }
         try await processNextInbound()
     }
 
@@ -324,6 +328,25 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             case .released:
                 await store.apply { $0.ptt = .idle }
                 activeTxLease = nil
+            }
+            if let historyStore {
+                await ArcTransmissionHistoryIngest.ingest(
+                    .txDecision(decision),
+                    store: historyStore,
+                    directory: directoryStore,
+                    transmitChannelID: directoryStore.transmitChannelID,
+                    now: now()
+                )
+            }
+        case .sitePresenceBatch(let batch):
+            if let historyStore {
+                await ArcTransmissionHistoryIngest.ingest(
+                    .sitePresenceBatch(batch),
+                    store: historyStore,
+                    directory: directoryStore,
+                    transmitChannelID: directoryStore.transmitChannelID,
+                    now: now()
+                )
             }
         case .directorySnapshot(let snap):
             await directoryStore.applySnapshot(snap, now: now())

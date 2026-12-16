@@ -28,6 +28,7 @@ Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · S
 - `Support/` — bounded queues, replay guard, idempotency ledger
 - `Receive/` — receive-only audio pipeline, mock transport/decoder/sink, iOS playback draft seam
 - `Monitor/` — `ArcMonitorSession`, policy, `ArcMonitorController` (never mutates TX destination)
+- `History/` — bounded RX/TX session metadata, dedupe + retention, `presence.sites` / `tx.request` / `tx.decision` ingest (#535)
 
 ## Monitor / scan capability gates (#532)
 
@@ -53,6 +54,7 @@ Modes: single channel, traditional scan, priority scan (TX destination channel t
 
 ```bash
 ./scripts/check-arc-command-sdk.sh
+./scripts/check-arc-history.sh
 ./scripts/check-arc-monitor-scan.sh
 ```
 

@@ -5,12 +5,14 @@ on:
     paths:
       - "apps/ArcCommand/ClientSDK/**"
       - "scripts/check-arc-command-sdk.sh"
+      - "scripts/check-arc-history.sh"
       - ".github/workflows/arc-command-sdk.yml"
   push:
     branches: [main]
     paths:
       - "apps/ArcCommand/ClientSDK/**"
       - "scripts/check-arc-command-sdk.sh"
+      - "scripts/check-arc-history.sh"
       - ".github/workflows/arc-command-sdk.yml"
 
 permissions:
@@ -22,4 +24,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Swift test (ArcCommandSDK)
-        run: ./scripts/check-arc-command-sdk.sh
+        run: |
+          ./scripts/check-arc-command-sdk.sh
+          ./scripts/check-arc-history.sh

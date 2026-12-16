@@ -54,11 +54,9 @@ public enum ArcTopologyPolicy {
     }
 
     public static func isAuthorized(siteID: String, allowedSiteIDs: Set<String>?) -> Bool {
+        // Fail closed: when a scope is supplied, only listed sites are visible.
         guard let allowedSiteIDs else { return true }
-        if siteID.hasPrefix("site_") {
-            return allowedSiteIDs.contains(siteID)
-        }
-        return true
+        return allowedSiteIDs.contains(siteID)
     }
 
     public static func filterTelemetry(

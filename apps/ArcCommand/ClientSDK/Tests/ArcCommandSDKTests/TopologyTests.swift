@@ -223,3 +223,11 @@ private func loadTopologyFixture(_ name: String) throws -> Data {
     }
     return try Data(contentsOf: url)
 }
+
+@Test func topologyScopeFailsClosedForUnlistedSites() {
+    let allowed: Set<String> = ["site_a"]
+    #expect(ArcTopologyPolicy.isAuthorized(siteID: "site_a", allowedSiteIDs: allowed))
+    #expect(!ArcTopologyPolicy.isAuthorized(siteID: "site_b", allowedSiteIDs: allowed))
+    #expect(!ArcTopologyPolicy.isAuthorized(siteID: "unprefixed", allowedSiteIDs: allowed))
+    #expect(ArcTopologyPolicy.isAuthorized(siteID: "anything", allowedSiteIDs: nil))
+}

@@ -7,6 +7,7 @@ on:
       - "scripts/check-arc-command-sdk.sh"
       - "scripts/check-arc-history.sh"
       - "scripts/check-arc-workspaces.sh"
+      - "scripts/check-arc-topology.sh"
       - ".github/workflows/arc-command-sdk.yml"
   push:
     branches: [main]
@@ -15,6 +16,7 @@ on:
       - "scripts/check-arc-command-sdk.sh"
       - "scripts/check-arc-history.sh"
       - "scripts/check-arc-workspaces.sh"
+      - "scripts/check-arc-topology.sh"
       - ".github/workflows/arc-command-sdk.yml"
 
 permissions:
@@ -29,3 +31,4 @@ jobs:
         run: |
           ./scripts/check-arc-command-sdk.sh
           ./scripts/check-arc-history.sh
+          ./scripts/check-arc-topology.sh

@@ -15,6 +15,7 @@ public final class ArcDispatchConsoleModel {
     public private(set) var observedActivities: [String: ArcRadioActivity]
     public let historyStore: ArcTransmissionHistoryStore
     public let monitorController: ArcMonitorController
+    public let topologyController: ArcTopologyController
     public var workspaceController: ArcWorkspaceController?
     public var transmitRestoreHint: String?
 
@@ -35,7 +36,8 @@ public final class ArcDispatchConsoleModel {
         hubLinkStale: Bool = false,
         observedActivities: [String: ArcRadioActivity] = [:],
         timelineCapacity: Int = 24,
-        monitorController: ArcMonitorController = ArcMonitorController()
+        monitorController: ArcMonitorController = ArcMonitorController(),
+        topologyController: ArcTopologyController = ArcTopologyController()
     ) {
         self.sessionStore = sessionStore
         self.directoryStore = directoryStore
@@ -45,12 +47,19 @@ public final class ArcDispatchConsoleModel {
         self.observedActivities = observedActivities
         self.timelineCapacity = timelineCapacity
         self.monitorController = monitorController
+        self.topologyController = topologyController
         self.monitorController.bind(directoryStore: directoryStore, coordinator: nil)
+        self.topologyController.bind(directoryStore: directoryStore)
     }
 
     public func bindSessionCoordinator(_ coordinator: ArcSessionCoordinator?) {
         monitorController.bind(directoryStore: directoryStore, coordinator: coordinator)
         coordinator?.historyStore = historyStore
+        coordinator?.topologyController = topologyController
+    }
+
+    public var topologyRows: [ArcTopologyListRow] {
+        ArcDispatchPresentation.topologyRows(from: topologyController.snapshot)
     }
 
     public func applyHubMonitorCapabilities(_ capabilityStrings: [String]) {

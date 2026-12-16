@@ -14,6 +14,7 @@ public final class MockArcCommandHub: @unchecked Sendable {
     private let allowedSites: Set<String>?
     private var channelCatalog: [ChannelRef]
     private var channelStates: [String: ChannelState]
+    private var topologyTelemetry: ArcHubTopologyTelemetry?
     private var seq = 0
 
     public init(
@@ -37,6 +38,7 @@ public final class MockArcCommandHub: @unchecked Sendable {
                 now: now
             )
         self.channelStates = initialChannelStates
+        self.topologyTelemetry = MockTopologyCatalog.defaultTelemetry(siteIDs: sites, now: welcomeTemplate.header.emittedAt)
     }
 
     @discardableResult
@@ -267,5 +269,31 @@ public final class MockArcCommandHub: @unchecked Sendable {
 
     public func revokeSession() {
         leases.revokeAll()
+    }
+
+    public func hubTopologyTelemetry(now: Date) -> ArcHubTopologyTelemetry? {
+        topologyTelemetry
+    }
+
+    public func setTopologyTelemetry(_ telemetry: ArcHubTopologyTelemetry?) {
+        topologyTelemetry = telemetry
+    }
+
+    /// Push `presence.sites` to the client transport (lab telemetry pump).
+    public func emitSitePresence(rows: [SitePresenceRow], now: Date) async throws {
+        seq += 1
+        let batch = SitePresenceBatch(
+            kind: SitePresenceBatch.kind,
+            header: MessageHeader(
+                schemaVersion: ArcCommandConstants.schemaVersion,
+                messageID: "pres\(String(format: "%04d", seq))",
+                emittedAt: now,
+                bootID: welcomeTemplate.header.bootID,
+                seq: seq,
+                source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock")
+            ),
+            rows: rows
+        )
+        try await transport.send(ArcCommandMessageCodec.encode(.sitePresenceBatch(batch)))
     }
 }

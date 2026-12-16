@@ -15,6 +15,15 @@ public final class OperatorDashboardViewModel {
     public let monitorController = ArcMonitorController()
     public var listenVolume: Double = 0.72
     public let historyStore: ArcTransmissionHistoryStore
+    public let topologyController = ArcTopologyController()
+
+    public var topologyRows: [ArcTopologyListRow] {
+        OperatorPresentation.topologyRows(from: topologyController.snapshot)
+    }
+
+    public var topologyMapAnnotations: [ArcTopologyMapAnnotation] {
+        OperatorPresentation.topologyMapAnnotations(from: topologyController.snapshot)
+    }
 
     public var activityEvents: [OperatorActivityEvent] {
         OperatorPresentation.activityStrip(
@@ -51,6 +60,11 @@ public final class OperatorDashboardViewModel {
         coordinator = session.coordinator
         hub = session.hub
         coordinator?.historyStore = historyStore
+        coordinator?.topologyController = topologyController
+        topologyController.bind(directoryStore: directoryStore)
+        if let telemetry = session.hub.hubTopologyTelemetry(now: now()) {
+            topologyController.applyHubTelemetry(telemetry)
+        }
         monitorController.bind(directoryStore: directoryStore, coordinator: session.coordinator)
         if let profileID = session.coordinator.configuration.profileID {
             let store = InMemoryArcWorkspaceStore()

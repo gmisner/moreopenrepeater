@@ -71,6 +71,10 @@ public enum ArcDispatchPresentation: Sendable {
         }
     }
 
+    public static func topologyRows(from snapshot: ArcTopologySnapshot) -> [ArcTopologyListRow] {
+        ArcTopologyPresentation.listRows(from: snapshot)
+    }
+
     public static func networkHealth(
         snapshot: ArcSessionSnapshot,
         hubStale: Bool

@@ -1,0 +1,53 @@
+import Foundation
+import Observation
+
+/// Aggregates directory, site presence, and hub topology telemetry for network map surfaces (#536).
+@Observable
+@MainActor
+public final class ArcTopologyController {
+    public let store: ArcTopologyStore
+    public private(set) var lastRefreshAt: Date?
+
+    private weak var directoryStore: ArcDirectoryStore?
+
+    public var now: @Sendable () -> Date {
+        get { store.now }
+        set { store.now = newValue }
+    }
+
+    public init(store: ArcTopologyStore = ArcTopologyStore()) {
+        self.store = store
+    }
+
+    public func bind(directoryStore: ArcDirectoryStore, allowedSiteIDs: Set<String>? = nil) {
+        self.directoryStore = directoryStore
+        store.bind(directoryStore: directoryStore)
+        store.allowedSiteIDs = allowedSiteIDs
+        store.rebuild()
+    }
+
+    public func setAllowedSiteIDs(_ ids: Set<String>?) {
+        store.allowedSiteIDs = ids
+        refresh()
+    }
+
+    public func applyHubTelemetry(_ telemetry: ArcHubTopologyTelemetry) {
+        store.applyHubTelemetry(telemetry)
+        lastRefreshAt = telemetry.generatedAt
+    }
+
+    public func applySitePresence(_ batch: SitePresenceBatch) {
+        store.applySitePresence(batch)
+        lastRefreshAt = batch.header.emittedAt
+    }
+
+    public func refresh(now: Date? = nil) {
+        let tick = now ?? store.now()
+        store.refresh(now: tick)
+        lastRefreshAt = tick
+    }
+
+    public var snapshot: ArcTopologySnapshot {
+        store.snapshot
+    }
+}

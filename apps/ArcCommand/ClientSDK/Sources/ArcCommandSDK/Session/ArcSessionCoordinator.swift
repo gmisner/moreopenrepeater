@@ -13,6 +13,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     public let store: ArcSessionStateStore
     public let directoryStore: ArcDirectoryStore
     public var historyStore: ArcTransmissionHistoryStore?
+    public var topologyController: ArcTopologyController?
     public private(set) var configuration: ArcSessionConfiguration
 
     private let discovery: HTTPSDiscoveryClient
@@ -346,9 +347,23 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                     now: now()
                 )
             }
+            if let topologyController {
+                await ArcTopologyIngest.ingest(
+                    .sitePresenceBatch(batch),
+                    controller: topologyController,
+                    now: now()
+                )
+            }
         case .directorySnapshot(let snap):
             await directoryStore.applySnapshot(snap, now: now())
             await store.apply { $0.channelStates = Dictionary(uniqueKeysWithValues: snap.channels.map { ($0.channelID, $0.state) }) }
+            if let topologyController {
+                await ArcTopologyIngest.ingest(
+                    .directorySnapshot(snap),
+                    controller: topologyController,
+                    now: now()
+                )
+            }
         default:
             break
         }

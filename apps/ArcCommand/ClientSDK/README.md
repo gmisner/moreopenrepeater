@@ -29,6 +29,7 @@ Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · S
 - `Receive/` — receive-only audio pipeline, mock transport/decoder/sink, iOS playback draft seam
 - `Monitor/` — `ArcMonitorSession`, policy, `ArcMonitorController` (never mutates TX destination)
 - `History/` — bounded RX/TX session metadata, dedupe + retention, `presence.sites` / `tx.request` / `tx.decision` ingest (#535)
+- `Topology/` — directory + `presence.sites` + lab hub telemetry (peer links, published site coordinates); map annotations never infer operator GPS (#536)
 
 ## Monitor / scan capability gates (#532)
 

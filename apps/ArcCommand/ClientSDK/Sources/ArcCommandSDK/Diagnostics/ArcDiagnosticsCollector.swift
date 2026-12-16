@@ -17,6 +17,7 @@ public final class ArcDiagnosticsCollector {
     private var droppedSignalingCount: Int = 0
     private var simulatedReceiveDropCount: Int = 0
     private var pendingCorrelatedPingMonotonic: [String: UInt64] = [:]
+    static let maxPendingCorrelatedPings = 32
     private var sessionCorrelationID: String?
 
     public init(policy: ArcDiagnosticsPolicy = .labDefault) {
@@ -174,6 +175,11 @@ public final class ArcDiagnosticsCollector {
         monotonic: ArcMonotonicInstant
     ) {
         pendingCorrelatedPingMonotonic[correlationID] = monotonic.nanosecondsSinceBoot
+        // Bound unmatched pings (never-answered); drop the oldest by monotonic time.
+        while pendingCorrelatedPingMonotonic.count > Self.maxPendingCorrelatedPings {
+            guard let oldest = pendingCorrelatedPingMonotonic.min(by: { $0.value < $1.value }) else { break }
+            pendingCorrelatedPingMonotonic.removeValue(forKey: oldest.key)
+        }
     }
 
     /// RTT is recorded only when `correlationID` matches a prior ping on the monotonic clock.

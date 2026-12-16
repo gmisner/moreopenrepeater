@@ -225,3 +225,30 @@ private func loadFixture(_ name: String) throws -> Data {
     let url = Bundle.module.url(forResource: name.replacingOccurrences(of: ".json", with: ""), withExtension: "json", subdirectory: "Fixtures")!
     return try Data(contentsOf: url)
 }
+
+@Test @MainActor func unansweredPingsAreBounded() {
+    let collector = ArcDiagnosticsCollector()
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    for i in 0..<(ArcDiagnosticsCollector.maxPendingCorrelatedPings + 10) {
+        collector.recordCorrelatedSignalingPing(
+            correlationID: "p\(i)",
+            at: now,
+            monotonic: ArcMonotonicInstant(nanosecondsSinceBoot: UInt64(i) * 1_000)
+        )
+    }
+    // Oldest ping was evicted: its pong yields no RTT sample.
+    collector.recordCorrelatedSignalingPong(
+        correlationID: "p0",
+        at: now,
+        monotonic: ArcMonotonicInstant(nanosecondsSinceBoot: 5_000_000)
+    )
+    #expect(collector.snapshot.signalingLatencyMs.availability == .unavailable)
+    // A recent ping still matches.
+    let recent = ArcDiagnosticsCollector.maxPendingCorrelatedPings + 9
+    collector.recordCorrelatedSignalingPong(
+        correlationID: "p\(recent)",
+        at: now,
+        monotonic: ArcMonotonicInstant(nanosecondsSinceBoot: UInt64(recent) * 1_000 + 2_000_000)
+    )
+    #expect(collector.snapshot.signalingLatencyMs.availability == .measured)
+}

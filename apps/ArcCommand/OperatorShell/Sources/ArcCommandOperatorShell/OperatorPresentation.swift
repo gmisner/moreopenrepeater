@@ -148,6 +148,14 @@ public enum OperatorPresentation {
         return parts.joined(separator: ", ")
     }
 
+    public static func topologyRows(from snapshot: ArcTopologySnapshot) -> [ArcTopologyListRow] {
+        ArcTopologyPresentation.listRows(from: snapshot)
+    }
+
+    public static func topologyMapAnnotations(from snapshot: ArcTopologySnapshot) -> [ArcTopologyMapAnnotation] {
+        ArcTopologyPresentation.mapAnnotations(from: snapshot)
+    }
+
     public static func activityStrip(
         from records: [ArcTransmissionHistoryRecord],
         limit: Int,

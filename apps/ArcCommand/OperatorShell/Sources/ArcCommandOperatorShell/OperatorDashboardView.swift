@@ -31,6 +31,10 @@ public struct OperatorDashboardView: View {
                     transmitCard
                     speakerCard
                     channelsCard
+                    OperatorTopologySection(
+                        rows: model.topologyRows,
+                        mapAnnotations: model.topologyMapAnnotations
+                    )
                     OperatorActivityStrip(events: model.activityEvents)
                     OperatorDiagnosticsRow(summary: model.connectionQuality)
                     controlsRow

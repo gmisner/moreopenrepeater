@@ -77,6 +77,12 @@ public struct ArcDispatchConsoleView: View {
                         Task { await model.toggleMonitor(channelID: id) }
                     }
                 )
+                if !model.topologyRows.isEmpty {
+                    Text("Topology: \(model.topologyRows.count) authorized row(s)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Network topology, \(model.topologyRows.count) rows")
+                }
                 if layout.showsActivityTimeline {
                     ArcActivityTimeline(entries: model.activityTimeline)
                 }

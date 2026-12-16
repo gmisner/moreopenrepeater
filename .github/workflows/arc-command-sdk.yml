@@ -5,12 +5,14 @@ on:
     paths:
       - "apps/ArcCommand/ClientSDK/**"
       - "scripts/check-arc-command-sdk.sh"
+      - "scripts/check-arc-workspaces.sh"
       - ".github/workflows/arc-command-sdk.yml"
   push:
     branches: [main]
     paths:
       - "apps/ArcCommand/ClientSDK/**"
       - "scripts/check-arc-command-sdk.sh"
+      - "scripts/check-arc-workspaces.sh"
       - ".github/workflows/arc-command-sdk.yml"
 
 permissions:

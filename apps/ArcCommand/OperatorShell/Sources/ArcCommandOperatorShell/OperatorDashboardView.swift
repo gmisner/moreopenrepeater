@@ -125,6 +125,16 @@ public struct OperatorDashboardView: View {
                         .foregroundStyle(palette.fault)
                         .accessibilityLabel("Transmit error, \(error)")
                 }
+                if let hint = model.transmitRestoreHint {
+                    Text(hint)
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
+                }
+                if let status = model.workspaceStatusMessage {
+                    Text(status)
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
+                }
             }
         }
     }
@@ -146,19 +156,25 @@ public struct OperatorDashboardView: View {
     }
 
     private var channelsCard: some View {
-        ArcAdaptiveCard(title: "Channels", subtitle: "Ear = monitor · Row = TX destination") {
+        ArcAdaptiveCard(title: "Channels", subtitle: "Star = favorite · Ear = monitor · Row = TX destination") {
             VStack(spacing: 8) {
                 ForEach(model.channelRows) { channel in
                     OperatorChannelRow(
                         channel: channel,
                         isMonitor: model.directoryStore.monitorChannelIDs.contains(channel.id),
                         isTransmitDestination: model.directoryStore.transmitChannelID == channel.id,
+                        isFavorite: model.isFavoriteChannel(channel.id),
+                        monitorVolume: Double(model.channelMonitorVolume(channel.id)),
+                        monitorMuted: model.channelMonitorMuted(channel.id),
                         onSelectTransmit: {
                             Task { await model.selectTransmitDestination(channel.id) }
                         },
                         onToggleMonitor: {
                             Task { await model.toggleMonitor(channel.id) }
-                        }
+                        },
+                        onToggleFavorite: { model.toggleFavoriteChannel(channel.id) },
+                        onMonitorVolumeChange: { model.setChannelMonitorVolume(channel.id, volume: Float($0)) },
+                        onMonitorMutedChange: { model.setChannelMonitorMuted(channel.id, muted: $0) }
                     )
                 }
             }
@@ -166,9 +182,21 @@ public struct OperatorDashboardView: View {
     }
 
     private var controlsRow: some View {
-        HStack(spacing: 16) {
-            ArcScanIndicator(state: model.scanState)
-            OperatorVolumeControl(level: $model.listenVolume)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 16) {
+                ArcScanIndicator(state: model.scanState)
+                OperatorVolumeControl(level: $model.listenVolume)
+            }
+            HStack(spacing: 8) {
+                Button("Save workspace") {
+                    Task { await model.saveLabWorkspace() }
+                }
+                .buttonStyle(.bordered)
+                Button("Restore workspace") {
+                    Task { await model.restoreLabWorkspace() }
+                }
+                .buttonStyle(.bordered)
+            }
         }
     }
 

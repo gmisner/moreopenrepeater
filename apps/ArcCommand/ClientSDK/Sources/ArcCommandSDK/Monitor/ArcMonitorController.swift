@@ -78,6 +78,13 @@ public final class ArcMonitorController {
         lastTelemetry = session.telemetry()
     }
 
+    /// Apply restored monitor session state without changing TX destination (#534).
+    public func applyWorkspaceMonitorSession(_ restored: ArcMonitorSession) async {
+        session = restored
+        refreshTelemetry()
+        await syncMonitorSelectionPreservingTransmit()
+    }
+
     private func syncMonitorSelectionPreservingTransmit() async {
         guard let directoryStore else {
             refreshTelemetry()

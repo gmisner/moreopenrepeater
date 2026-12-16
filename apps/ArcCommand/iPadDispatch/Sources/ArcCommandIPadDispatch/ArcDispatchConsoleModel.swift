@@ -15,6 +15,8 @@ public final class ArcDispatchConsoleModel {
     public private(set) var observedActivities: [String: ArcRadioActivity]
     public let historyStore: ArcTransmissionHistoryStore
     public let monitorController: ArcMonitorController
+    public var workspaceController: ArcWorkspaceController?
+    public var transmitRestoreHint: String?
 
     private let timelineCapacity: Int
 

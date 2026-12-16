@@ -28,6 +28,9 @@ public final class OperatorDashboardViewModel {
     public var destinationError: String?
     public var showsLabBanner: Bool = true
     public var isPttHeld: Bool = false
+    public var workspaceController: ArcWorkspaceController?
+    public var transmitRestoreHint: String?
+    public var workspaceStatusMessage: String?
 
     private let now: @Sendable () -> Date
     private var hubPumpTask: Task<Void, Never>?
@@ -49,6 +52,11 @@ public final class OperatorDashboardViewModel {
         hub = session.hub
         coordinator?.historyStore = historyStore
         monitorController.bind(directoryStore: directoryStore, coordinator: session.coordinator)
+        if let profileID = session.coordinator.configuration.profileID {
+            let store = InMemoryArcWorkspaceStore()
+            workspaceController = ArcWorkspaceController(networkProfileID: profileID, store: store)
+            try? workspaceController?.reloadFromDisk()
+        }
         hubPumpTask?.cancel()
         hubPumpTask = Task { [weak self] in
             guard let self, let hub = self.hub else { return }
@@ -108,6 +116,93 @@ public final class OperatorDashboardViewModel {
                     activity: ref.channelID == activeSpeakerChannelID ? .receiving : activity
                 )
             }
+    }
+
+    public func isFavoriteChannel(_ channelID: String) -> Bool {
+        workspaceController?.isFavorite(channelID) ?? false
+    }
+
+    public func channelMonitorVolume(_ channelID: String) -> Float {
+        monitorController.session.channelGains[channelID]?.volume ?? 1
+    }
+
+    public func channelMonitorMuted(_ channelID: String) -> Bool {
+        monitorController.session.channelGains[channelID]?.isMuted ?? false
+    }
+
+    public func toggleFavoriteChannel(_ channelID: String) {
+        workspaceStatusMessage = nil
+        do {
+            _ = try workspaceController?.toggleFavorite(channelID)
+        } catch {
+            workspaceStatusMessage = "Favorite limit reached for this network."
+        }
+    }
+
+    public func setChannelMonitorVolume(_ channelID: String, volume: Float) {
+        monitorController.setChannelVolume(channelID, volume: volume)
+    }
+
+    public func setChannelMonitorMuted(_ channelID: String, muted: Bool) {
+        monitorController.setChannelMuted(channelID, muted: muted)
+    }
+
+    public func saveLabWorkspace(name: String = "Operator") async {
+        workspaceStatusMessage = nil
+        transmitRestoreHint = nil
+        guard let workspaceController else {
+            workspaceStatusMessage = "No network profile for workspace storage."
+            return
+        }
+        do {
+            let layout = ArcWorkspaceDashboardLayout(
+                listenVolume: listenVolume,
+                scanPresentation: scanState.label
+            )
+            _ = try workspaceController.captureNamedWorkspace(
+                name: name,
+                session: monitorController.session,
+                layout: layout,
+                rememberedTransmitChannelID: directoryStore.transmitChannelID
+            )
+            workspaceStatusMessage = "Workspace \"\(name)\" saved."
+        } catch {
+            workspaceStatusMessage = "Could not save workspace."
+        }
+    }
+
+    public func restoreLabWorkspace(named name: String = "Operator") async {
+        workspaceStatusMessage = nil
+        transmitRestoreHint = nil
+        guard let workspaceController else {
+            workspaceStatusMessage = "No network profile for workspace storage."
+            return
+        }
+        guard let workspace = workspaceController.namedWorkspaces.first(where: { $0.name == name }) else {
+            workspaceStatusMessage = "Workspace \"\(name)\" not found."
+            return
+        }
+        do {
+            let result = try await workspaceController.restoreNamedWorkspace(
+                id: workspace.id,
+                context: ArcWorkspaceChannelContext.from(directory: directoryStore),
+                directory: directoryStore,
+                monitor: monitorController,
+                now: now()
+            )
+            if let volume = result.appliedSnapshot.layout.listenVolume {
+                listenVolume = volume
+            }
+            scanState = OperatorPresentation.scanState(from: monitorController.session)
+            if let hint = result.transmitHintChannelID,
+               let label = directoryStore.channels[hint]?.label
+            {
+                transmitRestoreHint = "Previous TX destination was \(label). Select it again to transmit."
+            }
+            workspaceStatusMessage = "Workspace \"\(name)\" restored (TX not changed)."
+        } catch {
+            workspaceStatusMessage = "Could not restore workspace."
+        }
     }
 
     public func connectLab() async {

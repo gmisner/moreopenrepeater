@@ -7,12 +7,13 @@ Status: **feasibility + design** (2026-12-16). Parent epic
 [0018](../adr/0018-arc-command-handset-hub-protocol.md); wire contract
 [arc-command-client.md](../contracts/arc-command-client.md).
 
-**Dependencies (not satisfied by this doc alone):** ARC-M03 Client SDK
-[#524](https://github.com/gmisner/moreopenrepeater/issues/524), ARC-M10 monitor/scan
-[#532](https://github.com/gmisner/moreopenrepeater/issues/532), ARC-M14 history
-[#535](https://github.com/gmisner/moreopenrepeater/issues/535). Issue #539 remains
-**blocked** on those stories and maintainer gates until a follow-on implementation PR
-is explicitly approved.
+**Dependencies (all merged to `main`):** ARC-M03 Client SDK
+[#524](https://github.com/gmisner/moreopenrepeater/issues/524), ARC-M10 channel directory
+[#531](https://github.com/gmisner/moreopenrepeater/issues/531), ARC-M14 history
+[#535](https://github.com/gmisner/moreopenrepeater/issues/535). This doc also draws on
+ARC-M11 monitor/scan [#532](https://github.com/gmisner/moreopenrepeater/issues/532).
+This PR is feasibility only; any Watch implementation PR still needs explicit
+maintainer approval.
 
 ## Problem statement
 
@@ -147,7 +148,7 @@ Property-list–friendly dictionary (WatchConnectivity requirement):
 | `schema` | String | `"arc.watch.snapshot"` |
 | `version` | Int | `1` |
 | `snapshot_emitted_at` | ISO8601 | iPhone |
-| `hub_id` | String? | `ArcSessionSnapshot.selectedHubID` |
+| `hub_id` | String? | `ArcSessionSnapshot.selectedHubID` (`ArcSessionState.swift`) |
 | `connection_phase` | String | `ArcConnectionPhase` raw summary |
 | `freshness_policy` | `{stale_after_s, offline_after_s}` | `HubWelcome.freshnessPolicy` |
 | `tx_destination_channel_id` | String? | Directory / workspace policy |

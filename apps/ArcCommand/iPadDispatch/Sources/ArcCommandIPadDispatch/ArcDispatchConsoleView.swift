@@ -27,6 +27,7 @@ public struct ArcDispatchConsoleView: View {
                     ArcDispatchSidebar(
                         siteLabel: hubDisplayName,
                         health: model.networkHealth(),
+                        latencyMs: model.connectionQuality().latencyMs.roundedMilliseconds,
                         channels: model.channelFixtures(),
                         onSelectChannel: { id in
                             model.selectedSidebarChannelID = id

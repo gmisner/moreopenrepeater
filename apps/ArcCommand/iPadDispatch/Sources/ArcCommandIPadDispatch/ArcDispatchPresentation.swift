@@ -115,4 +115,24 @@ public enum ArcDispatchPresentation: Sendable {
         }
         return "TG \(ref.talkgroupID)"
     }
+
+    public static func activityTimeline(
+        from records: [ArcTransmissionHistoryRecord],
+        limit: Int
+    ) -> [ArcActivityTimelineEntry] {
+        ArcTransmissionHistoryPresentation.timelineItems(from: records, limit: limit).map { item in
+            let activity: ArcRadioActivity = {
+                if item.showsConfirmedTransmit { return .transmittingConfirmed }
+                if item.showsReceiving { return .receiving }
+                return .idle
+            }()
+            return ArcActivityTimelineEntry(
+                id: item.id,
+                channelName: item.channelName,
+                summary: item.summary,
+                occurredAt: item.occurredAt,
+                activity: activity
+            )
+        }
+    }
 }

@@ -122,6 +122,24 @@ public enum OperatorPresentation {
         parts.append("Receiving")
         return parts.joined(separator: ", ")
     }
+
+    public static func activityStrip(
+        from records: [ArcTransmissionHistoryRecord],
+        limit: Int,
+        now: Date
+    ) -> [OperatorActivityEvent] {
+        let items = ArcTransmissionHistoryPresentation.stripItems(from: records, limit: limit, now: now)
+        if items.isEmpty { return OperatorActivityEvent.labSample }
+        return items.map {
+            OperatorActivityEvent(
+                id: $0.id,
+                timeLabel: $0.timeLabel,
+                kindLabel: $0.kindLabel,
+                durationLabel: $0.durationLabel,
+                barFill: $0.barFill
+            )
+        }
+    }
 }
 
 public struct OperatorActivityEvent: Identifiable, Equatable, Sendable {

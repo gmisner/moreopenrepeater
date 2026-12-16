@@ -13,29 +13,36 @@ public final class ArcDispatchConsoleModel {
     public var selectedSidebarChannelID: String?
     public var hubLinkStale: Bool
     public private(set) var observedActivities: [String: ArcRadioActivity]
-    public private(set) var activityTimeline: [ArcActivityTimelineEntry]
+    public let historyStore: ArcTransmissionHistoryStore
     public let monitorController: ArcMonitorController
     public var workspaceController: ArcWorkspaceController?
     public var transmitRestoreHint: String?
 
     private let timelineCapacity: Int
 
+    public var activityTimeline: [ArcActivityTimelineEntry] {
+        ArcDispatchPresentation.activityTimeline(
+            from: historyStore.orderedRecords(),
+            limit: timelineCapacity
+        )
+    }
+
     public init(
         sessionStore: ArcSessionStateStore,
         directoryStore: ArcDirectoryStore,
+        historyStore: ArcTransmissionHistoryStore = ArcTransmissionHistoryStore(),
         layout: ArcDispatchLayoutConfiguration = .default,
         hubLinkStale: Bool = false,
         observedActivities: [String: ArcRadioActivity] = [:],
-        activityTimeline: [ArcActivityTimelineEntry] = [],
         timelineCapacity: Int = 24,
         monitorController: ArcMonitorController = ArcMonitorController()
     ) {
         self.sessionStore = sessionStore
         self.directoryStore = directoryStore
+        self.historyStore = historyStore
         self.layout = layout
         self.hubLinkStale = hubLinkStale
         self.observedActivities = observedActivities
-        self.activityTimeline = activityTimeline
         self.timelineCapacity = timelineCapacity
         self.monitorController = monitorController
         self.monitorController.bind(directoryStore: directoryStore, coordinator: nil)
@@ -43,6 +50,7 @@ public final class ArcDispatchConsoleModel {
 
     public func bindSessionCoordinator(_ coordinator: ArcSessionCoordinator?) {
         monitorController.bind(directoryStore: directoryStore, coordinator: coordinator)
+        coordinator?.historyStore = historyStore
     }
 
     public func applyHubMonitorCapabilities(_ capabilityStrings: [String]) {
@@ -119,24 +127,20 @@ public final class ArcDispatchConsoleModel {
 
     private func appendTimelineIfNeeded(channelID: String, activity: ArcRadioActivity) {
         guard activity != .idle else { return }
-        guard let label = directoryStore.channels[channelID]?.label else { return }
-        let summary: String
-        switch activity {
-        case .idle: return
-        case .receiving: summary = "Receiving"
-        case .transmittingConfirmed: summary = "Transmit confirmed"
-        }
-        let entry = ArcActivityTimelineEntry(
-            id: UUID().uuidString,
-            channelName: label,
-            summary: summary,
-            occurredAt: Date(),
-            activity: activity
+        let label = directoryStore.channels[channelID]?.label
+        let labActivity: ArcLabRadioActivity = {
+            switch activity {
+            case .idle: return .idle
+            case .receiving: return .receiving
+            case .transmittingConfirmed: return .transmittingConfirmed
+            }
+        }()
+        historyStore.ingestLabActivity(
+            channelID: channelID,
+            channelLabel: label,
+            activity: labActivity,
+            now: Date()
         )
-        activityTimeline.insert(entry, at: 0)
-        if activityTimeline.count > timelineCapacity {
-            activityTimeline.removeLast(activityTimeline.count - timelineCapacity)
-        }
     }
 }
 

@@ -36,6 +36,7 @@ public struct OperatorDashboardView: View {
                         mapAnnotations: model.topologyMapAnnotations
                     )
                     OperatorActivityStrip(events: model.activityEvents)
+                    OperatorDiagnosticsRow(summary: model.connectionQuality)
                     controlsRow
                 }
                 .padding()
@@ -73,10 +74,10 @@ public struct OperatorDashboardView: View {
         HStack(spacing: 8) {
             ArcNetworkHealthChip(
                 health: OperatorPresentation.networkHealth(
-                    phase: model.sessionStore.snapshot.phase,
+                    quality: model.connectionQuality,
                     sessionMode: model.sessionMode
                 ),
-                latencyMs: model.sessionMode == .connected ? 42 : nil
+                latencyMs: model.connectionQuality.latencyMs.roundedMilliseconds
             )
             sessionChip
             Spacer(minLength: 0)

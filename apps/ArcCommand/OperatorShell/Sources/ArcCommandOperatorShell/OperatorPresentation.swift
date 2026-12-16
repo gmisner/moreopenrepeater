@@ -29,16 +29,41 @@ public enum OperatorPresentation {
         phase: ArcConnectionPhase,
         sessionMode: SessionMode
     ) -> ArcNetworkHealth {
-        switch phase {
-        case .active:
+        networkHealth(
+            quality: ArcConnectionQualityPresentation.summarize(
+                sessionPhase: phase,
+                diagnostics: ArcDiagnosticsSnapshot(),
+                now: Date()
+            ),
+            sessionMode: sessionMode
+        )
+    }
+
+    public static func networkHealth(
+        quality: ArcConnectionQualityPresentation.Summary,
+        sessionMode: SessionMode
+    ) -> ArcNetworkHealth {
+        switch quality.band {
+        case .good:
             return sessionMode == .receiveOnly ? .degraded : .healthy
-        case .disconnected:
-            return .offline
-        case .discovering, .authenticating, .connectingSignaling, .awaitingWelcome:
+        case .impaired, .unknown:
             return .degraded
-        case .unsupportedProtocol, .failed:
+        case .offline:
             return .offline
         }
+    }
+
+    public static func connectionQuality(
+        sessionSnapshot: ArcSessionSnapshot,
+        diagnostics: ArcDiagnosticsSnapshot,
+        sessionMode: SessionMode,
+        now: Date
+    ) -> ArcConnectionQualityPresentation.Summary {
+        ArcConnectionQualityPresentation.summarize(
+            sessionPhase: sessionSnapshot.phase,
+            diagnostics: diagnostics,
+            now: now
+        )
     }
 
     public static func pttPhase(

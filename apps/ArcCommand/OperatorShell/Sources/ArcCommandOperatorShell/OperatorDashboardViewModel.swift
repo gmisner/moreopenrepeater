@@ -24,6 +24,7 @@ public final class OperatorDashboardViewModel {
     public var topologyMapAnnotations: [ArcTopologyMapAnnotation] {
         OperatorPresentation.topologyMapAnnotations(from: topologyController.snapshot)
     }
+    public let diagnosticsCollector: ArcDiagnosticsCollector
 
     public var activityEvents: [OperatorActivityEvent] {
         OperatorPresentation.activityStrip(
@@ -48,12 +49,23 @@ public final class OperatorDashboardViewModel {
         sessionStore: ArcSessionStateStore = ArcSessionStateStore(),
         directoryStore: ArcDirectoryStore = ArcDirectoryStore(),
         historyStore: ArcTransmissionHistoryStore = ArcTransmissionHistoryStore(),
+        diagnosticsCollector: ArcDiagnosticsCollector = ArcDiagnosticsCollector(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.sessionStore = sessionStore
         self.directoryStore = directoryStore
         self.historyStore = historyStore
+        self.diagnosticsCollector = diagnosticsCollector
         self.now = now
+    }
+
+    public var connectionQuality: ArcConnectionQualityPresentation.Summary {
+        OperatorPresentation.connectionQuality(
+            sessionSnapshot: sessionStore.snapshot,
+            diagnostics: diagnosticsCollector.snapshot,
+            sessionMode: sessionMode,
+            now: now()
+        )
     }
 
     public func attachLabSession(_ session: OperatorLabEnvironment.Session) {
@@ -65,6 +77,7 @@ public final class OperatorDashboardViewModel {
         if let telemetry = session.hub.hubTopologyTelemetry(now: now()) {
             topologyController.applyHubTelemetry(telemetry)
         }
+        coordinator?.diagnosticsCollector = diagnosticsCollector
         monitorController.bind(directoryStore: directoryStore, coordinator: session.coordinator)
         if let profileID = session.coordinator.configuration.profileID {
             let store = InMemoryArcWorkspaceStore()

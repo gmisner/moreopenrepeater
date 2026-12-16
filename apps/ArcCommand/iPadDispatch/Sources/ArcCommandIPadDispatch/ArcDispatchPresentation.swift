@@ -79,15 +79,29 @@ public enum ArcDispatchPresentation: Sendable {
         snapshot: ArcSessionSnapshot,
         hubStale: Bool
     ) -> ArcNetworkHealth {
-        if hubStale { return .degraded }
-        switch snapshot.phase {
-        case .active:
-            return .healthy
-        case .disconnected, .failed, .unsupportedProtocol:
-            return .offline
-        default:
-            return .degraded
+        networkHealth(quality: connectionQuality(snapshot: snapshot, diagnostics: ArcDiagnosticsSnapshot(), hubStale: hubStale, now: Date()))
+    }
+
+    public static func networkHealth(quality: ArcConnectionQualityPresentation.Summary) -> ArcNetworkHealth {
+        switch quality.band {
+        case .good: .healthy
+        case .impaired, .unknown: .degraded
+        case .offline: .offline
         }
+    }
+
+    public static func connectionQuality(
+        snapshot: ArcSessionSnapshot,
+        diagnostics: ArcDiagnosticsSnapshot,
+        hubStale: Bool,
+        now: Date
+    ) -> ArcConnectionQualityPresentation.Summary {
+        ArcConnectionQualityPresentation.summarize(
+            sessionPhase: snapshot.phase,
+            diagnostics: diagnostics,
+            hubStale: hubStale,
+            now: now
+        )
     }
 
     public static func channelFixture(

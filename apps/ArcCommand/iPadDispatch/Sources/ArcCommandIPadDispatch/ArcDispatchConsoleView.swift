@@ -27,6 +27,7 @@ public struct ArcDispatchConsoleView: View {
                     ArcDispatchSidebar(
                         siteLabel: hubDisplayName,
                         health: model.networkHealth(),
+                        latencyMs: model.connectionQuality().latencyMs.roundedMilliseconds,
                         channels: model.channelFixtures(),
                         onSelectChannel: { id in
                             model.selectedSidebarChannelID = id
@@ -60,8 +61,13 @@ public struct ArcDispatchConsoleView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if horizontalSizeClass != .regular {
-                    ArcNetworkHealthChip(health: model.networkHealth(), latencyMs: 42)
+                    let quality = model.connectionQuality()
+                    ArcNetworkHealthChip(
+                        health: ArcDispatchPresentation.networkHealth(quality: quality),
+                        latencyMs: quality.latencyMs.roundedMilliseconds
+                    )
                 }
+                ArcDispatchDiagnosticsRow(summary: model.connectionQuality())
                 ArcDispatchChannelGrid(
                     channels: model.channelFixtures(),
                     onSelectTransmit: { id in

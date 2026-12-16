@@ -13,6 +13,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     public let store: ArcSessionStateStore
     public let directoryStore: ArcDirectoryStore
     public var historyStore: ArcTransmissionHistoryStore?
+    public var diagnosticsCollector: ArcDiagnosticsCollector?
     public private(set) var configuration: ArcSessionConfiguration
 
     private let discovery: HTTPSDiscoveryClient
@@ -62,6 +63,8 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     }
 
     public func connect() async throws {
+        await diagnosticsCollector?.bindSessionCorrelation(configuration.sessionBootID)
+        await diagnosticsCollector?.recordPhase(.discovering, at: now())
         await store.apply {
             $0.phase = .discovering
             $0.selectedHubID = configuration.selectedHubID
@@ -75,6 +78,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             throw ArcSessionError.authFailed
         }
         await store.apply { $0.phase = .authenticating }
+        await diagnosticsCollector?.recordPhase(.authenticating, at: now())
         let profileID = configuration.profileID ?? configuration.clientInstallID
         let challenge = auth.makePKCEChallenge()
         _ = try pendingAuth.begin(profileID: profileID, challenge: challenge, now: now())
@@ -98,6 +102,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         }
 
         await store.apply { $0.phase = .connectingSignaling }
+        await diagnosticsCollector?.recordPhase(.connectingSignaling, at: now())
         try await signaling.connect(
             url: doc.signalingURL,
             options: ArcSignalingConnectOptions(bearerAuthorization: bearer)
@@ -107,6 +112,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         try await signaling.send(try ArcCommandMessageCodec.encode(.clientHello(hello)))
 
         await store.apply { $0.phase = .awaitingWelcome }
+        await diagnosticsCollector?.recordPhase(.awaitingWelcome, at: now())
         try await drainInboundUntilWelcome()
     }
 
@@ -124,6 +130,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             $0.sessionScopes = []
             $0.ptt = .idle
         }
+        await diagnosticsCollector?.recordPhase(.disconnected, at: now())
     }
 
     public func logout() async {
@@ -135,10 +142,17 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
 
     /// Break-before-make reconnect: may restore session affinity; never restores TX grant.
     public func reconnect(sessionAffinityHint: String?) async throws {
+        await diagnosticsCollector?.recordReconnectStarted(at: now())
         await disconnect()
         configuration.sessionAffinityHint = sessionAffinityHint
         configuration.sessionBootID = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        try await connect()
+        do {
+            try await connect()
+            await diagnosticsCollector?.recordReconnectFinished(success: true, at: now())
+        } catch {
+            await diagnosticsCollector?.recordReconnectFinished(success: false, at: now())
+            throw error
+        }
     }
 
     public func subscribeDirectory(channelIDs: [String] = [], includeOffline: Bool = true) async throws {
@@ -222,7 +236,12 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         inboundQueue.enqueue(msg)
         if inboundQueue.droppedCount > 0 {
             await store.apply { $0.inboundDropped = inboundQueue.droppedCount }
+            await diagnosticsCollector?.recordInboundQueueOverflow(
+                totalDropped: inboundQueue.droppedCount,
+                at: now()
+            )
         }
+        await diagnosticsCollector?.recordSignalingReceive(at: now())
         try await dispatch(msg)
     }
 
@@ -287,6 +306,10 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                 $0.welcome = welcome
                 $0.sessionAffinityID = welcome.sessionAffinityID
                 $0.phase = .active
+            }
+            await diagnosticsCollector?.recordPhase(.active, at: now())
+            if let correlation = welcome.header.correlationID {
+                await diagnosticsCollector?.bindSessionCorrelation(correlation)
             }
             startHeartbeat(interval: welcome.heartbeatIntervalSeconds)
         case .sessionLeaseGrant(let grant):
@@ -398,6 +421,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                     ),
                     leaseToken: token
                 )
+                await self.diagnosticsCollector?.recordHeartbeatSent(at: self.now())
                 try? await self.signaling.send(try ArcCommandMessageCodec.encode(.sessionHeartbeat(hb)))
             }
         }

@@ -77,7 +77,7 @@ public struct OperatorDashboardView: View {
             sessionChip
             Spacer(minLength: 0)
             Button(model.scanState.label) {
-                model.toggleScan()
+                Task { await model.toggleScan() }
             }
             .buttonStyle(.bordered)
             .frame(minHeight: ArcMetrics.minTouchTarget)

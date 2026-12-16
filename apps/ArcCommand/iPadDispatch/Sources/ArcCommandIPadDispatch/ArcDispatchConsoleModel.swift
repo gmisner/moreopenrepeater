@@ -14,6 +14,7 @@ public final class ArcDispatchConsoleModel {
     public var hubLinkStale: Bool
     public private(set) var observedActivities: [String: ArcRadioActivity]
     public private(set) var activityTimeline: [ArcActivityTimelineEntry]
+    public let monitorController: ArcMonitorController
 
     private let timelineCapacity: Int
 
@@ -24,7 +25,8 @@ public final class ArcDispatchConsoleModel {
         hubLinkStale: Bool = false,
         observedActivities: [String: ArcRadioActivity] = [:],
         activityTimeline: [ArcActivityTimelineEntry] = [],
-        timelineCapacity: Int = 24
+        timelineCapacity: Int = 24,
+        monitorController: ArcMonitorController = ArcMonitorController()
     ) {
         self.sessionStore = sessionStore
         self.directoryStore = directoryStore
@@ -33,6 +35,16 @@ public final class ArcDispatchConsoleModel {
         self.observedActivities = observedActivities
         self.activityTimeline = activityTimeline
         self.timelineCapacity = timelineCapacity
+        self.monitorController = monitorController
+        self.monitorController.bind(directoryStore: directoryStore, coordinator: nil)
+    }
+
+    public func bindSessionCoordinator(_ coordinator: ArcSessionCoordinator?) {
+        monitorController.bind(directoryStore: directoryStore, coordinator: coordinator)
+    }
+
+    public func applyHubMonitorCapabilities(_ capabilityStrings: [String]) {
+        monitorController.applyHubCapabilities(capabilityStrings)
     }
 
     public var sessionSnapshot: ArcSessionSnapshot {
@@ -91,13 +103,11 @@ public final class ArcDispatchConsoleModel {
     }
 
     public func toggleMonitor(channelID: String) async {
-        var ids = directoryStore.monitorChannelIDs
-        if ids.contains(channelID) {
-            ids.remove(channelID)
-        } else {
-            ids.insert(channelID)
-        }
-        directoryStore.setMonitorChannelIDs(ids)
+        await monitorController.toggleMonitor(channelID)
+    }
+
+    public func setVisualOnlyMonitoring(channelIDs: Set<String>) async {
+        await monitorController.setMode(.visualOnly(channelIDs))
     }
 
     @discardableResult

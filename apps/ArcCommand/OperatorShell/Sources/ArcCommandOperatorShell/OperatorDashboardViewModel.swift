@@ -80,7 +80,12 @@ public final class OperatorDashboardViewModel {
         coordinator?.diagnosticsCollector = diagnosticsCollector
         monitorController.bind(directoryStore: directoryStore, coordinator: session.coordinator)
         if let profileID = session.coordinator.configuration.profileID {
-            let store = InMemoryArcWorkspaceStore()
+            let store: ArcWorkspaceStore
+            if let fileStore = try? ArcWorkspaceStoreFactory.makeFileStoreInApplicationSupport() {
+                store = fileStore
+            } else {
+                store = InMemoryArcWorkspaceStore()
+            }
             workspaceController = ArcWorkspaceController(networkProfileID: profileID, store: store)
             try? workspaceController?.reloadFromDisk()
         }

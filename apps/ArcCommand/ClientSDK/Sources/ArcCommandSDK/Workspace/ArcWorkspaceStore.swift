@@ -43,7 +43,18 @@ public final class FileArcWorkspaceStore: ArcWorkspaceStore, @unchecked Sendable
         guard data.count <= ArcWorkspaceLimits.maxCatalogBytes else {
             throw ArcWorkspaceStoreError.boundsExceeded
         }
-        let catalog = try ArcWorkspaceMigration.decodeCatalog(data: data, expectedProfileID: networkProfileID)
+        let catalog: ArcWorkspaceProfileCatalog
+        do {
+            catalog = try ArcWorkspaceMigration.decodeCatalog(data: data, expectedProfileID: networkProfileID)
+        } catch ArcWorkspaceStoreError.profileMismatch {
+            throw ArcWorkspaceStoreError.profileMismatch
+        } catch {
+            return ArcWorkspaceProfileCatalog(
+                networkProfileID: networkProfileID,
+                favoriteChannelIDs: [],
+                namedWorkspaces: []
+            )
+        }
         guard catalog.networkProfileID == networkProfileID else {
             throw ArcWorkspaceStoreError.profileMismatch
         }

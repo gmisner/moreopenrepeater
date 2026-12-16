@@ -35,3 +35,4 @@ jobs:
           ./scripts/check-arc-history.sh
           ./scripts/check-arc-topology.sh
           ./scripts/check-arc-diagnostics.sh
+          ./scripts/check-arc-workspaces.sh

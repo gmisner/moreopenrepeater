@@ -65,4 +65,9 @@ public enum ArcDirectoryPolicy {
     public static func isIPOnlyEndpoint(label: String, frequencySummary: String?) -> Bool {
         frequencySummary == nil && label.lowercased().contains("ip")
     }
+
+    /// Site IDs the handset may read from the current Hub directory snapshot (not JWT PTT claims).
+    public static func authorizedReadSiteIDs(channels: some Collection<ChannelRef>) -> Set<String> {
+        Set(channels.map(\.siteID).filter { $0.hasPrefix("site_") })
+    }
 }

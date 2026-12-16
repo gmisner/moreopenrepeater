@@ -271,6 +271,7 @@ public final class OperatorDashboardViewModel {
     public func disconnectLab() async {
         hubPumpTask?.cancel()
         await coordinator?.disconnect()
+        topologyController.clear()
         hub = nil
         coordinator = nil
     }

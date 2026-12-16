@@ -8,6 +8,7 @@ public final class ArcTopologyStore {
     public private(set) var presenceRows: [SitePresenceRow] = []
     public private(set) var hubTelemetry: ArcHubTopologyTelemetry?
     public var allowedSiteIDs: Set<String>?
+    var derivesReadScopeFromDirectory = false
 
     private weak var directoryStore: ArcDirectoryStore?
     public var now: @Sendable () -> Date = { Date() }
@@ -26,6 +27,15 @@ public final class ArcTopologyStore {
     public func clearHubTelemetry() {
         hubTelemetry = nil
         rebuild()
+    }
+
+    public func clear() {
+        hubTelemetry = nil
+        presenceRows = []
+        allowedSiteIDs = nil
+        derivesReadScopeFromDirectory = false
+        directoryStore = nil
+        snapshot = ArcTopologySnapshot()
     }
 
     public func applySitePresence(_ batch: SitePresenceBatch) {
@@ -47,6 +57,9 @@ public final class ArcTopologyStore {
         guard let directoryStore else {
             snapshot = ArcTopologySnapshot()
             return
+        }
+        if derivesReadScopeFromDirectory {
+            allowedSiteIDs = ArcDirectoryPolicy.authorizedReadSiteIDs(channels: directoryStore.channels.values)
         }
         snapshot = ArcTopologyPolicy.buildSnapshot(
             channels: directoryStore.channels,

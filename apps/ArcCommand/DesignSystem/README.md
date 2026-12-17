@@ -56,6 +56,7 @@ From repo root (requires Swift 6 / Xcode toolchain):
 
 ```bash
 ./scripts/check-arc-design-system.sh
+./scripts/check-arc-a11y.sh
 ```
 
 Or:

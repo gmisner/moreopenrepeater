@@ -23,6 +23,7 @@ No live RF, GPIO, core repeater, or MOR PWA changes.
 
 ```bash
 ./scripts/check-arc-operator-shell.sh
+./scripts/check-arc-a11y.sh
 ./scripts/check-arc-command-sdk.sh
 ```
 

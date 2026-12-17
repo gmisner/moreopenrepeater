@@ -52,6 +52,7 @@ GPIO write events are **never** proof of on-air transmission ([#221](../AGENTS.m
 | --- | --- | --- |
 | Message shapes, screening, idempotency | `SimulatedCorePTTArbiter`, `MockArcCommandHub`, SDK tests | N/A |
 | Hold-to-talk UX, lease renew cadence | `ArcPTTHoldController`, Operator/iPad shells | Human factors |
+| External PTT accessory ingress (lab) | `ArcExternalPTTHoldBridge` + `accessory.ptt.lab` capability, [external-ptt-accessory-lab.md](external-ptt-accessory-lab.md) | Signed iPhone + HID/BLE bench ([#538](https://github.com/gmisner/moreopenrepeater/issues/538)) |
 | RF unkey latency under load | Time-modeled in tests only | [ptt-isolated-bench-plan.md](./ptt-isolated-bench-plan.md) ([#581](https://github.com/gmisner/moreopenrepeater/issues/581)); RF-free mock Hub + PTT fixture electrical feedback; budgets pre-agreed; no RF/carrier claims from fixture |
 | Multi-site / cross-hub arbitration | **Out of scope** | ADR 0018 multi-hub rules |
 
@@ -169,5 +170,5 @@ Manual (optional): Operator Shell / iPad Dispatch lab session hold-to-talk again
 
 - [ptt-isolated-bench-plan.md](./ptt-isolated-bench-plan.md) — RF-free mock Hub + isolated PTT fixture, electrical feedback, G0 budgets, unkey timing ([#581](https://github.com/gmisner/moreopenrepeater/issues/581))
 - ADR [0017](../adr/0017-arc-command-mobile-clients.md), [0018](../adr/0018-arc-command-handset-hub-protocol.md), [0019](../adr/0019-arc-command-authentication-and-network-profiles.md)
-- `apps/ArcCommand/ClientSDK` — `SimulatedCorePTTArbiter`, `ArcPTTHoldController`
+- `apps/ArcCommand/ClientSDK` — `SimulatedCorePTTArbiter`, `ArcPTTHoldController`, `ArcExternalPTTHoldBridge` (#538 lab)
 - Python conformance: `tests/contracts/test_arc_command_client.py` (unchanged in this slice)

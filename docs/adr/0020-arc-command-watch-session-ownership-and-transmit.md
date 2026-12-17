@@ -118,3 +118,10 @@ The paired companion can ship independently of the later profiles. If platform
 or safety evidence fails, keep Watch TX disabled and retain the validated read
 features. Changes to Hub contracts, core integration, and deployment each belong
 in their own reviewable PRs.
+
+## Lab spikes (cross-links)
+
+| Stage | Tracking | Artifacts |
+| --- | --- | --- |
+| Paired read-only companion | [#539](https://github.com/gmisner/moreopenrepeater/issues/539) | `apps/ArcCommand/WatchCompanion/`, [apple-watch-companion-feasibility.md](../arc-command/apple-watch-companion-feasibility.md) |
+| Phone-independent read (HTTPS + Watch OIDC) | [#579](https://github.com/gmisner/moreopenrepeater/issues/579) | `apps/ArcCommand/WatchIndependentRead/`, [apple-watch-independent-read-spike.md](../arc-command/apple-watch-independent-read-spike.md), [device matrix](../arc-command/apple-watch-independent-read-device-matrix.md), [HTTPS lab contract](../contracts/arc-command-watch-read-https-lab.md) |

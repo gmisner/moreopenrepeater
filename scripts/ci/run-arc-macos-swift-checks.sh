@@ -25,6 +25,7 @@ run_check check-arc-ipad-dispatch.sh
 run_check check-arc-operator-shell.sh
 run_check check-arc-a11y.sh
 run_check check-arc-watch.sh
+run_check check-arc-watch-independent-read.sh
 
 echo ""
 echo "All Arc macOS checks passed."

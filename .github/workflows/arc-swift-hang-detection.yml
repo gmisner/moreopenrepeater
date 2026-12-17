@@ -1,0 +1,67 @@
+name: arc-swift-hang-detection
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      iterations:
+        description: "Sequential swift test iterations (default 20)"
+        required: false
+        default: "20"
+
+permissions:
+  contents: read
+
+jobs:
+  hang-detection:
+    runs-on: macos-15
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Show pinned macOS / Xcode
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: ${{ runner.os }}-swiftpm-hang-${{ hashFiles('apps/ArcCommand/ClientSDK/Package.swift') }}
+          restore-keys: |
+            ${{ runner.os }}-swiftpm-hang-
+            ${{ runner.os }}-swiftpm-
+
+      - name: Repeated ArcCommandSDK swift test
+        env:
+          ITERATIONS: ${{ github.event.inputs.iterations || '20' }}
+          SWIFT_TEST_TIMEOUT: "600"
+          LOG_DIR: hang-logs
+        run: |
+          set -euo pipefail
+          mkdir -p "${LOG_DIR}"
+          failures=0
+          for i in $(seq 1 "${ITERATIONS}"); do
+            log="${LOG_DIR}/run-$(printf '%02d' "${i}").log"
+            echo "==> iteration ${i}/${ITERATIONS}" | tee "${log}"
+            if ! ./scripts/ci/run-with-timeout.sh "${SWIFT_TEST_TIMEOUT}" ./scripts/check-arc-command-sdk.sh >> "${log}" 2>&1; then
+              failures=$((failures + 1))
+              echo "FAIL iteration ${i}" | tee -a "${log}"
+            else
+              echo "OK iteration ${i}" | tee -a "${log}"
+            fi
+          done
+          if [[ "${failures}" -gt 0 ]]; then
+            echo "${failures} iteration(s) failed"
+            exit 1
+          fi
+
+      - name: Upload hang logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: arc-swift-hang-logs
+          path: hang-logs/
+          if-no-files-found: ignore

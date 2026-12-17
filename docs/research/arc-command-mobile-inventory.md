@@ -19,6 +19,7 @@ Client wire details: [#523](https://github.com/gmisner/moreopenrepeater/issues/5
 | ARC Command Hub (sidecar) | #221 / #523+ | ADR 0017 decision 4 | Self-hostable multi-site; not FastAPI real-time media |
 | Client wire contracts | [#523](https://github.com/gmisner/moreopenrepeater/issues/523) | TBD | **Unblocked** |
 | UI kit | [#526](https://github.com/gmisner/moreopenrepeater/issues/526) | TBD | **Unblocked** |
+| TestFlight / lab release readiness | [#541](https://github.com/gmisner/moreopenrepeater/issues/541) | [testflight-release-readiness.md](../arc-command/testflight-release-readiness.md) | Docs + checklist (mock LabHost) |
 
 ## Shipped operator-mobile surface (#486)
 

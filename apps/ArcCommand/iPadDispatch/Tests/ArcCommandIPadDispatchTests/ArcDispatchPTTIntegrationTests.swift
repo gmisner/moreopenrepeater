@@ -53,22 +53,13 @@ import Testing
         now: { contractNow }
     )
 
-    async let connectResult: Void = coordinator.connect()
-    for _ in 0..<80 {
-        _ = try await hub.runOnce(now: contractNow)
-        if sessionStore.snapshot.sessionLeaseToken != nil { break }
-        try await Task.sleep(for: .milliseconds(5))
-    }
-    try await connectResult
-    for _ in 0..<40 {
-        _ = try await hub.runOnce(now: contractNow)
-        do {
-            try await coordinator.ingestInbound()
-        } catch ArcSessionError.transportTimeout {
-            continue
-        }
-        if !directoryStore.channels.isEmpty { break }
-    }
+    try await LabSignalingHandshakePump.connectSession(
+        hub: hub,
+        coordinator: coordinator,
+        store: sessionStore,
+        directoryStore: directoryStore,
+        now: contractNow
+    )
 
     _ = await coordinator.setTransmitDestination("site_27175.main")
     model.setObservedActivity(.transmittingConfirmed, for: "site_27175.main")

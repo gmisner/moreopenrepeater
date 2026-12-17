@@ -8,6 +8,8 @@ public enum ArcCommandConstants {
     public static let sessionLeaseWallSeconds: TimeInterval = 300
     public static let heartbeatIntervalSeconds: TimeInterval = 2
     public static let heartbeatMissLimit = 2
+    /// Wall-clock budget for signaling welcome + initial session lease after `client.hello`.
+    public static let signalingHandshakeTimeoutSeconds: TimeInterval = 30
 
     /// Core-enforced TX lease TTL on issue and each valid renew.
     public static let activeTxLeaseTTLSeconds: TimeInterval = 1.0

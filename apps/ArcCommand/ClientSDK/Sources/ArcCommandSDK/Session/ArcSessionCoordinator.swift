@@ -6,6 +6,7 @@ public enum ArcSessionError: Error, Sendable {
     case authFailed
     case mediaNegotiationFailed
     case directoryTransmitDenied(ArcDirectorySelectionFailure)
+    case signalingHandshakeFailed(code: String)
 }
 
 /// Session lifecycle against injected transports (UI reads `ArcSessionStateStore` only).
@@ -35,7 +36,14 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     private var activeTxLease: ActiveTxLeaseRegistry?
     private var heartbeatTask: Task<Void, Never>?
     private var renewTask: Task<Void, Never>?
+    private var awaitedWelcomeRequestID: String?
+    private var signalingHandshakeIngressActive = false
+    private var signalingHandshakeEpoch: UInt64 = 0
+    private var pendingHandshakeWelcome: HubWelcome?
+    private var signalingHandshakeTerminalDenied = false
     private let now: @Sendable () -> Date
+    private let scheduleDelay: @Sendable (TimeInterval) async -> Void
+    private let signalingHandshakeTimeoutSeconds: TimeInterval
 
     public init(
         configuration: ArcSessionConfiguration,
@@ -48,7 +56,11 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         pendingAuth: OIDCPendingAuthorizationStore = OIDCPendingAuthorizationStore(),
         lifecycle: ProfileSessionLifecycle = ProfileSessionLifecycle(),
         media: ArcMediaNegotiator = MockMediaNegotiator(),
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        scheduleDelay: @escaping @Sendable (TimeInterval) async -> Void = { interval in
+            try? await Task.sleep(for: .seconds(interval))
+        },
+        signalingHandshakeTimeoutSeconds: TimeInterval = ArcCommandConstants.signalingHandshakeTimeoutSeconds
     ) {
         self.configuration = configuration
         self.store = store
@@ -61,6 +73,25 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         self.lifecycle = lifecycle
         self.media = media
         self.now = now
+        self.scheduleDelay = scheduleDelay
+        self.signalingHandshakeTimeoutSeconds = signalingHandshakeTimeoutSeconds
+    }
+
+    internal func ingestDataForTest(_ data: Data) async throws {
+        try await ingestData(data)
+    }
+
+    internal var pendingHandshakeWelcomeForTest: HubWelcome? {
+        pendingHandshakeWelcome
+    }
+
+    /// Mock Hub / lab: current `client.hello` welcome and matching initial lease are committed.
+    public func labHasCompletedWelcomeHandshake() async -> Bool {
+        guard await store.snapshot.phase == .active,
+              await store.snapshot.welcome != nil,
+              await store.snapshot.sessionLeaseToken != nil
+        else { return false }
+        return true
     }
 
     public func connect() async throws {
@@ -108,13 +139,17 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             url: doc.signalingURL,
             options: ArcSignalingConnectOptions(bearerAuthorization: bearer)
         )
+        if let labTransport = signaling as? InMemorySignalingTransport {
+            await labTransport.resetLink()
+        }
 
         let hello = makeClientHello()
+        awaitedWelcomeRequestID = hello.header.messageID
         try await signaling.send(try ArcCommandMessageCodec.encode(.clientHello(hello)))
 
         await store.apply { $0.phase = .awaitingWelcome }
         await diagnosticsCollector?.recordPhase(.awaitingWelcome, at: now())
-        try await drainInboundUntilWelcome()
+        try await completeSignalingHandshake()
     }
 
     public func disconnect() async {
@@ -124,9 +159,20 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         activeTxLease = nil
         credentials.wipe()
         pendingAuth.cancel()
+        awaitedWelcomeRequestID = nil
+        signalingHandshakeIngressActive = false
+        signalingHandshakeEpoch &+= 1
+        pendingHandshakeWelcome = nil
+        signalingHandshakeTerminalDenied = false
+        inboundQueue.removeAll()
+        if let labTransport = signaling as? InMemorySignalingTransport {
+            await labTransport.resetLink()
+        }
         await signaling.disconnect()
         await store.apply {
             $0.phase = .disconnected
+            $0.welcome = nil
+            $0.sessionAffinityID = nil
             $0.sessionLeaseToken = nil
             $0.sessionScopes = []
             $0.ptt = .idle
@@ -235,7 +281,20 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     }
 
     public func ingestInbound() async throws {
+        if signalingHandshakeIngressActive { return }
         let data = try await signaling.receive()
+        try await ingestData(data)
+    }
+
+    /// Processes every message already queued on the signaling transport (no blocking wait).
+    public func drainAvailableInbound() async throws {
+        if signalingHandshakeIngressActive { return }
+        while let data = await receiveSignalingNonblocking() {
+            try await ingestData(data)
+        }
+    }
+
+    private func ingestData(_ data: Data) async throws {
         let msg = try ArcCommandMessageCodec.parse(data: data)
         inboundQueue.enqueue(msg)
         if inboundQueue.droppedCount > 0 {
@@ -249,6 +308,93 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         try await dispatch(msg)
     }
 
+    private func receiveSignalingNonblocking() async -> Data? {
+        if let transport = signaling as? InMemorySignalingTransport {
+            return await transport.receiveNonblocking()
+        }
+        if let instrumented = signaling as? LabInstrumentedSignalingTransport {
+            return await instrumented.receiveNonblockingFromInner()
+        }
+        return nil
+    }
+
+    private func ingestOneFromSignalingPreferNonblocking() async throws -> Bool {
+        if let data = await receiveSignalingNonblocking() {
+            try await ingestData(data)
+            return true
+        }
+        if signaling is InMemorySignalingTransport || signaling is LabInstrumentedSignalingTransport {
+            return false
+        }
+        do {
+            try await ingestInbound()
+            return true
+        } catch ArcSessionError.transportTimeout {
+            return false
+        }
+    }
+
+    private func completeSignalingHandshake() async throws {
+        signalingHandshakeEpoch &+= 1
+        let handshakeEpoch = signalingHandshakeEpoch
+        signalingHandshakeIngressActive = true
+        pendingHandshakeWelcome = nil
+        signalingHandshakeTerminalDenied = false
+        defer { signalingHandshakeIngressActive = false }
+        let deadline = Date().addingTimeInterval(signalingHandshakeTimeoutSeconds)
+        while Date() < deadline {
+            if handshakeEpoch != signalingHandshakeEpoch {
+                throw ArcSessionError.signalingHandshakeFailed(code: "handshake.superseded")
+            }
+            if signalingHandshakeTerminalDenied {
+                throw ArcSessionError.signalingHandshakeFailed(code: "lease.denied")
+            }
+            if await labHasCompletedWelcomeHandshake() {
+                return
+            }
+            if try await ingestOneFromSignalingPreferNonblocking() {
+                continue
+            }
+            if signaling is InMemorySignalingTransport || signaling is LabInstrumentedSignalingTransport {
+                await Task.yield()
+                continue
+            }
+            let remaining = deadline.timeIntervalSince(Date())
+            if remaining <= 0 { break }
+            await scheduleDelay(min(0.005, remaining))
+        }
+        if pendingHandshakeWelcome != nil, await store.snapshot.sessionLeaseToken == nil {
+            throw ArcSessionError.signalingHandshakeFailed(code: "lease.missing")
+        }
+        throw ArcSessionError.signalingHandshakeFailed(code: "handshake.timeout")
+    }
+
+    private func finalizeSignalingHandshake(_ welcome: HubWelcome, grant: SessionLeaseGrant) async throws {
+        localLeases.grant(
+            token: grant.leaseToken,
+            expiresAt: grant.expiresAt,
+            scopes: Set(grant.scopes),
+            now: now()
+        )
+        await store.apply {
+            $0.welcome = welcome
+            $0.sessionAffinityID = welcome.sessionAffinityID
+            $0.sessionLeaseToken = grant.leaseToken
+            $0.sessionScopes = Set(grant.scopes)
+            $0.phase = .active
+        }
+        pendingHandshakeWelcome = nil
+        awaitedWelcomeRequestID = nil
+        await diagnosticsCollector?.recordPhase(.active, at: now())
+        if let correlation = welcome.header.correlationID {
+            await diagnosticsCollector?.bindSessionCorrelation(correlation)
+        }
+        startHeartbeat(interval: welcome.heartbeatIntervalSeconds)
+        if grant.scopes.contains(.directoryRead) {
+            try? await directoryCoordinator.subscribe(leaseToken: grant.leaseToken)
+        }
+    }
+
     private func processNextInbound() async throws {
         if let msg = inboundQueue.dequeue() {
             try await dispatch(msg)
@@ -257,32 +403,14 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         try await ingestInbound()
     }
 
-    private func drainInboundUntilWelcome() async throws {
-        for _ in 0..<16 {
-            do {
-                try await ingestInbound()
-            } catch ArcSessionError.transportTimeout {
-                try await Task.sleep(for: .milliseconds(5))
-                continue
-            }
-            if await store.snapshot.welcome != nil {
-                // Pull follow-on `lease.granted` when the mock hub sends it immediately after welcome.
-                for _ in 0..<4 {
-                    do {
-                        try await ingestInbound()
-                    } catch ArcSessionError.transportTimeout {
-                        break
-                    }
-                }
-                return
-            }
-        }
-        throw ArcSessionError.unexpectedMessage(kind: "hub.welcome")
-    }
-
     private func dispatch(_ msg: ArcCommandMessage) async throws {
         switch msg {
         case .hubWelcome(let welcome):
+            if let expected = awaitedWelcomeRequestID,
+               welcome.header.requestID != expected
+            {
+                return
+            }
             guard ArcCommandPolicy.isProtocolCompatible(
                 client: ArcCommandConstants.clientProtocolVersion,
                 hub: welcome.protocolVersion
@@ -293,46 +421,48 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                         hub: welcome.protocolVersion
                     )
                 }
+                signalingHandshakeTerminalDenied = true
                 return
             }
             if welcome.mediaTransport == .quicReserved {
                 await store.apply {
                     $0.phase = .failed(code: "media.quic_rejected", message: "QUIC is not supported in v1.")
                 }
+                signalingHandshakeTerminalDenied = true
                 return
             }
+            let handshakeEpoch = signalingHandshakeEpoch
             _ = try await media.negotiate(
                 offer: configuration.mediaOffer,
                 profile: welcome.mediaProfile,
                 sessionBinding: welcome.sessionAffinityID
             )
-            await store.apply {
-                $0.welcome = welcome
-                $0.sessionAffinityID = welcome.sessionAffinityID
-                $0.phase = .active
-            }
-            await diagnosticsCollector?.recordPhase(.active, at: now())
-            if let correlation = welcome.header.correlationID {
-                await diagnosticsCollector?.bindSessionCorrelation(correlation)
-            }
-            startHeartbeat(interval: welcome.heartbeatIntervalSeconds)
+            guard handshakeEpoch == signalingHandshakeEpoch else { return }
+            pendingHandshakeWelcome = welcome
         case .sessionLeaseGrant(let grant):
-            localLeases.grant(
-                token: grant.leaseToken,
-                expiresAt: grant.expiresAt,
-                scopes: Set(grant.scopes),
-                now: now()
-            )
+            guard let expected = awaitedWelcomeRequestID,
+                  grant.header.requestID == expected,
+                  let welcome = pendingHandshakeWelcome,
+                  welcome.header.requestID == expected
+            else {
+                return
+            }
+            try await finalizeSignalingHandshake(welcome, grant: grant)
+        case .sessionLeaseDenied(let denied):
+            guard let expected = awaitedWelcomeRequestID,
+                  denied.header.requestID == expected
+            else {
+                return
+            }
             await store.apply {
-                $0.sessionLeaseToken = grant.leaseToken
-                $0.sessionScopes = Set(grant.scopes)
+                $0.phase = .failed(code: denied.error.code, message: denied.error.message)
             }
-            if grant.scopes.contains(.directoryRead) {
-                try? await directoryCoordinator.subscribe(leaseToken: grant.leaseToken)
-            }
+            pendingHandshakeWelcome = nil
+            signalingHandshakeTerminalDenied = true
         case .txDecision(let decision):
             switch decision.status {
             case .granted:
+                guard case .requesting = await store.snapshot.ptt else { break }
                 guard let grantID = decision.grantID, let expires = decision.txLeaseExpiresAt else { break }
                 let registry = ActiveTxLeaseRegistry(
                     ttlSeconds: ArcCommandConstants.activeTxLeaseTTLSeconds,

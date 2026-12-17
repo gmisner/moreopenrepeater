@@ -72,4 +72,10 @@ public final class LabInstrumentedSignalingTransport: ArcSignalingTransport, @un
     public func disconnect() async {
         await inner.disconnect()
     }
+
+    /// Lab handshake pump: drain the in-memory link without simulated receive latency.
+    public func receiveNonblockingFromInner() async -> Data? {
+        guard let memory = inner as? InMemorySignalingTransport else { return nil }
+        return await memory.receiveNonblocking()
+    }
 }

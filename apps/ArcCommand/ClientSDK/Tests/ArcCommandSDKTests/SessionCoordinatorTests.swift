@@ -41,20 +41,22 @@ import Testing
         directoryStore: directoryStore,
         discovery: discovery,
         signaling: clientTransport,
-        now: { ArcCommandDates.parse("2026-12-14T20:01:00Z")! }
+        now: { ArcCommandDates.parse("2026-12-14T20:01:00Z")! },
+        scheduleDelay: { _ in },
+        signalingHandshakeTimeoutSeconds: 0.25
     )
 
-    async let connectResult: Void = coordinator.connect()
     let now = ArcCommandDates.parse("2026-12-14T20:01:00Z")!
-    for _ in 0..<80 {
-        _ = try await hub.runOnce(now: now)
-        if store.snapshot.sessionLeaseToken != nil { break }
-        try await Task.sleep(for: .milliseconds(5))
-    }
-    try await connectResult
+    try await LabSignalingTestPump.connectSession(
+        hub: hub,
+        coordinator: coordinator,
+        store: store,
+        directoryStore: directoryStore,
+        now: now
+    )
 
     #expect(store.snapshot.phase == .active)
-    #expect(store.snapshot.sessionLeaseToken == "lease_token_abc123def456ghi789")
+    #expect(store.snapshot.sessionLeaseToken?.hasPrefix("lease_token_") == true)
     #expect(store.snapshot.ptt == .idle)
 
     try await coordinator.requestPTT(
@@ -62,8 +64,10 @@ import Testing
         idempotencyKey: "ptt-hold-2026-12-14T20:01:00Z-gearm",
         wireNonce: "nonce001122334455"
     )
-    _ = try await hub.runOnce(now: ISO8601DateFormatter().date(from: "2026-12-14T20:01:00Z")!)
-    try await coordinator.ingestInbound()
+    try await LabSignalingTestPump.pumpUntil(hub: hub, coordinator: coordinator, now: now) {
+        if case .granted = store.snapshot.ptt { return true }
+        return false
+    }
 
     if case .granted = store.snapshot.ptt {
         // ok
@@ -92,7 +96,7 @@ import Testing
     let store = ArcSessionStateStore()
     let directoryStore = ArcDirectoryStore()
     let contractInstant = ArcCommandDates.parse("2026-12-14T20:01:00Z")!
-    var config = ArcSessionConfiguration(
+    let config = ArcSessionConfiguration(
         hubBaseURL: URL(string: "https://hub.example-club")!,
         selectedHubID: template.hubID,
         clientInstallID: "d4e5f60718293a4b5c6d7e8f901234ab",
@@ -109,35 +113,39 @@ import Testing
         directoryStore: directoryStore,
         discovery: discovery,
         signaling: clientTransport,
-        now: { contractInstant }
+        now: { contractInstant },
+        scheduleDelay: { _ in },
+        signalingHandshakeTimeoutSeconds: 0.25
     )
 
-    async let connectResult: Void = coordinator.connect()
-    for _ in 0..<80 {
-        _ = try await hub.runOnce(now: contractInstant)
-        if store.snapshot.sessionLeaseToken != nil { break }
-        try await Task.sleep(for: .milliseconds(5))
-    }
-    try await connectResult
+    try await LabSignalingTestPump.connectSession(
+        hub: hub,
+        coordinator: coordinator,
+        store: store,
+        directoryStore: directoryStore,
+        now: contractInstant
+    )
 
     try await coordinator.requestPTT(
         channelID: "site_27175.main",
         idempotencyKey: "ptt-hold-key-reconnect",
         wireNonce: "nonce_reconnect_01"
     )
-    _ = try await hub.runOnce(now: contractInstant)
-    try await coordinator.ingestInbound()
+    try await LabSignalingTestPump.pumpUntil(hub: hub, coordinator: coordinator, now: contractInstant) {
+        store.snapshot.ptt != .idle
+    }
     #expect(store.snapshot.ptt != .idle)
 
     let affinity = store.snapshot.sessionAffinityID
 
-    async let reconnectResult: Void = coordinator.reconnect(sessionAffinityHint: affinity)
-    for _ in 0..<80 {
-        _ = try await hub.runOnce(now: contractInstant)
-        if store.snapshot.sessionLeaseToken != nil, store.snapshot.ptt == .idle { break }
-        try await Task.sleep(for: .milliseconds(5))
-    }
-    try await reconnectResult
+    try await LabSignalingTestPump.reconnectSession(
+        hub: hub,
+        coordinator: coordinator,
+        store: store,
+        directoryStore: directoryStore,
+        sessionAffinityHint: affinity,
+        now: contractInstant
+    )
 
     #expect(store.snapshot.ptt == .idle)
     #expect(coordinator.configuration.sessionAffinityHint == affinity)

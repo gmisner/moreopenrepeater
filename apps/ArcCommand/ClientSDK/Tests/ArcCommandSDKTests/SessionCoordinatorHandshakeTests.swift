@@ -227,9 +227,18 @@ private func pumpHubUntilLeaseHold(
     now: Date,
     maxSteps: Int = 64
 ) async throws {
+    async let holdPoint: Void = gate.waitUntilHoldPoint()
     for _ in 0..<maxSteps {
+        if await gate.holdPointReached {
+            await holdPoint
+            return
+        }
         try await LabSignalingHandshakePump.stepHubOnly(hub: hub, now: now)
-        if await gate.holdPointReached { return }
+        await Task.yield()
+    }
+    if await gate.holdPointReached {
+        await holdPoint
+        return
     }
     Issue.record("hub never reached lease hold point")
     throw ArcSessionError.transportTimeout
@@ -243,12 +252,20 @@ private func pumpHubUntilMediaSuspended(
     now: Date,
     maxSteps: Int = 256
 ) async throws {
+    async let suspended: Void = gate.waitUntilSuspended()
     for _ in 0..<maxSteps {
-        if await gate.negotiationSuspended { return }
+        if await gate.negotiationSuspended {
+            await suspended
+            return
+        }
         try await LabSignalingHandshakePump.stepHubOnly(hub: hub, now: now)
         await Task.yield()
         try await LabSignalingHandshakePump.step(hub: hub, coordinator: coordinator, now: now)
         await Task.yield()
+    }
+    if await gate.negotiationSuspended {
+        await suspended
+        return
     }
     Issue.record("media negotiator never suspended")
     throw ArcSessionError.transportTimeout

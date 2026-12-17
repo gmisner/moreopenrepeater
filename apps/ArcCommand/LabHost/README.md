@@ -44,7 +44,7 @@ ARC_LAB_HOST_DESTINATION='platform=iOS Simulator,name=iPhone 16' ./scripts/check
 - No connection to a production ARC Command Hub or MOR site
 - No live audio capture/playback, WebRTC, or PTT to hardware
 - No background audio or VoIP background modes
-- No TestFlight or App Store packaging in this issue
+- TestFlight packaging is **documented only** in [#541](https://github.com/gmisner/moreopenrepeater/issues/541): [testflight-release-readiness.md](../../../docs/arc-command/testflight-release-readiness.md) and [checklist](../../../docs/arc-command/testflight-release-checklist.md) (maintainer upload; mock Hub SKU)
 
 ## Packages
 

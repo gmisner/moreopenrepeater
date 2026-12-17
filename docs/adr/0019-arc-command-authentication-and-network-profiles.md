@@ -87,5 +87,6 @@ Until gates clear, treat Hub/SDK auth wiring as **lab/mock only** per ADR 0018 d
 ## Related
 
 - [#525](https://github.com/gmisner/moreopenrepeater/issues/525) — implementation story
+- [Proposed Watch session ownership and transmit](0020-arc-command-watch-session-ownership-and-transmit.md) ([#576](https://github.com/gmisner/moreopenrepeater/issues/576))
 - [arc-command-hub.md](../arc-command-hub.md) — lab Hub scaffold + auth reference
 - [arc-threat-model.md](../research/arc-threat-model.md)

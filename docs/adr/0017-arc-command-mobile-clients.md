@@ -233,3 +233,7 @@ remain separate and require the radio-safety checklist per AGENTS.md / #221.
 - Command Hub lands as a **#221 modular sidecar**, not in the core callback path.
 - Glossary **ARC Command** entry reflects accepted product (see `GLOSSARY.md`).
 - `arc_enabled` default, core, and `web/dist` behavior unchanged until implementation PRs.
+
+## Related
+
+- [Proposed Watch session ownership and transmit](0020-arc-command-watch-session-ownership-and-transmit.md) ([#576](https://github.com/gmisner/moreopenrepeater/issues/576))

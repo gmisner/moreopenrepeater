@@ -23,6 +23,7 @@ run_check check-arc-background-audio.sh
 run_check check-arc-lab-host.sh
 run_check check-arc-ipad-dispatch.sh
 run_check check-arc-operator-shell.sh
+run_check check-arc-watch.sh
 
 echo ""
 echo "All Arc macOS checks passed."

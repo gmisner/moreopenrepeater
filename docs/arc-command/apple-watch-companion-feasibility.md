@@ -1,6 +1,6 @@
 # ARC Command — Apple Watch companion feasibility (#539)
 
-Status: **feasibility + design** (2026-12-16). Parent epic
+Status: **feasibility + paired read-only lab spike** (2026-12-17). Parent epic
 [#521](https://github.com/gmisner/moreopenrepeater/issues/521); modular migration
 [#221](https://github.com/gmisner/moreopenrepeater/issues/221). Product ADR
 [0017](../adr/0017-arc-command-mobile-clients.md); protocol ADR
@@ -12,8 +12,14 @@ Status: **feasibility + design** (2026-12-16). Parent epic
 [#531](https://github.com/gmisner/moreopenrepeater/issues/531), ARC-M14 history
 [#535](https://github.com/gmisner/moreopenrepeater/issues/535). This doc also draws on
 ARC-M11 monitor/scan [#532](https://github.com/gmisner/moreopenrepeater/issues/532).
-This PR is feasibility only; any Watch implementation PR still needs explicit
-maintainer approval.
+Architect ruling (2026-12-17, [#539 comment](https://github.com/gmisner/moreopenrepeater/issues/539#issuecomment-7821282955)):
+proceed with a **paired mock-only** companion under `apps/ArcCommand` — projection and
+presentation only. Implementation code in this slice is lab/mock; production Watch targets
+still need maintainer approval per ADR 0017.
+
+Proposed ADR for Watch session ownership and transmit: [#576](https://github.com/gmisner/moreopenrepeater/issues/576) (draft; not implemented here).
+Device runbook: [apple-watch-companion-device-runbook.md](apple-watch-companion-device-runbook.md).
+Swift package: [WatchCompanion README](../../apps/ArcCommand/WatchCompanion/README.md).
 
 ## Problem statement
 
@@ -27,7 +33,7 @@ under watchOS constraints, how data should **sync from the iPhone SDK**, and wha
 
 | Out of scope | Rationale |
 | --- | --- |
-| **Watch transmit (PTT / TX requests / lease renew)** | ADR 0017/0018 place PTT authority on **core** via Hub session leases on the **handset**. Watch has no approved path for OIDC, WSS binding, or 250ms TX lease cadence. **No Watch TX until separately approved by the maintainer.** |
+| **Watch transmit (PTT / TX requests / lease renew)** | ADR 0017/0018 place PTT authority on **core** via Hub session leases on the **handset**. **Watch PTT is a v1 product goal, pending ADR [#576](https://github.com/gmisner/moreopenrepeater/issues/576) and physical validation** — not part of the ARC-M18 read-only spike. |
 | Direct handset ↔ **ARC Command Hub** from Watch | watchOS blocks low-level networking outside narrow exceptions (TN3135); see [Connectivity](#connectivity-watch-does-not-own-the-hub-session). |
 | Live **Opus / WebRTC** RX on Watch | Media plane is WebRTC DTLS-SRTP Opus on iPhone; continuous decode on Watch is poor fit for battery and background policy. |
 | Changes to core, FastAPI, PWA, GPIO, or RF | #221 invariants; MOR PWA [#486](https://github.com/gmisner/moreopenrepeater/issues/486) unchanged. |
@@ -214,22 +220,27 @@ Expect **minutes-scale** worst-case latency when iPhone is backgrounded and Watc
 | Operator assumes Watch is “live” RF view | Copy and UI label as **indirect** / **via iPhone**; show phone-sync age. |
 | TX on Watch requested by users | Product/doc gate: separate maintainer approval + ADR amendment before any PTT UI on Watch ([#538](https://github.com/gmisner/moreopenrepeater/issues/538) accessory path is distinct). |
 
-## Open questions (maintainer)
+## GearBox product answers (recorded 2026-12-17)
 
-1. **Approval to implement** companion target in `apps/ArcCommand` (watchOS app + extension) after M03/M10/M14 land, or keep design-only until OperatorShell ships on device?
-2. **Notification policy:** which channel events warrant haptics on Watch for net control vs dispatch?
-3. **History tail on Watch:** include last N transmission metadata from ARC-M14, or only live active speaker?
-4. **Complication priority:** is active **TX destination** or **monitor focus** the default complication line?
-5. **Offline iPhone:** should Watch show last context with prominent “iPhone disconnected” or blank state?
-6. **Watch TX:** confirm **rejected** for all v1 companion work (this doc assumes yes).
+| # | Question | Answer | ARC-M18 spike |
+| --- | --- | --- | --- |
+| 1 | Implement companion target in `apps/ArcCommand`? | **Yes** — proceed toward watchOS app + extension (not design-only forever). | SwiftPM `WatchCompanion` + watch UI library; Xcode watch target via runbook. |
+| 2 | Notification / haptics policy | **User-configurable** event set (net control vs dispatch). | `ArcWatchCompanionPreferences.enabledHapticEvents` (lab). |
+| 3 | History on Watch | **Short tail** of transmission metadata (ARC-M14), not live speaker only. | Bounded `history_tail` in snapshot (default 8 rows). |
+| 4 | Complication default line | **User-configurable** — TX destination vs monitor focus. | `ArcWatchCompanionPreferences.complicationLine` (presentation only). |
+| 5 | Offline iPhone | Show **last context** with prominent **“iPhone disconnected”** (not blank). | `ArcWatchPhoneSyncPresentation.iphoneDisconnected` + last labels. |
+
+**Watch PTT:** GearBox wants PTT from Watch for v1. Architect: **desired for v1, gated on ADR [#576](https://github.com/gmisner/moreopenrepeater/issues/576)** and fail-safe bench evidence. ARC-M18 delivers **no** PTT UI, mic, or lease relay on Watch.
+
+**Cellular / phone-independent operation:** separate **client profile** from this spike. iPhone-owned Hub + TN3135 still govern ARC-M18. Independent HTTPS/OIDC on Watch requires its own ADR and physical cellular matrix (phone unavailable) before selection.
 
 ## Recommended next steps
 
-1. **Maintainer review** of this feasibility doc and explicit **no Watch TX** acknowledgment.
-2. After SDK dependencies clear: **lab spike** — iPhone OperatorShell publishes mock snapshot to Watch target; Swift Testing for snapshot encoding + freshness mapping (optional `scripts/check-arc-watch.sh` if code added).
-3. **Physical device matrix:** iPhone + Watch on LAN/VPN with mock Hub; measure context latency and battery over a 1-hour monitor session.
+1. **Merge ARC-M18** read-only spike; exercise on signed paired iPhone+Watch per [device runbook](apple-watch-companion-device-runbook.md).
+2. **Draft ADR [#576](https://github.com/gmisner/moreopenrepeater/issues/576)** — Watch session ownership and transmit (PTChannelManager availability, identity, no grant transfer).
+3. **Physical soak:** mock Hub monitor + context latency / battery over 1 hour.
 4. **Design system:** watch-sized tokens from `ArcCommandDesignSystem` health/channel chips (read-only).
-5. **Separate issue/ADR** if Hub-push notifications are ever required without iPhone relay.
+5. **Separate issue** if Hub-push notifications are required without iPhone relay.
 
 ## Test strategy (when implementation is approved)
 

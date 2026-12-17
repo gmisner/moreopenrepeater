@@ -158,3 +158,214 @@ private func loadFixture(_ name: String) throws -> Data {
     }
     return try Data(contentsOf: url)
 }
+
+private actor ScriptedHandshakeTransport: ArcSignalingTransport {
+    private let template: HubWelcome
+    private(set) var readCount = 0
+    private var inbound: [Data] = []
+    private var blockReceive = false
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+
+    init(template: HubWelcome) {
+        self.template = template
+    }
+
+    func connect(url: URL, options: ArcSignalingConnectOptions) async throws {
+        _ = url
+        _ = options
+    }
+
+    func disconnect() async { inbound.removeAll() }
+
+    func labReleaseBlockedReceive() {
+        let waiters = releaseWaiters
+        releaseWaiters.removeAll()
+        blockReceive = false
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    func labArmReceiveBlock() {
+        blockReceive = true
+    }
+
+    func send(_ data: Data) async throws {
+        guard case .clientHello(let hello) = try ArcCommandMessageCodec.parse(data: data) else { return }
+        var welcome = template
+        welcome.header.requestID = hello.header.messageID
+        inbound.append(try ArcCommandMessageCodec.encode(.hubWelcome(welcome)))
+        var header = welcome.header
+        header.requestID = hello.header.messageID
+        inbound.append(try ArcCommandMessageCodec.encode(.sessionLeaseGrant(SessionLeaseGrant(
+            kind: SessionLeaseGrant.kind,
+            header: header,
+            leaseToken: "valid-session-token-0001",
+            expiresAt: welcome.header.emittedAt.addingTimeInterval(300),
+            scopes: [.directoryRead, .pttRequest],
+            renewable: true,
+            heartbeatIntervalSeconds: 2,
+            sessionLeaseWallSeconds: 300
+        ))))
+    }
+
+    func receive() async throws -> Data {
+        readCount += 1
+        while blockReceive {
+            await withCheckedContinuation { releaseWaiters.append($0) }
+        }
+        guard !inbound.isEmpty else { throw ArcSessionError.transportTimeout }
+        return inbound.removeFirst()
+    }
+}
+
+private actor NeverReturningReceiveTransport: ArcSignalingTransport {
+    private(set) var readCount = 0
+
+    func connect(url: URL, options: ArcSignalingConnectOptions) async throws {}
+    func disconnect() async {}
+    func send(_ data: Data) async throws { _ = data }
+
+    func receive() async throws -> Data {
+        readCount += 1
+        try await Task.sleep(for: .seconds(3600))
+        throw ArcSessionError.transportTimeout
+    }
+}
+
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func genericScriptedTransportHandshakeConsumesMatchingReplies() async throws {
+    let data = try loadFixture("arc_command_hub_welcome.json")
+    guard case .hubWelcome(let template) = try ArcCommandMessageCodec.parse(data: data) else { return }
+    let store = ArcSessionStateStore()
+    let transport = ScriptedHandshakeTransport(template: template)
+    let coordinator = ArcSessionCoordinator(
+        configuration: ArcSessionConfiguration(
+            hubBaseURL: URL(string: "https://hub.example-club")!,
+            selectedHubID: template.hubID,
+            clientInstallID: "d4e5f60718293a4b5c6d7e8f901234ab",
+            sessionBootID: "sessboot0000000000000000000001",
+            oidc: OIDCConfiguration(
+                issuer: URL(string: "https://auth.example-club/realms/mor")!,
+                clientID: "arc-command-ios",
+                redirectURI: URL(string: "com.mor.arccommand:/oauth")!
+            )
+        ),
+        store: store,
+        directoryStore: ArcDirectoryStore(),
+        discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
+            hubID: template.hubID,
+            signalingURL: URL(string: "wss://generic.local/signaling")!,
+            oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
+        )),
+        signaling: transport,
+        now: { ArcCommandDates.parse("2026-12-14T20:01:00Z")! },
+        scheduleDelay: { interval in
+            await handshakeWallSleep(seconds: interval)
+        },
+        signalingHandshakeTimeoutSeconds: 0.5
+    )
+    try await coordinator.connect()
+    let reads = await transport.readCount
+    #expect(reads >= 2)
+    #expect(store.snapshot.phase == .active)
+    #expect(store.snapshot.sessionLeaseToken == "valid-session-token-0001")
+    await coordinator.disconnect()
+}
+
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func genericTransportReceiveNeverReturnsHitsHandshakeTimeout() async throws {
+    let data = try loadFixture("arc_command_hub_welcome.json")
+    guard case .hubWelcome(let template) = try ArcCommandMessageCodec.parse(data: data) else { return }
+    let store = ArcSessionStateStore()
+    let transport = NeverReturningReceiveTransport()
+    let coordinator = ArcSessionCoordinator(
+        configuration: ArcSessionConfiguration(
+            hubBaseURL: URL(string: "https://hub.example-club")!,
+            selectedHubID: template.hubID,
+            clientInstallID: "d4e5f60718293a4b5c6d7e8f901234ab",
+            sessionBootID: "sessboot0000000000000000000002",
+            oidc: OIDCConfiguration(
+                issuer: URL(string: "https://auth.example-club/realms/mor")!,
+                clientID: "arc-command-ios",
+                redirectURI: URL(string: "com.mor.arccommand:/oauth")!
+            )
+        ),
+        store: store,
+        directoryStore: ArcDirectoryStore(),
+        discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
+            hubID: template.hubID,
+            signalingURL: URL(string: "wss://blocking.local/signaling")!,
+            oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
+        )),
+        signaling: transport,
+        now: { ArcCommandDates.parse("2026-12-14T20:01:00Z")! },
+        scheduleDelay: { interval in
+            await handshakeWallSleep(seconds: interval)
+        },
+        signalingHandshakeTimeoutSeconds: 0.08
+    )
+    do {
+        try await coordinator.connect()
+        Issue.record("expected handshake timeout")
+    } catch ArcSessionError.signalingHandshakeFailed(let code) {
+        #expect(code == "handshake.timeout")
+    } catch {
+        Issue.record("unexpected \(error)")
+    }
+    let reads = await transport.readCount
+    #expect(reads >= 1)
+}
+
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func staleHandshakeAttemptDoesNotReleaseNewerIngressOwnership() async throws {
+    let data = try loadFixture("arc_command_hub_welcome.json")
+    guard case .hubWelcome(let template) = try ArcCommandMessageCodec.parse(data: data) else { return }
+    let store = ArcSessionStateStore()
+    let transport = InMemorySignalingTransport(
+        link: MockArcCommandHub(
+            welcomeTemplate: template,
+            sessionGrantScopes: [.directoryRead, .pttRequest]
+        ).link,
+        role: .client
+    )
+    let coordinator = ArcSessionCoordinator(
+        configuration: ArcSessionConfiguration(
+            hubBaseURL: URL(string: "https://hub.example-club")!,
+            selectedHubID: template.hubID,
+            clientInstallID: "d4e5f60718293a4b5c6d7e8f901234ab",
+            sessionBootID: "sessboot0000000000000000000003",
+            oidc: OIDCConfiguration(
+                issuer: URL(string: "https://auth.example-club/realms/mor")!,
+                clientID: "arc-command-ios",
+                redirectURI: URL(string: "com.mor.arccommand:/oauth")!
+            )
+        ),
+        store: store,
+        directoryStore: ArcDirectoryStore(),
+        discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
+            hubID: template.hubID,
+            signalingURL: URL(string: "wss://mock.local/signaling")!,
+            oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
+        )),
+        signaling: transport
+    )
+    let firstAttempt = coordinator.labBeginSignalingHandshakeAttemptForTest()
+    let secondAttempt = coordinator.labBeginSignalingHandshakeAttemptForTest()
+    #expect(coordinator.testHandshakeIngressOwnerAttemptID == secondAttempt)
+    #expect(coordinator.testSignalingHandshakeIngressActive)
+    coordinator.labEndSignalingHandshakeAttemptForTest(firstAttempt)
+    #expect(coordinator.testHandshakeIngressOwnerAttemptID == secondAttempt)
+    #expect(coordinator.testSignalingHandshakeIngressActive)
+    coordinator.labEndSignalingHandshakeAttemptForTest(secondAttempt)
+    #expect(coordinator.testHandshakeIngressOwnerAttemptID == 0)
+    #expect(coordinator.testSignalingHandshakeIngressActive == false)
+}
+
+private func handshakeWallSleep(seconds: TimeInterval) async {
+    guard seconds > 0 else { return }
+    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+}

@@ -38,6 +38,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     private var renewTask: Task<Void, Never>?
     private var awaitedWelcomeRequestID: String?
     private var signalingHandshakeIngressActive = false
+    private var handshakeIngressOwnerAttemptID: UInt64 = 0
     private var signalingHandshakeEpoch: UInt64 = 0
     private var pendingHandshakeWelcome: HubWelcome?
     private var signalingHandshakeTerminalDenied = false
@@ -83,6 +84,22 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
 
     internal var pendingHandshakeWelcomeForTest: HubWelcome? {
         pendingHandshakeWelcome
+    }
+
+    internal var testHandshakeIngressOwnerAttemptID: UInt64 {
+        handshakeIngressOwnerAttemptID
+    }
+
+    internal var testSignalingHandshakeIngressActive: Bool {
+        signalingHandshakeIngressActive
+    }
+
+    internal func labBeginSignalingHandshakeAttemptForTest() -> UInt64 {
+        beginSignalingHandshakeAttempt()
+    }
+
+    internal func labEndSignalingHandshakeAttemptForTest(_ attemptID: UInt64) {
+        endSignalingHandshakeAttempt(attemptID)
     }
 
     /// Mock Hub / lab: current `client.hello` welcome and matching initial lease are committed.
@@ -133,12 +150,18 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             throw ArcSessionError.authFailed
         }
 
+        let handshakeAttemptID = beginSignalingHandshakeAttempt()
+        defer { endSignalingHandshakeAttempt(handshakeAttemptID) }
+
         await store.apply { $0.phase = .connectingSignaling }
         await diagnosticsCollector?.recordPhase(.connectingSignaling, at: now())
         try await signaling.connect(
             url: doc.signalingURL,
             options: ArcSignalingConnectOptions(bearerAuthorization: bearer)
         )
+        guard signalingHandshakeEpoch == handshakeAttemptID else {
+            throw ArcSessionError.signalingHandshakeFailed(code: "handshake.superseded")
+        }
         if let labTransport = signaling as? InMemorySignalingTransport {
             await labTransport.resetLink()
         }
@@ -146,10 +169,13 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         let hello = makeClientHello()
         awaitedWelcomeRequestID = hello.header.messageID
         try await signaling.send(try ArcCommandMessageCodec.encode(.clientHello(hello)))
+        guard signalingHandshakeEpoch == handshakeAttemptID else {
+            throw ArcSessionError.signalingHandshakeFailed(code: "handshake.superseded")
+        }
 
         await store.apply { $0.phase = .awaitingWelcome }
         await diagnosticsCollector?.recordPhase(.awaitingWelcome, at: now())
-        try await completeSignalingHandshake()
+        try await runSignalingHandshakeIngressLoop(attemptID: handshakeAttemptID)
     }
 
     public func disconnect() async {
@@ -160,8 +186,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         credentials.wipe()
         pendingAuth.cancel()
         awaitedWelcomeRequestID = nil
-        signalingHandshakeIngressActive = false
         signalingHandshakeEpoch &+= 1
+        handshakeIngressOwnerAttemptID = 0
+        signalingHandshakeIngressActive = false
         pendingHandshakeWelcome = nil
         signalingHandshakeTerminalDenied = false
         inboundQueue.removeAll()
@@ -318,51 +345,104 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         return nil
     }
 
-    private func ingestOneFromSignalingPreferNonblocking() async throws -> Bool {
-        if let data = await receiveSignalingNonblocking() {
-            try await ingestData(data)
-            return true
-        }
-        if signaling is InMemorySignalingTransport || signaling is LabInstrumentedSignalingTransport {
-            return false
-        }
-        do {
-            try await ingestInbound()
-            return true
-        } catch ArcSessionError.transportTimeout {
-            return false
-        }
-    }
-
-    private func completeSignalingHandshake() async throws {
+    private func beginSignalingHandshakeAttempt() -> UInt64 {
         signalingHandshakeEpoch &+= 1
-        let handshakeEpoch = signalingHandshakeEpoch
+        let attemptID = signalingHandshakeEpoch
+        handshakeIngressOwnerAttemptID = attemptID
         signalingHandshakeIngressActive = true
         pendingHandshakeWelcome = nil
         signalingHandshakeTerminalDenied = false
-        defer { signalingHandshakeIngressActive = false }
+        return attemptID
+    }
+
+    private func endSignalingHandshakeAttempt(_ attemptID: UInt64) {
+        guard handshakeIngressOwnerAttemptID == attemptID else { return }
+        handshakeIngressOwnerAttemptID = 0
+        signalingHandshakeIngressActive = false
+    }
+
+    private func assertHandshakeAttemptActive(_ attemptID: UInt64) throws {
+        guard signalingHandshakeEpoch == attemptID,
+              handshakeIngressOwnerAttemptID == attemptID
+        else {
+            throw ArcSessionError.signalingHandshakeFailed(code: "handshake.superseded")
+        }
+    }
+
+    private func receiveSignalingAwaitingWithDeadline(
+        attemptID: UInt64,
+        wallDeadline: Date,
+        logicalDeadline: Date
+    ) async throws -> Data {
+        try assertHandshakeAttemptActive(attemptID)
+        let remaining = min(
+            wallDeadline.timeIntervalSince(Date()),
+            logicalDeadline.timeIntervalSince(now())
+        )
+        if remaining <= 0 {
+            throw ArcSessionError.transportTimeout
+        }
+        return try await withThrowingTaskGroup(of: Data.self) { group in
+            group.addTask { [signaling] in
+                try await signaling.receive()
+            }
+            group.addTask { [scheduleDelay] in
+                await scheduleDelay(remaining)
+                throw ArcSessionError.transportTimeout
+            }
+            guard let first = try await group.next() else {
+                throw ArcSessionError.transportTimeout
+            }
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private func ingestOneWhileHandshakeOwner(
+        attemptID: UInt64,
+        wallDeadline: Date,
+        logicalDeadline: Date
+    ) async throws -> Bool {
+        try assertHandshakeAttemptActive(attemptID)
+        let data: Data?
+        if let nonblocking = await receiveSignalingNonblocking() {
+            data = nonblocking
+        } else if signaling is InMemorySignalingTransport || signaling is LabInstrumentedSignalingTransport {
+            return false
+        } else {
+            do {
+                data = try await receiveSignalingAwaitingWithDeadline(
+                    attemptID: attemptID,
+                    wallDeadline: wallDeadline,
+                    logicalDeadline: logicalDeadline
+                )
+            } catch ArcSessionError.transportTimeout {
+                return false
+            }
+        }
+        guard let data else { return false }
+        try assertHandshakeAttemptActive(attemptID)
+        try await ingestData(data)
+        try assertHandshakeAttemptActive(attemptID)
+        return true
+    }
+
+    private func runSignalingHandshakeIngressLoop(attemptID: UInt64) async throws {
         let wallDeadline = Date().addingTimeInterval(signalingHandshakeTimeoutSeconds)
         let logicalDeadline = now().addingTimeInterval(signalingHandshakeTimeoutSeconds)
         while Date() < wallDeadline, now() < logicalDeadline {
-            if handshakeEpoch != signalingHandshakeEpoch {
-                throw ArcSessionError.signalingHandshakeFailed(code: "handshake.superseded")
-            }
+            try assertHandshakeAttemptActive(attemptID)
             if signalingHandshakeTerminalDenied {
                 throw ArcSessionError.signalingHandshakeFailed(code: "lease.denied")
             }
             if await labHasCompletedWelcomeHandshake() {
                 return
             }
-            if try await ingestOneFromSignalingPreferNonblocking() {
-                continue
-            }
-            if signaling is InMemorySignalingTransport || signaling is LabInstrumentedSignalingTransport {
-                let remaining = min(
-                    wallDeadline.timeIntervalSince(Date()),
-                    logicalDeadline.timeIntervalSince(now())
-                )
-                if remaining <= 0 { break }
-                await scheduleDelay(min(0.005, remaining))
+            if try await ingestOneWhileHandshakeOwner(
+                attemptID: attemptID,
+                wallDeadline: wallDeadline,
+                logicalDeadline: logicalDeadline
+            ) {
                 continue
             }
             let remaining = min(
@@ -378,7 +458,18 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         throw ArcSessionError.signalingHandshakeFailed(code: "handshake.timeout")
     }
 
-    private func finalizeSignalingHandshake(_ welcome: HubWelcome, grant: SessionLeaseGrant) async throws {
+    private func finalizeSignalingHandshake(
+        _ welcome: HubWelcome,
+        grant: SessionLeaseGrant,
+        handshakeFence: UInt64?
+    ) async throws {
+        if let handshakeFence {
+            guard signalingHandshakeEpoch == handshakeFence,
+                  handshakeIngressOwnerAttemptID == handshakeFence
+            else {
+                return
+            }
+        }
         localLeases.grant(
             token: grant.leaseToken,
             expiresAt: grant.expiresAt,
@@ -392,6 +483,13 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             $0.sessionScopes = Set(grant.scopes)
             $0.phase = .active
         }
+        if let handshakeFence {
+            guard signalingHandshakeEpoch == handshakeFence,
+                  handshakeIngressOwnerAttemptID == handshakeFence
+            else {
+                return
+            }
+        }
         pendingHandshakeWelcome = nil
         awaitedWelcomeRequestID = nil
         await diagnosticsCollector?.recordPhase(.active, at: now())
@@ -401,6 +499,13 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         startHeartbeat(interval: welcome.heartbeatIntervalSeconds)
         if grant.scopes.contains(.directoryRead) {
             try? await directoryCoordinator.subscribe(leaseToken: grant.leaseToken)
+            if let handshakeFence {
+                guard signalingHandshakeEpoch == handshakeFence,
+                      handshakeIngressOwnerAttemptID == handshakeFence
+                else {
+                    return
+                }
+            }
         }
     }
 
@@ -413,6 +518,10 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     }
 
     private func dispatch(_ msg: ArcCommandMessage) async throws {
+        let handshakeFence: UInt64? =
+            signalingHandshakeIngressActive && handshakeIngressOwnerAttemptID != 0
+            ? handshakeIngressOwnerAttemptID
+            : nil
         switch msg {
         case .hubWelcome(let welcome):
             if let expected = awaitedWelcomeRequestID,
@@ -440,13 +549,14 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                 signalingHandshakeTerminalDenied = true
                 return
             }
-            let handshakeEpoch = signalingHandshakeEpoch
+            let negotiateFence = handshakeFence ?? signalingHandshakeEpoch
             _ = try await media.negotiate(
                 offer: configuration.mediaOffer,
                 profile: welcome.mediaProfile,
                 sessionBinding: welcome.sessionAffinityID
             )
-            guard handshakeEpoch == signalingHandshakeEpoch else { return }
+            guard signalingHandshakeEpoch == negotiateFence else { return }
+            if let handshakeFence, handshakeIngressOwnerAttemptID != handshakeFence { return }
             pendingHandshakeWelcome = welcome
         case .sessionLeaseGrant(let grant):
             guard let expected = awaitedWelcomeRequestID,
@@ -456,7 +566,14 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             else {
                 return
             }
-            try await finalizeSignalingHandshake(welcome, grant: grant)
+            if let handshakeFence {
+                guard signalingHandshakeEpoch == handshakeFence,
+                      handshakeIngressOwnerAttemptID == handshakeFence
+                else {
+                    return
+                }
+            }
+            try await finalizeSignalingHandshake(welcome, grant: grant, handshakeFence: handshakeFence)
         case .sessionLeaseDenied(let denied):
             guard let expected = awaitedWelcomeRequestID,
                   denied.header.requestID == expected

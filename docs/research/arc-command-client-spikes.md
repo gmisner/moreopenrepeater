@@ -12,6 +12,7 @@ Remaining work is **validation**, not wire selection.
 | Topic | Risk | Tracking |
 | --- | --- | --- |
 | PTT entitlements, accessory routes, suspend while keyed | TX UI/RF mismatch | [#533](https://github.com/gmisner/moreopenrepeater/issues/533), [#530](https://github.com/gmisner/moreopenrepeater/issues/530) |
+| External PTT accessory lab bridge (no production HID/BLE) | Stuck TX on disconnect; grant bypass | [#538](https://github.com/gmisner/moreopenrepeater/issues/538) — [external-ptt-accessory-lab.md](../arc-command/external-ptt-accessory-lab.md) |
 | Background RX + WebRTC multi-stream | CPU/battery; iOS suspend | [#532](https://github.com/gmisner/moreopenrepeater/issues/532) |
 | Crash mid-hold | Must unkey; no TX resume after reconnect | #530 |
 

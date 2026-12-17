@@ -1,0 +1,17 @@
+{
+  "emitted_at": "2026-12-17T22:00:00.050Z",
+  "hub_id": "hub_dispatch_1",
+  "profile_id": "profile_watch_lab",
+  "connection_phase": "active",
+  "stale_after_s": 5,
+  "offline_after_s": 15,
+  "ptt_phase": "idle",
+  "channels": [
+    {
+      "channelID": "site_27175.main",
+      "label": "27175 Main",
+      "state": "online"
+    }
+  ],
+  "history_tail": []
+}

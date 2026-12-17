@@ -1,0 +1,5 @@
+{
+  "hub_id": "hub_dispatch_1",
+  "oidc_issuer": "https://auth.lab.mor/realms/arc",
+  "watch_read_snapshot_path": "v1/lab/watch/read-snapshot"
+}

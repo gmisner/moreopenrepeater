@@ -232,7 +232,7 @@ Expect **minutes-scale** worst-case latency when iPhone is backgrounded and Watc
 
 **Watch PTT:** GearBox wants PTT from Watch for v1. Architect: **desired for v1, gated on ADR [#576](https://github.com/gmisner/moreopenrepeater/issues/576)** and fail-safe bench evidence. ARC-M18 delivers **no** PTT UI, mic, or lease relay on Watch.
 
-**Cellular / phone-independent operation:** separate **client profile** from this spike. iPhone-owned Hub + TN3135 still govern ARC-M18. Independent HTTPS/OIDC on Watch requires its own ADR and physical cellular matrix (phone unavailable) before selection.
+**Cellular / phone-independent operation:** separate **client profile** from ARC-M18. Phone-independent read is tracked in [#579](https://github.com/gmisner/moreopenrepeater/issues/579) under [ADR 0020](../adr/0020-arc-command-watch-session-ownership-and-transmit.md) with [HTTPS/OIDC spike notes](apple-watch-independent-read-spike.md) and a [signed-device matrix](apple-watch-independent-read-device-matrix.md) (phone unavailable).
 
 ## Recommended next steps
 

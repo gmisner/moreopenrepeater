@@ -1,0 +1,5 @@
+{
+  "access_token": "watch-lab-access-jwt",
+  "token_type": "Bearer",
+  "expires_in": 300
+}

@@ -54,6 +54,7 @@ As of branch protection API read during #574: required contexts are Linux `pytes
 | `arc-ipad-dispatch` | `swift-tests` | iPadDispatch, DesignSystem, ClientSDK | `check-arc-ipad-dispatch.sh` |
 | `arc-operator-shell` | `swift-test` | OperatorShell, DesignSystem, ClientSDK | `check-arc-operator-shell.sh` |
 | `arc-watch-companion` | `swift-tests` | WatchCompanion, ClientSDK | `check-arc-watch.sh` |
+| `arc-watch-independent-read` | `swift-tests` | WatchIndependentRead, WatchCompanion, ClientSDK | `check-arc-watch-independent-read.sh` |
 | `arc-design-system` | `swift-tests` | DesignSystem | `check-arc-design-system.sh` |
 
 No repo-wide `Analyze (swift)` workflow was present on `main` at consolidation time (`rg macos .github/workflows`).

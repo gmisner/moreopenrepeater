@@ -19,6 +19,10 @@ public final class MockArcCommandHub: @unchecked Sendable {
     public var labHandshakeOmitSessionLeaseGrant = false
     public var labHandshakeInjectLeaseDeniedAfterHello = false
     public var labHandshakeEmitStaleLeaseBeforeCurrent = false
+    /// When set, hub waits at the initial lease grant until the gate resumes (lab/tests).
+    public var labHandshakeLeaseHoldGate: LabHandshakeLeaseHoldGate?
+    private var labDeferredInitialLeaseHelloRequestID: String?
+    private var labDeferredInitialLeaseHelloBootID: String?
 
     public init(
         welcomeTemplate: HubWelcome,
@@ -163,33 +167,59 @@ public final class MockArcCommandHub: @unchecked Sendable {
             return
         }
         if !labHandshakeOmitSessionLeaseGrant {
-            seq += 1
-            let grant = SessionLeaseGrant(
-                kind: SessionLeaseGrant.kind,
-                header: MessageHeader(
-                    schemaVersion: ArcCommandConstants.schemaVersion,
-                    messageID: "lease\(String(format: "%04d", seq))",
-                    emittedAt: now,
-                    bootID: welcome.header.bootID,
-                    seq: seq,
-                    source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock"),
-                    requestID: hello.header.messageID
-                ),
-                leaseToken: "lease_token_abc123def456ghi789",
-                expiresAt: now.addingTimeInterval(ArcCommandConstants.sessionLeaseWallSeconds),
-                scopes: Array(sessionGrantScopes),
-                renewable: true,
-                heartbeatIntervalSeconds: welcome.heartbeatIntervalSeconds,
-                sessionLeaseWallSeconds: welcome.sessionLeaseWallSeconds
-            )
-            leases.grant(
-                token: grant.leaseToken,
-                expiresAt: grant.expiresAt,
-                scopes: Set(grant.scopes),
+            if let labHandshakeLeaseHoldGate {
+                labDeferredInitialLeaseHelloRequestID = hello.header.messageID
+                labDeferredInitialLeaseHelloBootID = welcome.header.bootID
+                await labHandshakeLeaseHoldGate.signalHoldPointReached()
+                return
+            }
+            try await sendInitialSessionLeaseGrant(
+                requestID: hello.header.messageID,
+                helloBootID: welcome.header.bootID,
                 now: now
             )
-            try await transport.send(ArcCommandMessageCodec.encode(.sessionLeaseGrant(grant)))
         }
+    }
+
+    /// Delivers a deferred initial lease after `LabHandshakeLeaseHoldGate.resume()`.
+    public func labDeliverDeferredInitialSessionLeaseGrant(now: Date) async throws {
+        guard let requestID = labDeferredInitialLeaseHelloRequestID,
+              let bootID = labDeferredInitialLeaseHelloBootID
+        else {
+            return
+        }
+        labDeferredInitialLeaseHelloRequestID = nil
+        labDeferredInitialLeaseHelloBootID = nil
+        try await sendInitialSessionLeaseGrant(requestID: requestID, helloBootID: bootID, now: now)
+    }
+
+    private func sendInitialSessionLeaseGrant(requestID: String, helloBootID: String, now: Date) async throws {
+        seq += 1
+        let grant = SessionLeaseGrant(
+            kind: SessionLeaseGrant.kind,
+            header: MessageHeader(
+                schemaVersion: ArcCommandConstants.schemaVersion,
+                messageID: "lease\(String(format: "%04d", seq))",
+                emittedAt: now,
+                bootID: helloBootID,
+                seq: seq,
+                source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock"),
+                requestID: requestID
+            ),
+            leaseToken: "lease_token_abc123def456ghi789",
+            expiresAt: now.addingTimeInterval(ArcCommandConstants.sessionLeaseWallSeconds),
+            scopes: Array(sessionGrantScopes),
+            renewable: true,
+            heartbeatIntervalSeconds: welcomeTemplate.heartbeatIntervalSeconds,
+            sessionLeaseWallSeconds: welcomeTemplate.sessionLeaseWallSeconds
+        )
+        leases.grant(
+            token: grant.leaseToken,
+            expiresAt: grant.expiresAt,
+            scopes: Set(grant.scopes),
+            now: now
+        )
+        try await transport.send(ArcCommandMessageCodec.encode(.sessionLeaseGrant(grant)))
     }
 
     public func labSendSessionLeaseGrant(

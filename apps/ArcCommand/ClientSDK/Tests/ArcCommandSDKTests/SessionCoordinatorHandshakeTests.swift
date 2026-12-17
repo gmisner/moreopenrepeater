@@ -81,28 +81,24 @@ import Testing
 @Test @MainActor func parallelDrainIgnoredDuringHandshake() async throws {
     let (hub, coordinator, store, directory, now) = try makeHandshakeLab()
     hub.labHandshakeEmitStaleLeaseBeforeCurrent = true
+    let leaseGate = LabHandshakeLeaseHoldGate()
+    hub.labHandshakeLeaseHoldGate = leaseGate
     async let connectFinished: Void = coordinator.connect()
-    for _ in 0..<512 {
-        try? await coordinator.drainAvailableInbound()
-        while (try? await hub.runOnceIfPending(now: now)) == true {}
-        if await coordinator.labHasCompletedWelcomeHandshake() { break }
-        await Task.yield()
-    }
+    try await pumpHubUntilLeaseHold(hub: hub, gate: leaseGate, now: now)
+    try? await coordinator.drainAvailableInbound()
+    try await hub.labDeliverDeferredInitialSessionLeaseGrant(now: now)
+    try await LabSignalingHandshakePump.step(hub: hub, coordinator: coordinator, now: now)
     try await connectFinished
     #expect(await coordinator.labHasCompletedWelcomeHandshake())
     #expect(store.snapshot.welcome?.header.requestID != "stale-previous-hello-request")
-    _ = directory
 }
 
 @Test @MainActor func disconnectDuringHandshakeDoesNotCommitActive() async throws {
     let (hub, coordinator, store, _, now) = try makeHandshakeLab()
-    hub.labHandshakeOmitSessionLeaseGrant = true
+    let leaseGate = LabHandshakeLeaseHoldGate()
+    hub.labHandshakeLeaseHoldGate = leaseGate
     async let connectFinished: Void = coordinator.connect()
-    for _ in 0..<64 {
-        while (try? await hub.runOnceIfPending(now: now)) == true {}
-        if coordinator.pendingHandshakeWelcomeForTest != nil { break }
-        await Task.yield()
-    }
+    try await pumpHubUntilLeaseHold(hub: hub, gate: leaseGate, now: now)
     await coordinator.disconnect()
     do {
         try await connectFinished
@@ -114,10 +110,41 @@ import Testing
     }
     #expect(store.snapshot.phase == .disconnected)
     #expect(store.snapshot.sessionLeaseToken == nil)
+    try? await hub.labDeliverDeferredInitialSessionLeaseGrant(now: now)
+}
+
+@Test @MainActor func disconnectDuringMediaNegotiateDoesNotCommitWelcome() async throws {
+    let mediaGate = LabGatedMediaNegotiator.MediaGate()
+    let (hub, coordinator, store, _, now) = try makeHandshakeLab(
+        media: LabGatedMediaNegotiator(gate: mediaGate)
+    )
+    async let connectFinished: Void = coordinator.connect()
+    try await pumpHubUntilMediaSuspended(
+        hub: hub,
+        coordinator: coordinator,
+        gate: mediaGate,
+        now: now
+    )
+    #expect(coordinator.pendingHandshakeWelcomeForTest == nil)
+    await coordinator.disconnect()
+    await mediaGate.resume()
+    do {
+        try await connectFinished
+        Issue.record("expected superseded handshake failure")
+    } catch ArcSessionError.signalingHandshakeFailed(let code) {
+        #expect(code == "handshake.superseded")
+    } catch {
+        Issue.record("unexpected: \(error)")
+    }
+    #expect(store.snapshot.phase == .disconnected)
+    #expect(store.snapshot.sessionLeaseToken == nil)
+    #expect(store.snapshot.welcome == nil)
 }
 
 @MainActor
-private func makeHandshakeLab() throws -> (
+private func makeHandshakeLab(
+    media: ArcMediaNegotiator = MockMediaNegotiator()
+) throws -> (
     MockArcCommandHub,
     ArcSessionCoordinator,
     ArcSessionStateStore,
@@ -160,11 +187,44 @@ private func makeHandshakeLab() throws -> (
         directoryStore: directory,
         discovery: discovery,
         signaling: transport,
+        media: media,
         now: { now },
         scheduleDelay: { _ in },
         signalingHandshakeTimeoutSeconds: 0.25
     )
     return (hub, coordinator, store, directory, now)
+}
+
+@MainActor
+private func pumpHubUntilLeaseHold(
+    hub: MockArcCommandHub,
+    gate: LabHandshakeLeaseHoldGate,
+    now: Date,
+    maxSteps: Int = 64
+) async throws {
+    for _ in 0..<maxSteps {
+        try await LabSignalingHandshakePump.stepHubOnly(hub: hub, now: now)
+        if await gate.holdPointReached { return }
+    }
+    Issue.record("hub never reached lease hold point")
+    throw ArcSessionError.transportTimeout
+}
+
+@MainActor
+private func pumpHubUntilMediaSuspended(
+    hub: MockArcCommandHub,
+    coordinator: ArcSessionCoordinator,
+    gate: LabGatedMediaNegotiator.MediaGate,
+    now: Date,
+    maxSteps: Int = 64
+) async throws {
+    for _ in 0..<maxSteps {
+        try await LabSignalingHandshakePump.stepHubOnly(hub: hub, now: now)
+        if await gate.negotiationSuspended { return }
+        try await LabSignalingHandshakePump.step(hub: hub, coordinator: coordinator, now: now)
+    }
+    Issue.record("media negotiator never suspended")
+    throw ArcSessionError.transportTimeout
 }
 
 private func loadHandshakeFixture() throws -> Data {

@@ -14,6 +14,7 @@ Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · S
 | Observable session state store (UI-agnostic) | SwiftUI app shell (#527+) |
 | OIDC + PKCE, profiles, Keychain refresh, Bearer WSS | ASWebAuthenticationSession device path (draft; lab uses `LabOIDCAuthClient`) |
 | `ReceiveAudioEngine` (listen-only), jitter, mute, fixture decoders | Live WebRTC ingress, Opus decode on device, Pi CPU/RAM gates |
+| `Receive/BackgroundAudio/` — `AudioSessionController`, interruption/route/WSS resume policy (#533) | Physical lock/BT/call matrix; Push to Talk / TX modes (disabled) |
 | `Monitor/` — scan modes, capability gates, overlap arbitration, resource limits (`presence.client` monitor IDs only) | Live multi-stream WebRTC on Pi ([#532](https://github.com/gmisner/moreopenrepeater/issues/532)) |
 
 ## Layout
@@ -74,6 +75,7 @@ Modes: single channel, traditional scan, priority scan (TX destination channel t
 ./scripts/check-arc-command-sdk.sh
 ./scripts/check-arc-history.sh
 ./scripts/check-arc-monitor-scan.sh
+./scripts/check-arc-background-audio.sh
 ./scripts/check-arc-workspaces.sh
 ```
 

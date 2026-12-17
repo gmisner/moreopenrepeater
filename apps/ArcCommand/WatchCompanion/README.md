@@ -4,7 +4,9 @@ Paired **read-only** Apple Watch companion projection for ARC Command lab / mock
 The iPhone owns the Hub session; this package defines the bounded snapshot, WatchConnectivity
 application-context codec, redaction, presentation states, and a mock transport for Swift Testing.
 
-**Out of scope:** PTT controls, microphone/media, independent Hub sign-in, or using WatchConnectivity as a TX relay.
+**Out of scope (production):** Live RF, core GPIO, production Hub WSS for TX, microphone/media transport, independent Hub sign-in, or using WatchConnectivity as a TX relay.
+
+**Feasibility lab (#580):** `Ptt/ArcWatchMockPTTCoordinator` exercises hold/renew/release against in-process `SimulatedCorePTTArbiter` (mock grants only). See [apple-watch-ptt-mock-device-runbook.md](../../../docs/arc-command/apple-watch-ptt-mock-device-runbook.md).
 
 ## Layout
 

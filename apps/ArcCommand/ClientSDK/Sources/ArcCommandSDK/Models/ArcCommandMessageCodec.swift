@@ -136,8 +136,8 @@ enum ArcCommandDates {
     }
 
     static func format(_ date: Date) -> String {
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.string(from: date)
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.string(from: date)
     }
 }

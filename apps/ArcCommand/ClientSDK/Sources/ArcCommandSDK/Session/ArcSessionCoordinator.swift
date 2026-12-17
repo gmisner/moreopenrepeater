@@ -46,9 +46,15 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     private var signalingConnectionGeneration: UInt64 = 0
     private var handshakeOutstandingReceive: HandshakeReceiveScope?
     private var handshakePendingReceive: HandshakePendingReceive?
+    private var pttLeaseExpiryTask: Task<Void, Never>?
+    private var pttLifecycle = ArcPTTLifecycle()
+    internal private(set) var labRenewConfirmationsApplied = 0
+    @MainActor public weak var pttCommitObserver: ArcPTTCommitObserver?
     private let now: @Sendable () -> Date
     private let scheduleDelay: @Sendable (TimeInterval) async -> Void
     private let signalingHandshakeTimeoutSeconds: TimeInterval
+    private let automaticTransmitRenewals: Bool
+    private let deferTransmitLeaseExpiryToManualEvaluation: Bool
 
     public init(
         configuration: ArcSessionConfiguration,
@@ -65,7 +71,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         scheduleDelay: @escaping @Sendable (TimeInterval) async -> Void = { interval in
             try? await Task.sleep(for: .seconds(interval))
         },
-        signalingHandshakeTimeoutSeconds: TimeInterval = ArcCommandConstants.signalingHandshakeTimeoutSeconds
+        signalingHandshakeTimeoutSeconds: TimeInterval = ArcCommandConstants.signalingHandshakeTimeoutSeconds,
+        automaticTransmitRenewals: Bool = true,
+        deferTransmitLeaseExpiryToManualEvaluation: Bool = false
     ) {
         self.configuration = configuration
         self.store = store
@@ -80,6 +88,29 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         self.now = now
         self.scheduleDelay = scheduleDelay
         self.signalingHandshakeTimeoutSeconds = signalingHandshakeTimeoutSeconds
+        self.automaticTransmitRenewals = automaticTransmitRenewals
+        self.deferTransmitLeaseExpiryToManualEvaluation = deferTransmitLeaseExpiryToManualEvaluation
+    }
+
+    /// Hold-generation snapshot for UI that suspends on haptic/feedback before sending `tx.request`.
+    public func pttHoldGeneration() -> UInt64 {
+        pttLifecycle.holdGeneration
+    }
+
+    internal var testFencedTxRequestMessageIDs: Set<String> {
+        pttLifecycle.fencedRequestMessageIDs
+    }
+
+    internal var testPendingRenewMessageID: String? {
+        pttLifecycle.pendingRenewMessageID
+    }
+
+    internal var testAdoptedGrantRequestMessageID: String? {
+        pttLifecycle.adoptedGrantRequestMessageID
+    }
+
+    internal var testAdoptedGrantExpiresAt: Date? {
+        pttLifecycle.adoptedGrantExpiresAt
     }
 
     internal func ingestDataForTest(_ data: Data) async throws {
@@ -187,8 +218,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     public func disconnect() async {
         heartbeatTask?.cancel()
         renewTask?.cancel()
+        pttLeaseExpiryTask?.cancel()
+        await fenceTransmitSession()
         localLeases.revokeAll()
-        activeTxLease = nil
         credentials.wipe()
         pendingAuth.cancel()
         awaitedWelcomeRequestID = nil
@@ -264,20 +296,32 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         await directoryStore.setTransmitDestination(channelID, now: now())
     }
 
+    /// Fence pending work first; optional release follows without accepting new grants.
+    public func cancelPTTRequest() async {
+        let grantToRelease = pttLifecycle.activeGrantID
+        await fenceTransmitSession()
+        if let grantToRelease {
+            await orphanRelease(grantID: grantToRelease)
+        }
+    }
+
     public func requestPTT(channelID: String, idempotencyKey: String, wireNonce: String) async throws {
         guard let token = await store.snapshot.sessionLeaseToken else { return }
         if let failure = await directoryStore.transmitFailure(for: channelID, now: now()) {
             throw ArcSessionError.directoryTransmitDenied(failure)
         }
         let emitted = now()
+        let messageID = ArcIDs.newMessageID()
+        pttLifecycle.beginPendingRequest(messageID: messageID)
+        let seq = pttLifecycle.signalingSeq
         let req = TxRequest(
             kind: TxRequest.kind,
             header: MessageHeader(
                 schemaVersion: ArcCommandConstants.schemaVersion,
-                messageID: ArcIDs.newMessageID(),
+                messageID: messageID,
                 emittedAt: emitted,
                 bootID: configuration.sessionBootID,
-                seq: 1,
+                seq: seq,
                 source: MessageSource(module: "arc-cmd-client", version: "0.0.0-sdk")
             ),
             leaseToken: token,
@@ -286,33 +330,43 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             deadline: emitted.addingTimeInterval(30),
             wireNonce: wireNonce
         )
-        await store.apply { $0.ptt = .requesting }
+        await commitPTT(.requesting)
         try await signaling.send(try ArcCommandMessageCodec.encode(.txRequest(req)))
         if let historyStore {
             await ArcTransmissionHistoryIngest.ingestTxRequest(req, store: historyStore, directory: directoryStore, now: now())
         }
-        try await processNextInbound()
     }
 
     public func releasePTT(grantID: String, wireNonce: String) async throws {
+        try await touchUpReleasePTT(grantID: grantID, wireNonce: wireNonce)
+    }
+
+    /// Normal touch-up: fence hold and stop renewals before attempting wire release (#530).
+    public func touchUpReleasePTT(grantID: String, wireNonce: String) async throws {
+        renewTask?.cancel()
+        pttLeaseExpiryTask?.cancel()
+        activeTxLease = nil
+        let releaseMessageID = ArcIDs.newMessageID()
+        pttLifecycle.beginPendingRelease(messageID: releaseMessageID, grantID: grantID)
+        pttLifecycle.clearActive()
+        pttLifecycle.clearPendingRenew()
+        await commitPTT(.idle)
         guard let token = await store.snapshot.sessionLeaseToken else { return }
         let release = TxRelease(
             kind: TxRelease.kind,
             header: MessageHeader(
                 schemaVersion: ArcCommandConstants.schemaVersion,
-                messageID: ArcIDs.newMessageID(),
+                messageID: releaseMessageID,
                 emittedAt: now(),
                 bootID: configuration.sessionBootID,
-                seq: 0,
+                seq: bumpSignalingSeq(),
                 source: MessageSource(module: "arc-cmd-client", version: "0.0.0-sdk")
             ),
             leaseToken: token,
             grantID: grantID,
             wireNonce: wireNonce
         )
-        await store.apply { $0.ptt = .idle }
         try await signaling.send(try ArcCommandMessageCodec.encode(.txRelease(release)))
-        try await processNextInbound()
     }
 
     public func ingestInbound() async throws {
@@ -327,6 +381,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         while let data = await receiveSignalingNonblocking() {
             try await ingestData(data)
         }
+        await evaluateLeaseExpiryIfDue()
     }
 
     private func ingestData(_ data: Data) async throws {
@@ -674,40 +729,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             pendingHandshakeWelcome = nil
             signalingHandshakeTerminalDenied = true
         case .txDecision(let decision):
-            switch decision.status {
-            case .granted:
-                guard case .requesting = await store.snapshot.ptt else { break }
-                guard let grantID = decision.grantID, let expires = decision.txLeaseExpiresAt else { break }
-                let registry = ActiveTxLeaseRegistry(
-                    ttlSeconds: ArcCommandConstants.activeTxLeaseTTLSeconds,
-                    renewalCadenceSeconds: decision.txLeaseRenewalSeconds
-                        ?? ArcCommandConstants.activeTxLeaseRenewalCadenceSeconds
-                )
-                registry.issue(grantID: grantID, now: now())
-                activeTxLease = registry
-                await store.apply { $0.ptt = .granted(grantID: grantID, expiresAt: expires) }
-                startTxRenewals(grantID: grantID, cadence: decision.txLeaseRenewalSeconds ?? ArcCommandConstants.activeTxLeaseRenewalCadenceSeconds)
-            case .denied, .expired, .revoked:
-                if let err = decision.error {
-                    await store.apply { $0.ptt = .denied(code: err.code) }
-                } else {
-                    await store.apply { $0.ptt = .denied(code: "tx.denied") }
-                }
-                activeTxLease = nil
-            case .duplicate:
-                break
-            case .released:
-                await store.apply { $0.ptt = .idle }
-                activeTxLease = nil
-            }
-            if let historyStore {
-                await ArcTransmissionHistoryIngest.ingest(
-                    .txDecision(decision),
-                    store: historyStore,
-                    directory: directoryStore,
-                    now: now()
-                )
-            }
+            await handleTxDecision(decision)
         case .sitePresenceBatch(let batch):
             if let historyStore {
                 await ArcTransmissionHistoryIngest.ingest(
@@ -790,33 +812,295 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     }
 
     private func startTxRenewals(grantID: String, cadence: TimeInterval) {
+        guard automaticTransmitRenewals else { return }
         renewTask?.cancel()
-        renewTask = Task { [weak self] in
+        renewTask = Task { @MainActor [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(cadence))
-                guard let token = await self.store.snapshot.sessionLeaseToken else { break }
-                guard let registry = self.activeTxLease, registry.isValid(grantID: grantID, now: self.now()) else {
-                    await self.store.apply { $0.ptt = .idle }
-                    break
-                }
-                let renew = TxLeaseRenew(
-                    kind: TxLeaseRenew.kind,
-                    header: MessageHeader(
-                        schemaVersion: ArcCommandConstants.schemaVersion,
-                        messageID: ArcIDs.newMessageID(),
-                        emittedAt: self.now(),
-                        bootID: self.configuration.sessionBootID,
-                        seq: 0,
-                        source: MessageSource(module: "arc-cmd-client", version: "0.0.0-sdk")
-                    ),
-                    leaseToken: token,
-                    grantID: grantID,
-                    wireNonce: ArcIDs.newNonce()
-                )
-                try? await self.signaling.send(try ArcCommandMessageCodec.encode(.txLeaseRenew(renew)))
+                try? await self.drainAvailableInbound()
+                await self.scheduleDelay(cadence)
+                guard !Task.isCancelled else { break }
+                try? await self.sendTransmitLeaseRenew(grantID: grantID)
             }
         }
+    }
+
+    @MainActor
+  @discardableResult
+    private func sendTransmitLeaseRenew(grantID: String) async throws -> Bool {
+        guard let token = await store.snapshot.sessionLeaseToken else { return false }
+        guard pttLifecycle.activeGrantID == grantID else { return false }
+        guard let expires = pttLifecycle.leaseExpiresAt, now() < expires else {
+            await expireActiveTransmitLease(grantID: grantID)
+            return false
+        }
+        let messageID = ArcIDs.newMessageID()
+        pttLifecycle.beginPendingRenew(messageID: messageID, grantID: grantID)
+        let renew = TxLeaseRenew(
+            kind: TxLeaseRenew.kind,
+            header: MessageHeader(
+                schemaVersion: ArcCommandConstants.schemaVersion,
+                messageID: messageID,
+                emittedAt: now(),
+                bootID: configuration.sessionBootID,
+                seq: bumpSignalingSeq(),
+                source: MessageSource(module: "arc-cmd-client", version: "0.0.0-sdk")
+            ),
+            leaseToken: token,
+            grantID: grantID,
+            wireNonce: ArcIDs.newNonce()
+        )
+        try await signaling.send(try ArcCommandMessageCodec.encode(.txLeaseRenew(renew)))
+        try? await drainAvailableInbound()
+        return true
+    }
+
+    /// Lab/simulation: one renewal send when automatic renew loop is disabled.
+    @MainActor
+    internal func labSendTransmitLeaseRenew(grantID: String) async throws {
+        _ = try await sendTransmitLeaseRenew(grantID: grantID)
+    }
+
+    @MainActor
+  internal func evaluateTransmitLeaseExpiryNow() async {
+        await evaluateLeaseExpiryIfDue()
+    }
+
+    private func bindHubGrantSessionIfNeeded() async {
+        guard let key = await hubGrantSessionKey() else { return }
+        if pttLifecycle.hubGrantSessionKey != key {
+            pttLifecycle.bumpConnection(nowHubKey: key)
+            await commitPTT(.idle)
+        }
+    }
+
+    private func hubGrantSessionKey() async -> String? {
+        guard let token = await store.snapshot.sessionLeaseToken,
+              let affinity = await store.snapshot.sessionAffinityID
+        else {
+            return nil
+        }
+        return "\(token):\(affinity)"
+    }
+
+    private func fenceTransmitSession() async {
+        pttLifecycle.fencePendingAndBumpHold()
+        renewTask?.cancel()
+        pttLeaseExpiryTask?.cancel()
+        activeTxLease = nil
+        await commitPTT(.idle)
+    }
+
+    @discardableResult
+    private func bumpSignalingSeq() -> Int {
+        pttLifecycle.signalingSeq &+= 1
+        return pttLifecycle.signalingSeq
+    }
+
+    private func commitPTT(_ next: ArcPTTPresentationPhase) async {
+        let previous = await store.snapshot.ptt
+        if case (.granted(let grantA, let expA), .granted(let grantB, let expB)) = (previous, next),
+           grantA == grantB
+        {
+            if expB <= expA { return }
+        } else if previous == next {
+            return
+        }
+        await store.apply { $0.ptt = next }
+        await MainActor.run {
+            pttCommitObserver?.arcPTTStateDidCommit(from: previous, to: next)
+        }
+    }
+
+    @MainActor
+    private func handleTxDecision(_ decision: TxDecision) async {
+        let requestID = decision.header.requestID
+        if pttLifecycle.isFenced(requestID: requestID) {
+            if decision.status == .granted, let grantID = decision.grantID {
+                await orphanRelease(grantID: grantID)
+            }
+            return
+        }
+        switch decision.status {
+        case .granted:
+            if let grantID = decision.grantID,
+               grantID == pttLifecycle.activeGrantID,
+               let origReq = pttLifecycle.adoptedGrantRequestMessageID,
+               decision.header.requestID == origReq
+            {
+                break
+            }
+            if let grantID = decision.grantID,
+               grantID == pttLifecycle.activeGrantID,
+               pttLifecycle.activeConnectionGeneration == pttLifecycle.connectionGeneration,
+               let expires = decision.txLeaseExpiresAt,
+               expires == pttLifecycle.leaseExpiresAt
+            {
+                break
+            }
+            guard pttLifecycle.acceptsGrantDecision(requestID: requestID),
+                  let grantID = decision.grantID,
+                  let expires = decision.txLeaseExpiresAt
+            else {
+                if let grantID = decision.grantID {
+                    await orphanRelease(grantID: grantID)
+                }
+                break
+            }
+            pttLifecycle.adoptGrant(
+                grantID: grantID,
+                expiresAt: expires,
+                requestMessageID: requestID!
+            )
+            let registry = ActiveTxLeaseRegistry(
+                ttlSeconds: ArcCommandConstants.activeTxLeaseTTLSeconds,
+                renewalCadenceSeconds: decision.txLeaseRenewalSeconds
+                    ?? ArcCommandConstants.activeTxLeaseRenewalCadenceSeconds
+            )
+            _ = registry.adopt(grantID: grantID, expiresAt: expires)
+            activeTxLease = registry
+            await commitPTT(.granted(grantID: grantID, expiresAt: expires))
+            scheduleLeaseExpiryWatch(grantID: grantID, expiresAt: expires)
+            startTxRenewals(
+                grantID: grantID,
+                cadence: decision.txLeaseRenewalSeconds ?? ArcCommandConstants.activeTxLeaseRenewalCadenceSeconds
+            )
+        case .denied, .expired:
+            guard pttLifecycle.acceptsPendingTerminalDecision(requestID: requestID) else { break }
+            pttLifecycle.clearPending()
+            if let err = decision.error {
+                await commitPTT(.denied(code: err.code))
+            } else {
+                await commitPTT(.denied(code: "tx.denied"))
+            }
+            activeTxLease = nil
+            renewTask?.cancel()
+            pttLeaseExpiryTask?.cancel()
+        case .revoked:
+            guard pttLifecycle.acceptsRevoked(grantID: decision.grantID) else { break }
+            renewTask?.cancel()
+            pttLeaseExpiryTask?.cancel()
+            activeTxLease = nil
+            pttLifecycle.clearActive()
+            pttLifecycle.clearPendingRelease()
+            await commitPTT(.idle)
+        case .duplicate:
+            break
+        case .released:
+            if pttLifecycle.isOrphanRelease(requestID: requestID) {
+                break
+            }
+            guard pttLifecycle.acceptsReleaseDecision(requestID: requestID, grantID: decision.grantID) else {
+                break
+            }
+            renewTask?.cancel()
+            pttLeaseExpiryTask?.cancel()
+            activeTxLease = nil
+            pttLifecycle.clearActive()
+            pttLifecycle.clearPendingRelease()
+            await commitPTT(.idle)
+        }
+        if let historyStore {
+            await ArcTransmissionHistoryIngest.ingest(
+                .txDecision(decision),
+                store: historyStore,
+                directory: directoryStore,
+                now: now()
+            )
+        }
+    }
+
+    @MainActor
+    private func applyLabLeaseRenewalConfirmation(_ confirmation: ArcLabLeaseRenewalConfirmation) async {
+        guard let token = await store.snapshot.sessionLeaseToken, confirmation.leaseToken == token else { return }
+        guard pttLifecycle.acceptsLabRenewConfirmation(
+            requestMessageID: confirmation.requestMessageID,
+            grantID: confirmation.grantID,
+            newExpiry: confirmation.txLeaseExpiresAt
+        ) else {
+            return
+        }
+        guard case .granted = await store.snapshot.ptt else { return }
+        pttLifecycle.markRenewConsumed(
+            requestMessageID: confirmation.requestMessageID,
+            newExpiry: confirmation.txLeaseExpiresAt
+        )
+        _ = activeTxLease?.adopt(grantID: confirmation.grantID, expiresAt: confirmation.txLeaseExpiresAt)
+        await commitPTT(.granted(grantID: confirmation.grantID, expiresAt: confirmation.txLeaseExpiresAt))
+        scheduleLeaseExpiryWatch(grantID: confirmation.grantID, expiresAt: confirmation.txLeaseExpiresAt)
+        labRenewConfirmationsApplied += 1
+        await evaluateLeaseExpiryIfDue()
+    }
+
+    @MainActor
+    private func evaluateLeaseExpiryIfDue() async {
+        guard let grantID = pttLifecycle.activeGrantID,
+              let expires = pttLifecycle.leaseExpiresAt,
+              now() >= expires
+        else {
+            return
+        }
+        await expireActiveTransmitLease(grantID: grantID)
+    }
+
+    @MainActor
+    private func scheduleLeaseExpiryWatch(grantID: String, expiresAt: Date) {
+        guard !deferTransmitLeaseExpiryToManualEvaluation else { return }
+        pttLeaseExpiryTask?.cancel()
+        pttLeaseExpiryTask = Task { [weak self] in
+            guard let self else { return }
+            let delay = expiresAt.timeIntervalSince(self.now())
+            if delay > 0 {
+                await self.scheduleDelay(delay)
+            }
+            guard !Task.isCancelled else { return }
+            guard self.pttLifecycle.activeGrantID == grantID,
+                  self.pttLifecycle.leaseExpiresAt == expiresAt
+            else {
+                return
+            }
+            await self.expireActiveTransmitLease(grantID: grantID)
+        }
+    }
+
+    @MainActor
+    private func expireActiveTransmitLease(grantID: String) async {
+        guard pttLifecycle.activeGrantID == grantID else { return }
+        renewTask?.cancel()
+        pttLeaseExpiryTask?.cancel()
+        activeTxLease = nil
+        pttLifecycle.clearActive()
+        await commitPTT(.idle)
+    }
+
+    private func orphanRelease(grantID: String) async {
+        guard let token = await store.snapshot.sessionLeaseToken else { return }
+        let messageID = ArcIDs.newMessageID()
+        await MainActor.run {
+            pttLifecycle.recordOrphanRelease(requestID: messageID)
+        }
+        let release = TxRelease(
+            kind: TxRelease.kind,
+            header: MessageHeader(
+                schemaVersion: ArcCommandConstants.schemaVersion,
+                messageID: messageID,
+                emittedAt: now(),
+                bootID: configuration.sessionBootID,
+                seq: bumpSignalingSeq(),
+                source: MessageSource(module: "arc-cmd-client", version: "0.0.0-sdk")
+            ),
+            leaseToken: token,
+            grantID: grantID,
+            wireNonce: ArcIDs.newNonce()
+        )
+        try? await signaling.send(try ArcCommandMessageCodec.encode(.txRelease(release)))
+    }
+}
+
+extension ArcSessionCoordinator: ArcLabLeaseRenewalConfirming {
+    @MainActor
+    public func confirmLabLeaseRenewal(_ confirmation: ArcLabLeaseRenewalConfirmation) async {
+        await applyLabLeaseRenewalConfirmation(confirmation)
     }
 }
 

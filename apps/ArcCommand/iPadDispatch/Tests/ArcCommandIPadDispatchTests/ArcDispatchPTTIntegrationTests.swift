@@ -43,13 +43,15 @@ import Testing
         directoryStore: directoryStore,
         discovery: discovery,
         signaling: clientTransport,
-        now: { contractNow }
+        now: { contractNow },
+        scheduleDelay: { _ in },
+        automaticTransmitRenewals: false,
+        deferTransmitLeaseExpiryToManualEvaluation: true
     )
     let model = ArcDispatchConsoleModel(sessionStore: sessionStore, directoryStore: directoryStore)
     let ptt = ArcDispatchPTTInteractor(
         coordinator: coordinator,
         directoryStore: directoryStore,
-        sessionStore: sessionStore,
         now: { contractNow }
     )
 
@@ -67,25 +69,12 @@ import Testing
     let beforeGrant = model.channelFixtures().first { $0.id == "site_27175.main" }
     #expect(beforeGrant?.activity != .transmittingConfirmed)
 
-    // Pump hub concurrently so tx.request is answered while beginHold awaits inbound.
     async let holdDone: Void = ptt.beginHold()
-    for _ in 0..<80 {
-        _ = try await hub.runOnce(now: contractNow)
-        if case .granted = sessionStore.snapshot.ptt { break }
-        try await Task.sleep(for: .milliseconds(5))
+    try await LabSignalingHandshakePump.pumpUntil(hub: hub, coordinator: coordinator, now: contractNow) {
+        if case .granted = sessionStore.snapshot.ptt { return true }
+        return false
     }
     await holdDone
-    // Leftover inbound from connect may satisfy requestPTT before the grant; drain until granted.
-    for _ in 0..<40 {
-        if case .granted = sessionStore.snapshot.ptt { break }
-        _ = try await hub.runOnce(now: contractNow)
-        do {
-            try await coordinator.ingestInbound()
-        } catch ArcSessionError.transportTimeout {
-            try await Task.sleep(for: .milliseconds(5))
-            continue
-        }
-    }
 
     let afterGrant = model.channelFixtures().first { $0.id == "site_27175.main" }
     #expect(afterGrant?.activity == .transmittingConfirmed)

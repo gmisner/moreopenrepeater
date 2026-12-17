@@ -15,6 +15,8 @@ public enum ArcCommandConstants {
     public static let activeTxLeaseTTLSeconds: TimeInterval = 1.0
     /// Client send cadence for `tx.lease.renew` only (not TTL).
     public static let activeTxLeaseRenewalCadenceSeconds: TimeInterval = 0.25
+    /// Lab/mock: send-to-acceptance age (receipt − header `emittedAt`) above this rejects renew (ADR 0018).
+    public static let txLeaseRenewSenderFreshnessSeconds: TimeInterval = 0.05
 
     public static let defaultStaleAfterSeconds: TimeInterval = 5
     public static let defaultOfflineAfterSeconds: TimeInterval = 15

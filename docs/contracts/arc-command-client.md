@@ -71,6 +71,10 @@ Only one hub session per client in v1; switching hubs requires ending the prior 
 - **`presence.sites`** — `SpeakerIdentity` in `active_speaker` (metadata only).
 - Hub derives `state` using `channel_state_from_last_seen` / site-session age and `ChannelFreshnessPolicy`.
 
+The [topology companion amendment](../adr/0018-arc-command-topology-snapshot.md)
+specifies `topology.snapshot` for a future, capability-negotiated revision.
+The v0.1 wire continues to use the directory and presence messages above.
+
 ## Media negotiation
 
 `media_offer` / `media.negotiate` carry `media_transport` (v1: `webrtc.rtp.srtp.opus` only).

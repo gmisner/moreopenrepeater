@@ -64,3 +64,13 @@ def test_docker_is_a_channel_that_moves_on_its_own_from_main():
     assert 'if [ "$CHANNEL" = stable ]; then source=beta; else source=main; fi' in check
     # Only stable makes a GitHub release.
     assert 'if [ "$CHANNEL" = stable ] && [ "$before" != "$sha" ]' in check
+
+
+def test_beta_refuses_container_first_code_until_the_native_gates_are_met():
+    inputs = PROMOTE[True]["workflow_dispatch"]["inputs"]  # PyYAML reads the key `on` as True
+    assert inputs["native_gates_met"]["default"] is False
+    check = scripts("check")
+    assert 'if [ "$CHANNEL" = beta ] && [ "$GATES_MET" != true ]' in check
+    assert 'git cat-file -e "$sha:docker/compose.yaml"' in check
+    # Only beta is guarded: docker takes the same code on purpose, and stable only ever follows beta.
+    assert "CHANNEL\" = docker" not in check

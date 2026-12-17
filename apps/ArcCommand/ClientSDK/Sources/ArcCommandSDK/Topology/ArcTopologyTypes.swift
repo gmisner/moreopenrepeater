@@ -155,6 +155,25 @@ public struct ArcTopologyMapAnnotation: Sendable, Equatable, Identifiable {
     }
 }
 
+public struct ArcTopologyDiagnosticsSummary: Codable, Sendable, Equatable {
+    public var siteRowCount: Int
+    public var peerRowCount: Int
+    public var bridgeRowCount: Int
+    public var mapAnnotationCount: Int
+
+    public init(
+        siteRowCount: Int = 0,
+        peerRowCount: Int = 0,
+        bridgeRowCount: Int = 0,
+        mapAnnotationCount: Int = 0
+    ) {
+        self.siteRowCount = siteRowCount
+        self.peerRowCount = peerRowCount
+        self.bridgeRowCount = bridgeRowCount
+        self.mapAnnotationCount = mapAnnotationCount
+    }
+}
+
 public struct ArcTopologySnapshot: Sendable, Equatable {
     public var rows: [ArcTopologyListRow]
     public var mapAnnotations: [ArcTopologyMapAnnotation]

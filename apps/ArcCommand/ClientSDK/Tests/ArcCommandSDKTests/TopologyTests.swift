@@ -229,5 +229,108 @@ private func loadTopologyFixture(_ name: String) throws -> Data {
     #expect(ArcTopologyPolicy.isAuthorized(siteID: "site_a", allowedSiteIDs: allowed))
     #expect(!ArcTopologyPolicy.isAuthorized(siteID: "site_b", allowedSiteIDs: allowed))
     #expect(!ArcTopologyPolicy.isAuthorized(siteID: "unprefixed", allowedSiteIDs: allowed))
-    #expect(ArcTopologyPolicy.isAuthorized(siteID: "anything", allowedSiteIDs: nil))
+    #expect(!ArcTopologyPolicy.isAuthorized(siteID: "anything", allowedSiteIDs: nil))
+    #expect(!ArcTopologyPolicy.isAuthorized(siteID: "anything", allowedSiteIDs: []))
+}
+
+@Test @MainActor func topologyNilScopeDeniesAllSnapshotRows() {
+    let directory = ArcDirectoryStore()
+    let controller = ArcTopologyController()
+    directory.applySnapshot(labDirectorySnapshot(now: topoNow), now: topoNow)
+    controller.applyHubTelemetry(MockTopologyCatalog.defaultTelemetry(siteIDs: ["site_27175", "site_1999"], now: topoNow))
+    #expect(controller.snapshot.rows.isEmpty)
+    #expect(controller.snapshot.mapAnnotations.isEmpty)
+}
+
+@Test @MainActor func topologyEmptyScopeDeniesAllSnapshotRows() {
+    let directory = ArcDirectoryStore()
+    let controller = ArcTopologyController()
+    controller.bind(directoryStore: directory, allowedSiteIDs: [])
+    directory.applySnapshot(labDirectorySnapshot(now: topoNow), now: topoNow)
+    controller.applyHubTelemetry(MockTopologyCatalog.defaultTelemetry(siteIDs: ["site_27175", "site_1999"], now: topoNow))
+    #expect(controller.snapshot.rows.isEmpty)
+}
+
+@Test func topologyFilterTelemetryDropsPartiallyAuthorizedPeerEdge() {
+    let telemetry = MockTopologyCatalog.defaultTelemetry(siteIDs: ["site_27175", "site_1999"], now: topoNow)
+    let filtered = ArcTopologyPolicy.filterTelemetry(telemetry, allowedSiteIDs: ["site_27175"])
+    #expect(filtered.peerLinks.isEmpty)
+    #expect(filtered.publishedCoordinates.count == 1)
+    #expect(filtered.publishedCoordinates.first?.siteID == "site_27175")
+}
+
+@Test func topologyFilterTelemetryDropsUnauthorizedCoordinates() {
+    let telemetry = MockTopologyCatalog.defaultTelemetry(siteIDs: ["site_27175", "site_1999"], now: topoNow)
+    let filtered = ArcTopologyPolicy.filterTelemetry(telemetry, allowedSiteIDs: ["site_1999"])
+    #expect(filtered.publishedCoordinates.count == 1)
+    #expect(filtered.publishedCoordinates.first?.siteID == "site_1999")
+    #expect(!filtered.publishedCoordinates.contains(where: { $0.siteID == "site_27175" }))
+}
+
+@Test @MainActor func topologyScopeChangeAndClearEmptiesSnapshot() {
+    let directory = ArcDirectoryStore()
+    let controller = ArcTopologyController()
+    controller.bind(directoryStore: directory)
+    directory.applySnapshot(labDirectorySnapshot(now: topoNow), now: topoNow)
+    controller.applyHubTelemetry(MockTopologyCatalog.defaultTelemetry(siteIDs: ["site_27175", "site_1999"], now: topoNow))
+    #expect(!controller.snapshot.rows.isEmpty)
+
+    controller.setAllowedSiteIDs([])
+    #expect(controller.snapshot.rows.isEmpty)
+
+    controller.setAllowedSiteIDs(["site_27175"])
+    controller.applyHubTelemetry(MockTopologyCatalog.defaultTelemetry(siteIDs: ["site_27175", "site_1999"], now: topoNow))
+    #expect(!controller.snapshot.rows.isEmpty)
+
+    controller.clear()
+    #expect(controller.snapshot.rows.isEmpty)
+    #expect(controller.snapshot.mapAnnotations.isEmpty)
+}
+
+@Test @MainActor func topologyDiagnosticsExportOmitsCoordinatesAndGraphDetails() {
+    let directory = ArcDirectoryStore()
+    let controller = ArcTopologyController()
+    let collector = ArcDiagnosticsCollector()
+    controller.bind(directoryStore: directory)
+    directory.applySnapshot(labDirectorySnapshot(now: topoNow), now: topoNow)
+    controller.applyHubTelemetry(MockTopologyCatalog.defaultTelemetry(siteIDs: ["site_27175", "site_1999"], now: topoNow))
+    #expect(!controller.snapshot.mapAnnotations.isEmpty)
+
+    let doc = ArcDiagnosticsExporter.makeDocument(
+        collector: collector,
+        sessionSnapshot: ArcSessionSnapshot(phase: .active, selectedHubID: "hub_dispatch_1"),
+        sessionBootID: "boot",
+        bearerAuthorization: nil,
+        topologyController: controller,
+        now: topoNow
+    )
+  #expect(doc.topologySummary?.siteRowCount ?? 0 > 0)
+  #expect(doc.topologySummary?.mapAnnotationCount ?? 0 > 0)
+    let json = try! ArcDiagnosticsExporter.encodeJSON(doc)
+    let text = String(data: json, encoding: .utf8)!
+    #expect(!text.localizedCaseInsensitiveContains("latitude"))
+    #expect(!text.localizedCaseInsensitiveContains("longitude"))
+    #expect(!text.localizedCaseInsensitiveContains("peer_id"))
+    #expect(!text.localizedCaseInsensitiveContains("remote_site_id"))
+}
+
+
+@Test @MainActor func topologyRecoversAfterClearOnFreshDirectorySnapshot() {
+    let directory = ArcDirectoryStore()
+    let controller = ArcTopologyController()
+    controller.bind(directoryStore: directory)
+    directory.applySnapshot(labDirectorySnapshot(now: topoNow), now: topoNow)
+    controller.refresh(now: topoNow)
+    #expect(!controller.snapshot.rows.isEmpty)
+
+    // Disconnect/logout/Hub switch: data wiped and held empty (stale directory rows not shown).
+    controller.clear()
+    controller.refresh(now: topoNow)
+    #expect(controller.snapshot.rows.isEmpty)
+
+    // Reconnect: a fresh directory snapshot releases the hold and re-derives scope.
+    directory.applySnapshot(labDirectorySnapshot(now: topoNow), now: topoNow)
+    controller.syncDirectoryReadScopeIfNeeded()
+    controller.refresh(now: topoNow)
+    #expect(!controller.snapshot.rows.isEmpty)
 }

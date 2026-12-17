@@ -12,6 +12,7 @@ public struct ArcDiagnosticsExportDocument: Codable, Sendable, Equatable {
     public var snapshot: ArcDiagnosticsSnapshot
     public var droppedByCapacity: Int
     public var events: [ArcDiagnosticsEvent]
+    public var topologySummary: ArcTopologyDiagnosticsSummary?
 
     public init(
         exportVersion: Int = ArcDiagnosticsExportDocument.exportVersion,
@@ -22,7 +23,8 @@ public struct ArcDiagnosticsExportDocument: Codable, Sendable, Equatable {
         bearerAuthorization: String?,
         snapshot: ArcDiagnosticsExportDocumentSnapshot,
         droppedByCapacity: Int,
-        events: [ArcDiagnosticsEvent]
+        events: [ArcDiagnosticsEvent],
+        topologySummary: ArcTopologyDiagnosticsSummary? = nil
     ) {
         self.exportVersion = exportVersion
         self.exportedAt = exportedAt
@@ -33,6 +35,7 @@ public struct ArcDiagnosticsExportDocument: Codable, Sendable, Equatable {
         self.snapshot = snapshot.snapshot
         self.droppedByCapacity = droppedByCapacity
         self.events = events
+        self.topologySummary = topologySummary
     }
 }
 
@@ -115,8 +118,12 @@ public enum ArcDiagnosticsExporter {
         sessionSnapshot: ArcSessionSnapshot,
         sessionBootID: String?,
         bearerAuthorization: String?,
+        topologyController: ArcTopologyController? = nil,
         now: Date
     ) -> ArcDiagnosticsExportDocument {
+        let topologySummary = topologyController.map {
+            ArcTopologyPolicy.diagnosticsSummary(from: $0.snapshot)
+        }
         let raw = ArcDiagnosticsExportDocument(
             exportedAt: now,
             hubID: sessionSnapshot.selectedHubID,
@@ -125,7 +132,8 @@ public enum ArcDiagnosticsExporter {
             bearerAuthorization: bearerAuthorization,
             snapshot: ArcDiagnosticsExportDocumentSnapshot(snapshot: collector.snapshot),
             droppedByCapacity: collector.droppedByCapacity,
-            events: collector.events
+            events: collector.events,
+            topologySummary: topologySummary
         )
         return ArcDiagnosticsRedaction.redactExportRoot(raw)
     }

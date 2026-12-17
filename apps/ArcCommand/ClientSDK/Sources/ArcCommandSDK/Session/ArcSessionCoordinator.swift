@@ -131,6 +131,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             $0.sessionScopes = []
             $0.ptt = .idle
         }
+        await MainActor.run {
+            topologyController?.clear()
+        }
         await diagnosticsCollector?.recordPhase(.disconnected, at: now())
     }
 

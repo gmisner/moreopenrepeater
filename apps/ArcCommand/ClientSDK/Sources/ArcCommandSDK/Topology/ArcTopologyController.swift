@@ -9,6 +9,7 @@ public final class ArcTopologyController {
     public private(set) var lastRefreshAt: Date?
 
     private weak var directoryStore: ArcDirectoryStore?
+    private var syncReadScopeFromDirectory = false
 
     public var now: @Sendable () -> Date {
         get { store.now }
@@ -22,13 +23,38 @@ public final class ArcTopologyController {
     public func bind(directoryStore: ArcDirectoryStore, allowedSiteIDs: Set<String>? = nil) {
         self.directoryStore = directoryStore
         store.bind(directoryStore: directoryStore)
-        store.allowedSiteIDs = allowedSiteIDs
+        store.releaseFreshDirectoryHold()
+        if let allowedSiteIDs {
+            syncReadScopeFromDirectory = false
+            store.derivesReadScopeFromDirectory = false
+            store.allowedSiteIDs = allowedSiteIDs
+        } else {
+            syncReadScopeFromDirectory = true
+            store.derivesReadScopeFromDirectory = true
+            store.allowedSiteIDs = ArcDirectoryPolicy.authorizedReadSiteIDs(channels: directoryStore.channels.values)
+        }
         store.rebuild()
     }
 
     public func setAllowedSiteIDs(_ ids: Set<String>?) {
+        store.releaseFreshDirectoryHold()
+        syncReadScopeFromDirectory = false
+        store.derivesReadScopeFromDirectory = false
         store.allowedSiteIDs = ids
         refresh()
+    }
+
+    /// Called when a fresh `directory.snapshot` arrives: releases the post-clear hold and
+    /// re-derives the read scope from the directory.
+    public func syncDirectoryReadScopeIfNeeded() {
+        store.releaseFreshDirectoryHold()
+        guard syncReadScopeFromDirectory, let directoryStore else { return }
+        store.allowedSiteIDs = ArcDirectoryPolicy.authorizedReadSiteIDs(channels: directoryStore.channels.values)
+    }
+
+    public func clear() {
+        store.clear()
+        lastRefreshAt = nil
     }
 
     public func applyHubTelemetry(_ telemetry: ArcHubTopologyTelemetry) {

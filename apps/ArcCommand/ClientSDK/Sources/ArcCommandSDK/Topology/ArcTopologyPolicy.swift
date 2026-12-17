@@ -54,8 +54,7 @@ public enum ArcTopologyPolicy {
     }
 
     public static func isAuthorized(siteID: String, allowedSiteIDs: Set<String>?) -> Bool {
-        // Fail closed: when a scope is supplied, only listed sites are visible.
-        guard let allowedSiteIDs else { return true }
+        guard let allowedSiteIDs else { return false }
         return allowedSiteIDs.contains(siteID)
     }
 
@@ -63,7 +62,13 @@ public enum ArcTopologyPolicy {
         _ telemetry: ArcHubTopologyTelemetry,
         allowedSiteIDs: Set<String>?
     ) -> ArcHubTopologyTelemetry {
-        guard let allowedSiteIDs else { return telemetry }
+        guard let allowedSiteIDs else {
+            return ArcHubTopologyTelemetry(
+                peerLinks: [],
+                publishedCoordinates: [],
+                generatedAt: telemetry.generatedAt
+            )
+        }
         let peers = telemetry.peerLinks.filter {
             allowedSiteIDs.contains($0.localSiteID) && allowedSiteIDs.contains($0.remoteSiteID)
         }
@@ -72,6 +77,26 @@ public enum ArcTopologyPolicy {
             peerLinks: peers,
             publishedCoordinates: coords,
             generatedAt: telemetry.generatedAt
+        )
+    }
+
+    /// Count-only topology slice for default diagnostic exports (no coordinates, peers, or graph edges).
+    public static func diagnosticsSummary(from snapshot: ArcTopologySnapshot) -> ArcTopologyDiagnosticsSummary {
+        var sites = 0
+        var peers = 0
+        var bridges = 0
+        for row in snapshot.rows {
+            switch row.kind {
+            case .site: sites += 1
+            case .peer: peers += 1
+            case .bridge: bridges += 1
+            }
+        }
+        return ArcTopologyDiagnosticsSummary(
+            siteRowCount: sites,
+            peerRowCount: peers,
+            bridgeRowCount: bridges,
+            mapAnnotationCount: snapshot.mapAnnotations.count
         )
     }
 

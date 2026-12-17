@@ -11,6 +11,7 @@ public enum ArcTopologyIngest {
         case .sitePresenceBatch(let batch):
             controller.applySitePresence(batch)
         case .directorySnapshot:
+            controller.syncDirectoryReadScopeIfNeeded()
             controller.refresh(now: now)
         default:
             break

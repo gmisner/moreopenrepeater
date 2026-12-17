@@ -1,6 +1,11 @@
 # ADR 0020 — ARC Command Watch session ownership and transmit
 
-**Proposed** · 2026-12-17 · [#576](https://github.com/gmisner/moreopenrepeater/issues/576)
+**Accepted** · 2026-12-17 · [#576](https://github.com/gmisner/moreopenrepeater/issues/576)
+
+GearBox accepted the design and approved the RF-free feasibility spikes for
+[independent Watch access (#579)](https://github.com/gmisner/moreopenrepeater/issues/579)
+and [Watch PTT with mock grants (#580)](https://github.com/gmisner/moreopenrepeater/issues/580).
+Watch TX integration and live RF retain the separate gates below.
 
 Related [ADR 0017](0017-arc-command-mobile-clients.md),
 [ADR 0018](0018-arc-command-handset-hub-protocol.md),
@@ -27,7 +32,7 @@ authorizes a paired, read-only mock spike. The handset arbitration work in
 behavior and a [bench plan](../arc-command/ptt-arbitration-contract.md). Physical
 unkey and production media evidence remain separate gates.
 
-## Proposed decision
+## Decision
 
 ### Paired companion
 

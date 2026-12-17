@@ -236,4 +236,4 @@ remain separate and require the radio-safety checklist per AGENTS.md / #221.
 
 ## Related
 
-- [Proposed Watch session ownership and transmit](0020-arc-command-watch-session-ownership-and-transmit.md) ([#576](https://github.com/gmisner/moreopenrepeater/issues/576))
+- [Watch session ownership and transmit](0020-arc-command-watch-session-ownership-and-transmit.md) ([#576](https://github.com/gmisner/moreopenrepeater/issues/576))

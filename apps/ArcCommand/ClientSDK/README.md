@@ -81,6 +81,8 @@ Modes: single channel, traditional scan, priority scan (TX destination channel t
 
 Requires Swift 6 / Xcode 16+ (iOS 18 SDK). Fixtures mirror `tests/contracts/fixtures/`.
 
+macOS GitHub Actions layout (pins, retries, cancelled vs failed): [docs/arc-macos-ci.md](../../../docs/arc-macos-ci.md).
+
 ## Rollback
 
 Remove or stop linking `ArcCommandSDK`; no impact on core repeater, FastAPI, or MOR PWA.

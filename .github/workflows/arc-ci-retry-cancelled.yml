@@ -1,0 +1,48 @@
+name: arc-ci-retry-cancelled
+
+# Re-run ONLY workflow runs cancelled due to hosted macOS runner non-acquisition.
+# Does not re-run failures. Max two automatic reruns per run (run_attempt 1→3).
+
+on:
+  workflow_run:
+    workflows:
+      - arc-macos-swift
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  maybe-retry:
+    if: >-
+      github.event.workflow_run.conclusion == 'cancelled' &&
+      github.event.workflow_run.run_attempt < 3 &&
+      github.event.workflow_run.event != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Verify runner-acquisition cancel (not user cancel / not test failure)
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! ./scripts/ci/is-runner-acquisition-cancel.sh "${{ github.event.workflow_run.id }}"; then
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          echo "skip=false" >> "${GITHUB_OUTPUT}"
+
+      - name: Re-run cancelled workflow
+        if: steps.probe.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api \
+            --method POST \
+            "repos/${GITHUB_REPOSITORY}/actions/runs/${{ github.event.workflow_run.id }}/rerun"
+          echo "Requested rerun for run ${{ github.event.workflow_run.id }} (attempt ${{ github.event.workflow_run.run_attempt }} → next)"

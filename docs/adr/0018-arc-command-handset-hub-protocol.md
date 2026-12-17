@@ -70,6 +70,7 @@ Hub scaffolding only.
 
 - [0019-arc-command-authentication-and-network-profiles.md](0019-arc-command-authentication-and-network-profiles.md) — OIDC lifecycle, profiles, Hub JWT admission (#525)
 - [Watch session ownership and transmit](0020-arc-command-watch-session-ownership-and-transmit.md) ([#576](https://github.com/gmisner/moreopenrepeater/issues/576))
+- [Topology companion amendment](0018-arc-command-topology-snapshot.md) — optional handset topology in the next protocol revision (#536)
 - [0007-shared-radio-lease.md](0007-shared-radio-lease.md) — heartbeat/revoke pattern reference
 - [arc-threat-model.md](../research/arc-threat-model.md)
 - [arc-command-client-conformance.md](../research/arc-command-client-conformance.md)

@@ -92,7 +92,7 @@ public final class AudioSessionNotificationBridge: AudioSessionEventSource, @unc
 }
 
 #if os(iOS)
-/// Applies spike receive-only session category/mode on device (playback + Bluetooth A2DP route eligibility).
+/// Applies spike receive-only session category/mode on device (playback; Bluetooth A2DP output routing is automatic for .playback, no explicit option).
 public final class AVAudioSessionReceivePlaybackActivator: AudioSessionActivating, @unchecked Sendable {
     private let session: AVAudioSession
 
@@ -102,7 +102,7 @@ public final class AVAudioSessionReceivePlaybackActivator: AudioSessionActivatin
 
     public func setReceivePlaybackActive(_ active: Bool) async throws {
         if active {
-            try session.setCategory(.playback, mode: .default, options: [.allowBluetoothA2DP])
+            try session.setCategory(.playback, mode: .default, options: [])
             try session.setActive(true, options: [])
         } else {
             try session.setActive(false, options: [.notifyOthersOnDeactivation])

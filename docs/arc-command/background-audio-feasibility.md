@@ -42,7 +42,7 @@ Official references (verified December 2026):
 | --- | --- | --- |
 | `AVAudioSession.Category.playback` | Primary category for listen-only repeater audio; continues with Ring/Silent switch and screen lock when background mode is set. | [playback category](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/playback) |
 | `AVAudioSession.Mode.default` | Default processing for playback (not VoIP `voiceChat`). | [AVAudioSession.Mode](https://developer.apple.com/documentation/avfaudio/avaudiosession/mode-swift.struct) |
-| `CategoryOptions.allowBluetoothA2DP` | Eligible Bluetooth stereo/headphone routes for **output** (lab adapter sets this). HFP input is **not** used in this spike. | [Category options](https://developer.apple.com/documentation/avfaudio/avaudiosession/categoryoptions) |
+| Bluetooth A2DP output | `.playback` routes to A2DP automatically; the lab adapter sets **no** category options. `allowBluetoothA2DP` is only for categories that support input (e.g. `playAndRecord`), so it is **not** used. HFP input is not used in this spike. Behavior must still be verified on a signed device (D5/D6). | [Category options](https://developer.apple.com/documentation/avfaudio/avaudiosession/categoryoptions) |
 | `UIBackgroundModes` → `audio` | Required Info.plist capability so playback continues after app backgrounds / lock screen. | [UIBackgroundModes](https://developer.apple.com/documentation/bundleresources/information-property-list/uibackgroundmodes) |
 | Interruption notifications | `AVAudioSession.interruptionNotification` — pause playout on `.began`, resume when `.ended` includes `.shouldResume`. | `AudioSessionNotificationBridge` in ClientSDK |
 | Route change notifications | `AVAudioSession.routeChangeNotification` — reconnect policy when headset/BT connects or drops. | Same bridge as above. |
@@ -63,7 +63,7 @@ Official references (verified December 2026):
 ### Bluetooth / headset routes
 
 - **Wired headphones:** Route change reason `newDeviceAvailable` / `oldDeviceUnavailable`.
-- **Bluetooth A2DP:** Enabled via `allowBluetoothA2DP` on `playback` category (output).
+- **Bluetooth A2DP:** `playback` routes to A2DP output automatically; no explicit category option is set (`allowBluetoothA2DP` applies to input-capable categories). Verify on device (D5/D6).
 - **Bluetooth HFP (hands-free mic):** Used with `playAndRecord` + `allowBluetoothHFP` — **disabled** in spike (no mic).
 
 ## Entitlements and capabilities

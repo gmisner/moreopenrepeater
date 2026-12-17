@@ -9,6 +9,7 @@ on:
       - "scripts/check-arc-workspaces.sh"
       - "scripts/check-arc-topology.sh"
       - "scripts/check-arc-diagnostics.sh"
+      - "scripts/check-arc-background-audio.sh"
       - ".github/workflows/arc-command-sdk.yml"
   push:
     branches: [main]
@@ -19,6 +20,7 @@ on:
       - "scripts/check-arc-workspaces.sh"
       - "scripts/check-arc-topology.sh"
       - "scripts/check-arc-diagnostics.sh"
+      - "scripts/check-arc-background-audio.sh"
       - ".github/workflows/arc-command-sdk.yml"
 
 permissions:
@@ -36,3 +38,4 @@ jobs:
           ./scripts/check-arc-topology.sh
           ./scripts/check-arc-diagnostics.sh
           ./scripts/check-arc-workspaces.sh
+          ./scripts/check-arc-background-audio.sh

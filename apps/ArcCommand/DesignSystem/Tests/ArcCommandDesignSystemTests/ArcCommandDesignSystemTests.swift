@@ -31,5 +31,4 @@ import Testing
     #expect(a == b)
 }
 
-// Snapshot / VoiceOver checks belong in Xcode UI tests on device simulators.
-// See README manual preview checklist when CI has no macOS runner.
+// VoiceOver / contrast CI audits: ./scripts/check-arc-a11y.sh and docs/apps/arc-command-a11y-matrix.md.

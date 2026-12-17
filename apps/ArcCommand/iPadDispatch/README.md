@@ -18,6 +18,7 @@ Shares **ArcCommandDesignSystem** components and **ArcCommandSDK** directory/ses
 
 ```bash
 ./scripts/check-arc-ipad-dispatch.sh
+./scripts/check-arc-a11y.sh
 ./scripts/check-arc-command-sdk.sh
 ```
 

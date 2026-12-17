@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - "apps/ArcCommand/ClientSDK/**"
+      - "apps/ArcCommand/LabHost/**"
       - "scripts/check-arc-command-sdk.sh"
+      - "scripts/check-arc-lab-host.sh"
       - "scripts/check-arc-history.sh"
       - "scripts/check-arc-workspaces.sh"
       - "scripts/check-arc-topology.sh"
@@ -15,7 +17,9 @@ on:
     branches: [main]
     paths:
       - "apps/ArcCommand/ClientSDK/**"
+      - "apps/ArcCommand/LabHost/**"
       - "scripts/check-arc-command-sdk.sh"
+      - "scripts/check-arc-lab-host.sh"
       - "scripts/check-arc-history.sh"
       - "scripts/check-arc-workspaces.sh"
       - "scripts/check-arc-topology.sh"
@@ -38,4 +42,5 @@ jobs:
           ./scripts/check-arc-topology.sh
           ./scripts/check-arc-diagnostics.sh
           ./scripts/check-arc-workspaces.sh
+          ./scripts/check-arc-lab-host.sh
           ./scripts/check-arc-background-audio.sh

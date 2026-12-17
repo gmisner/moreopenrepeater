@@ -52,7 +52,7 @@ GPIO write events are **never** proof of on-air transmission ([#221](../AGENTS.m
 | --- | --- | --- |
 | Message shapes, screening, idempotency | `SimulatedCorePTTArbiter`, `MockArcCommandHub`, SDK tests | N/A |
 | Hold-to-talk UX, lease renew cadence | `ArcPTTHoldController`, Operator/iPad shells | Human factors |
-| External PTT accessory ingress (lab) | `ArcExternalPTTHoldBridge`, [external-ptt-accessory-lab.md](external-ptt-accessory-lab.md) | BLE/HID bench ([#538](https://github.com/gmisner/moreopenrepeater/issues/538)) |
+| External PTT accessory ingress (lab) | `ArcExternalPTTHoldBridge` + `accessory.ptt.lab` capability, [external-ptt-accessory-lab.md](external-ptt-accessory-lab.md) | Signed iPhone + HID/BLE bench ([#538](https://github.com/gmisner/moreopenrepeater/issues/538)) |
 | RF unkey latency under load | Time-modeled in tests only | #530 follow-on with carrier evidence |
 | Multi-site / cross-hub arbitration | **Out of scope** | ADR 0018 multi-hub rules |
 

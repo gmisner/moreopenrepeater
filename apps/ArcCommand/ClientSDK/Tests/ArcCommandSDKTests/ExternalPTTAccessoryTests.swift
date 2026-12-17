@@ -113,6 +113,75 @@ import Testing
     }
 }
 
+@Test @MainActor func accessoryDuplicatePressDebounced() async throws {
+    let lab = try await externalPTTConnectedLab()
+    await lab.accessory.simulatePress()
+    #expect(lab.store.snapshot.ptt == .requesting)
+    await lab.accessory.simulatePress()
+    #expect(lab.bridge.lastPressRejected)
+    await lab.accessory.simulateRelease()
+    try await externalPTTPumpUntilReleased(lab)
+}
+
+@Test @MainActor func accessoryPressRejectedWithoutDeclaredCapability() async throws {
+    let lab = try await externalPTTConnectedLab()
+    lab.bridge.updatePolicy(ArcExternalPTTAccessoryPolicy(capabilities: ArcExternalPTTAccessoryCapabilities(enabled: false)))
+    await lab.accessory.simulatePress()
+    #expect(lab.bridge.lastPressRejected)
+    #expect(lab.store.snapshot.ptt == .idle)
+}
+
+@Test @MainActor func accessoryPressRejectedInBackground() async throws {
+    let lab = try await externalPTTConnectedLab()
+    lab.bridge.updatePolicy(
+        ArcExternalPTTAccessoryPolicy(
+            capabilities: .labMockEnabled,
+            isApplicationForeground: { false }
+        )
+    )
+    await lab.accessory.simulatePress()
+    #expect(lab.bridge.lastPressRejected)
+    #expect(lab.store.snapshot.ptt == .idle)
+}
+
+@Test @MainActor func accessoryAudioActivationDoesNotRequestGrant() async throws {
+    let lab = try await externalPTTConnectedLab()
+    await lab.accessory.simulateAudioSessionActivated()
+    #expect(lab.store.snapshot.ptt == .idle)
+    await lab.accessory.simulatePress()
+    #expect(lab.store.snapshot.ptt == .requesting)
+}
+
+@Test @MainActor func accessorySessionChangeRequiresReleaseBeforeFreshPress() async throws {
+    let lab = try await externalPTTConnectedLab()
+    await lab.accessory.simulatePress()
+    try await externalPTTPumpUntilGranted(lab)
+    await lab.bridge.notifyProfileOrSessionChanged()
+    try await externalPTTPumpUntilReleased(lab)
+    #expect(lab.bridge.isArmedForFreshPress == false)
+    await lab.accessory.simulatePress()
+    #expect(lab.bridge.lastPressRejected)
+    await lab.accessory.simulateRelease()
+    #expect(lab.bridge.isArmedForFreshPress)
+    await lab.accessory.simulatePress()
+    try await externalPTTPumpUntilGranted(lab)
+}
+
+@Test @MainActor func accessoryRevokeEndsIntentUntilRelease() async throws {
+    let lab = try await externalPTTConnectedLab()
+    await lab.accessory.simulatePress()
+    try await externalPTTPumpUntilGranted(lab)
+    try await lab.hub.revokeActiveTransmitGrant(now: lab.now())
+    try await LabSignalingTestPump.step(hub: lab.hub, coordinator: lab.coordinator, now: lab.now())
+    await lab.bridge.notifyTransmitRevoked()
+    #expect(lab.bridge.isArmedForFreshPress == false)
+    await lab.accessory.simulatePress()
+    #expect(lab.bridge.lastPressRejected)
+    await lab.accessory.simulateRelease()
+    await lab.accessory.simulatePress()
+    try await externalPTTPumpUntilGranted(lab)
+}
+
 // MARK: - Lab helpers
 
 private struct ExternalPTTLab {
@@ -171,6 +240,7 @@ private func externalPTTConnectedLab() async throws -> ExternalPTTLab {
         feedback: feedback,
         now: now
     )
+    bridge.applyHubCapabilities(template.capabilities)
     let accessory = ArcLabExternalPTTAccessory(bridge: bridge)
     return ExternalPTTLab(
         hub: hub,

@@ -22,4 +22,16 @@ public final class ArcLabExternalPTTAccessory {
     public func simulateDisconnect() async {
         await bridge.handle(.accessoryLinkLost)
     }
+
+    public func simulateAudioRouteLoss() async {
+        await bridge.handle(.audioRouteLost)
+    }
+
+    public func simulateApplicationSuspended() async {
+        await bridge.handle(.applicationSuspended)
+    }
+
+    public func simulateAudioSessionActivated() async {
+        await bridge.handle(.audioSessionActivated)
+    }
 }

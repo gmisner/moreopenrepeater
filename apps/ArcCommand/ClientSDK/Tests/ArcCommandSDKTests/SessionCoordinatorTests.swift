@@ -190,6 +190,16 @@ private actor ScriptedHandshakeTransport: ArcSignalingTransport {
         blockReceive = true
     }
 
+    func labAbortBlockedReceive() {
+        let waiters = releaseWaiters
+        releaseWaiters.removeAll()
+        blockReceive = false
+        inbound.removeAll()
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
     func send(_ data: Data) async throws {
         guard case .clientHello(let hello) = try ArcCommandMessageCodec.parse(data: data) else { return }
         var welcome = template
@@ -549,4 +559,140 @@ func staleHandshakeAttemptDoesNotReleaseNewerIngressOwnership() async throws {
 private func handshakeWallSleep(seconds: TimeInterval) async {
     guard seconds > 0 else { return }
     try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+}
+
+private actor FreshSocketPerConnectTransport: ArcSignalingTransport {
+    let template: HubWelcome
+    var first: ScriptedHandshakeTransport?
+    var current: ScriptedHandshakeTransport?
+
+    init(template: HubWelcome) { self.template = template }
+
+    func connect(url: URL, options: ArcSignalingConnectOptions) async throws {
+        let newSocket = ScriptedHandshakeTransport(template: template)
+        if first == nil {
+            first = newSocket
+            await newSocket.labArmReceiveBlock()
+        }
+        current = newSocket
+        try await newSocket.connect(url: url, options: options)
+    }
+
+    func disconnect() async {
+        let old = current
+        current = nil
+        await old?.disconnect()
+    }
+
+    func send(_ data: Data) async throws { try await current?.send(data) }
+
+    func receive() async throws -> Data {
+        guard let socket = current else { throw ArcSessionError.transportTimeout }
+        return try await socket.receive()
+    }
+
+    func firstReadCount() async -> Int { await first?.readCount ?? 0 }
+    func currentReadCount() async -> Int { await current?.readCount ?? 0 }
+    func releaseFirstSocketBlockedReceive() async { await first?.labReleaseBlockedReceive() }
+    func abortFirstSocketBlockedReceive() async { await first?.labAbortBlockedReceive() }
+}
+
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func freshConnectionUnaffectedByRetiredParkedReceive() async throws {
+    let data = try loadFixture("arc_command_hub_welcome.json")
+    guard case .hubWelcome(let template) = try ArcCommandMessageCodec.parse(data: data) else { return }
+    let store = ArcSessionStateStore()
+    let transport = FreshSocketPerConnectTransport(template: template)
+    let coordinator = ArcSessionCoordinator(
+        configuration: ArcSessionConfiguration(
+            hubBaseURL: URL(string: "https://hub.example-club")!,
+            selectedHubID: template.hubID,
+            clientInstallID: "d4e5f60718293a4b5c6d7e8f901234ab",
+            sessionBootID: "sessboot0000000000000000000006",
+            oidc: OIDCConfiguration(
+                issuer: URL(string: "https://auth.example-club/realms/mor")!,
+                clientID: "arc-command-ios",
+                redirectURI: URL(string: "com.mor.arccommand:/oauth")!
+            )
+        ),
+        store: store,
+        directoryStore: ArcDirectoryStore(),
+        discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
+            hubID: template.hubID,
+            signalingURL: URL(string: "wss://generic.local/signaling")!,
+            oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
+        )),
+        signaling: transport,
+        now: { ArcCommandDates.parse("2026-12-14T20:01:00Z")! },
+        scheduleDelay: { interval in
+            await handshakeWallSleep(seconds: interval)
+        },
+        signalingHandshakeTimeoutSeconds: 0.5
+    )
+    let oldAttempt = Task { try await coordinator.connect() }
+    for _ in 0..<80 {
+        if await transport.firstReadCount() == 1 { break }
+        try await Task.sleep(for: .milliseconds(2))
+    }
+    #expect(await transport.firstReadCount() == 1)
+    await coordinator.disconnect()
+    try await coordinator.connect()
+    #expect(await transport.currentReadCount() == 2)
+    #expect(store.snapshot.phase == .active)
+    let tokenBeforeLate = store.snapshot.sessionLeaseToken
+    await transport.releaseFirstSocketBlockedReceive()
+    _ = await oldAttempt.result
+    #expect(store.snapshot.phase == .active)
+    #expect(store.snapshot.sessionLeaseToken == tokenBeforeLate)
+    await coordinator.disconnect()
+}
+
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func retiredLateReceiveErrorDoesNotPoisonActiveConnection() async throws {
+    let data = try loadFixture("arc_command_hub_welcome.json")
+    guard case .hubWelcome(let template) = try ArcCommandMessageCodec.parse(data: data) else { return }
+    let store = ArcSessionStateStore()
+    let transport = FreshSocketPerConnectTransport(template: template)
+    let coordinator = ArcSessionCoordinator(
+        configuration: ArcSessionConfiguration(
+            hubBaseURL: URL(string: "https://hub.example-club")!,
+            selectedHubID: template.hubID,
+            clientInstallID: "d4e5f60718293a4b5c6d7e8f901234ab",
+            sessionBootID: "sessboot0000000000000000000007",
+            oidc: OIDCConfiguration(
+                issuer: URL(string: "https://auth.example-club/realms/mor")!,
+                clientID: "arc-command-ios",
+                redirectURI: URL(string: "com.mor.arccommand:/oauth")!
+            )
+        ),
+        store: store,
+        directoryStore: ArcDirectoryStore(),
+        discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
+            hubID: template.hubID,
+            signalingURL: URL(string: "wss://generic-retry.local/signaling")!,
+            oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
+        )),
+        signaling: transport,
+        now: { ArcCommandDates.parse("2026-12-14T20:01:00Z")! },
+        scheduleDelay: { interval in
+            await handshakeWallSleep(seconds: interval)
+        },
+        signalingHandshakeTimeoutSeconds: 0.5
+    )
+    let oldAttempt = Task { try await coordinator.connect() }
+    for _ in 0..<80 {
+        if await transport.firstReadCount() == 1 { break }
+        try await Task.sleep(for: .milliseconds(2))
+    }
+    await coordinator.disconnect()
+    try await coordinator.connect()
+    #expect(store.snapshot.phase == .active)
+    let tokenBeforeLate = store.snapshot.sessionLeaseToken
+    await transport.abortFirstSocketBlockedReceive()
+    _ = await oldAttempt.result
+    #expect(store.snapshot.phase == .active)
+    #expect(store.snapshot.sessionLeaseToken == tokenBeforeLate)
+    await coordinator.disconnect()
 }

@@ -42,10 +42,10 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     private var signalingHandshakeEpoch: UInt64 = 0
     private var pendingHandshakeWelcome: HubWelcome?
     private var signalingHandshakeTerminalDenied = false
-    /// Single-slot buffer for a generic `receive()` that finishes after a deadline race lost.
-    private var handshakePendingReceiveData: Data?
-    /// Attempt owning a generic `receive()` still parked in the transport (at most one).
-    private var handshakeOutstandingReceiveAttemptID: UInt64?
+    /// Bumped when recycling signaling (disconnect / pre-connect) to retire parked generic reads.
+    private var signalingConnectionGeneration: UInt64 = 0
+    private var handshakeOutstandingReceive: HandshakeReceiveScope?
+    private var handshakePendingReceive: HandshakePendingReceive?
     private let now: @Sendable () -> Date
     private let scheduleDelay: @Sendable (TimeInterval) async -> Void
     private let signalingHandshakeTimeoutSeconds: TimeInterval
@@ -154,6 +154,8 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             throw ArcSessionError.authFailed
         }
 
+        await recycleSignalingTransportBeforeHandshakeConnect()
+
         let handshakeAttemptID = beginSignalingHandshakeAttempt()
         defer { endSignalingHandshakeAttempt(handshakeAttemptID) }
 
@@ -195,6 +197,8 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         signalingHandshakeIngressActive = false
         pendingHandshakeWelcome = nil
         signalingHandshakeTerminalDenied = false
+        signalingConnectionGeneration &+= 1
+        retireAbandonedHandshakeReceiveState()
         inboundQueue.removeAll()
         if let labTransport = signaling as? InMemorySignalingTransport {
             await labTransport.resetLink()
@@ -359,14 +363,28 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         return attemptID
     }
 
+    private func recycleSignalingTransportBeforeHandshakeConnect() async {
+        await signaling.disconnect()
+        signalingConnectionGeneration &+= 1
+        retireAbandonedHandshakeReceiveState()
+    }
+
+    private func retireAbandonedHandshakeReceiveState() {
+        handshakeOutstandingReceive = nil
+        handshakePendingReceive = nil
+    }
+
     private func endSignalingHandshakeAttempt(_ attemptID: UInt64) {
-        guard handshakeIngressOwnerAttemptID == attemptID else { return }
-        handshakeIngressOwnerAttemptID = 0
-        signalingHandshakeIngressActive = false
-        if handshakeOutstandingReceiveAttemptID == attemptID {
-            handshakeOutstandingReceiveAttemptID = nil
+        if handshakeIngressOwnerAttemptID == attemptID {
+            handshakeIngressOwnerAttemptID = 0
+            signalingHandshakeIngressActive = false
         }
-        handshakePendingReceiveData = nil
+        if handshakeOutstandingReceive?.attemptID == attemptID {
+            handshakeOutstandingReceive = nil
+        }
+        if handshakePendingReceive?.scope.attemptID == attemptID {
+            handshakePendingReceive = nil
+        }
     }
 
     private func assertHandshakeAttemptActive(_ attemptID: UInt64) throws {
@@ -377,18 +395,39 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         }
     }
 
-    private func handleLateHandshakeReceive(_ data: Data, attemptID: UInt64) {
-        if handshakeOutstandingReceiveAttemptID == attemptID {
-            handshakeOutstandingReceiveAttemptID = nil
+    private func clearHandshakeOutstandingIfMatches(_ scope: HandshakeReceiveScope) {
+        if handshakeOutstandingReceive == scope {
+            handshakeOutstandingReceive = nil
         }
+    }
+
+    private func handshakeOutstandingBlocksIngress() -> Bool {
+        guard let outstanding = handshakeOutstandingReceive else { return false }
+        return outstanding.connectionGeneration == signalingConnectionGeneration
+    }
+
+    private func takeHandshakePendingReceive(for attemptID: UInt64) -> Data? {
+        guard let pending = handshakePendingReceive,
+              pending.scope.connectionGeneration == signalingConnectionGeneration,
+              pending.scope.attemptID == attemptID
+        else {
+            return nil
+        }
+        handshakePendingReceive = nil
+        return pending.data
+    }
+
+    private func handleLateHandshakeReceive(_ data: Data, scope: HandshakeReceiveScope) {
+        clearHandshakeOutstandingIfMatches(scope)
         guard signalingHandshakeIngressActive,
-              handshakeIngressOwnerAttemptID == attemptID,
-              signalingHandshakeEpoch == attemptID
+              handshakeIngressOwnerAttemptID == scope.attemptID,
+              signalingHandshakeEpoch == scope.attemptID,
+              scope.connectionGeneration == signalingConnectionGeneration
         else {
             return
         }
-        guard handshakePendingReceiveData == nil else { return }
-        handshakePendingReceiveData = data
+        guard handshakePendingReceive == nil else { return }
+        handshakePendingReceive = HandshakePendingReceive(scope: scope, data: data)
     }
 
     private func receiveSignalingAwaitingWithDeadline(
@@ -397,11 +436,10 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         logicalDeadline: Date
     ) async throws -> Data {
         try assertHandshakeAttemptActive(attemptID)
-        if let pending = handshakePendingReceiveData {
-            handshakePendingReceiveData = nil
+        if let pending = takeHandshakePendingReceive(for: attemptID) {
             return pending
         }
-        guard handshakeOutstandingReceiveAttemptID == nil else {
+        guard !handshakeOutstandingBlocksIngress() else {
             throw ArcSessionError.transportTimeout
         }
         let remaining = min(
@@ -411,7 +449,11 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         if remaining <= 0 {
             throw ArcSessionError.transportTimeout
         }
-        handshakeOutstandingReceiveAttemptID = attemptID
+        let scope = HandshakeReceiveScope(
+            connectionGeneration: signalingConnectionGeneration,
+            attemptID: attemptID
+        )
+        handshakeOutstandingReceive = scope
         return try await withCheckedThrowingContinuation { continuation in
             let gate = HandshakeReceiveFirstWinsGate(continuation: continuation)
             let timerTask = Task { @MainActor in
@@ -425,15 +467,15 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                     let data = try await self.signaling.receive()
                     if gate.complete(with: .success(data)) {
                         timerTask.cancel()
-                        self.handshakeOutstandingReceiveAttemptID = nil
+                        self.clearHandshakeOutstandingIfMatches(scope)
                     } else {
-                        self.handleLateHandshakeReceive(data, attemptID: attemptID)
+                        self.handleLateHandshakeReceive(data, scope: scope)
                     }
                 } catch {
                     if gate.complete(with: .failure(error)) {
                         timerTask.cancel()
-                        self.handshakeOutstandingReceiveAttemptID = nil
                     }
+                    self.clearHandshakeOutstandingIfMatches(scope)
                 }
             }
         }
@@ -446,14 +488,13 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     ) async throws -> Bool {
         try assertHandshakeAttemptActive(attemptID)
         let data: Data?
-        if let pending = handshakePendingReceiveData {
-            handshakePendingReceiveData = nil
+        if let pending = takeHandshakePendingReceive(for: attemptID) {
             data = pending
         } else if let nonblocking = await receiveSignalingNonblocking() {
             data = nonblocking
         } else if signaling is InMemorySignalingTransport || signaling is LabInstrumentedSignalingTransport {
             return false
-        } else if handshakeOutstandingReceiveAttemptID != nil {
+        } else if handshakeOutstandingBlocksIngress() {
             return false
         } else {
             do {
@@ -776,6 +817,16 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             }
         }
     }
+}
+
+private struct HandshakeReceiveScope: Equatable {
+    var connectionGeneration: UInt64
+    var attemptID: UInt64
+}
+
+private struct HandshakePendingReceive {
+    var scope: HandshakeReceiveScope
+    var data: Data
 }
 
 private final class HandshakeReceiveFirstWinsGate: @unchecked Sendable {

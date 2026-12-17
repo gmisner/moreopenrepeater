@@ -167,6 +167,18 @@ private func parseUTC(_ raw: String) -> Date {
   #expect(ArcWatchTransmitRelayPolicy.relayViolation(in: snapshotSafe) == nil)
 }
 
+@Test @MainActor func disabledEligibilityFailClosed() {
+  let arbiter = SimulatedCorePTTArbiter()
+  let watch = ArcWatchMockPTTCoordinator(
+    arbiter: arbiter,
+    configuration: .init(channelID: "site_27175.main", hubGrantSessionKey: "watch:lease-a")
+  )
+  watch.setEligibility(.disabled)
+  watch.pressBegan()
+  #expect(watch.phase == .idle)
+  #expect(arbiter.activeGrantSnapshot(now: Date()) == nil)
+}
+
 @Test func handsetContentionBusyWhenWatchHoldsGrant() {
   let clock = ManualClock(start: parseUTC("2026-12-17T20:00:00Z"))
   let arbiter = SimulatedCorePTTArbiter()

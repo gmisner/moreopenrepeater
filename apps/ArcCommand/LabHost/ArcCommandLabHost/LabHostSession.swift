@@ -64,14 +64,7 @@ enum LabHostMockHub {
         let directoryStore = session.directoryStore
         let instant = Date()
 
-        async let connectWork: Void = coordinator.connect()
-        try await OperatorLabEnvironment.pumpHub(
-            hub,
-            coordinator: coordinator,
-            until: { sessionStore.snapshot.sessionLeaseToken != nil },
-            now: instant
-        )
-        try await connectWork
+        try await OperatorLabEnvironment.connectMockHub(session: session, now: instant)
         if let welcome = sessionStore.snapshot.welcome {
             monitorController?.applyHubCapabilities(welcome.capabilities)
         }

@@ -16,6 +16,13 @@ public final class MockArcCommandHub: @unchecked Sendable {
     private var channelStates: [String: ChannelState]
     private var topologyTelemetry: ArcHubTopologyTelemetry?
     private var seq = 0
+    public var labHandshakeOmitSessionLeaseGrant = false
+    public var labHandshakeInjectLeaseDeniedAfterHello = false
+    public var labHandshakeEmitStaleLeaseBeforeCurrent = false
+    /// When set, hub waits at the initial lease grant until the gate resumes (lab/tests).
+    public var labHandshakeLeaseHoldGate: LabHandshakeLeaseHoldGate?
+    private var labDeferredInitialLeaseHelloRequestID: String?
+    private var labDeferredInitialLeaseHelloBootID: String?
 
     public init(
         welcomeTemplate: HubWelcome,
@@ -88,6 +95,51 @@ public final class MockArcCommandHub: @unchecked Sendable {
         return true
     }
 
+    /// Drains at most one client→hub message when already queued (no blocking wait).
+    @discardableResult
+    public func runOnceIfPending(now: Date) async throws -> Bool {
+        guard let data = await transport.receiveNonblocking() else {
+            return false
+        }
+        let message = try ArcCommandMessageCodec.parse(data: data)
+        switch message {
+        case .clientHello(let hello):
+            try await handleHello(hello, now: now)
+        case .sessionHeartbeat(let hb):
+            _ = leases.heartbeat(token: hb.leaseToken, now: now)
+        case .directorySubscribe(let sub):
+            try await handleDirectorySubscribe(sub, now: now)
+        case .txRequest(let req):
+            try await handleTxRequest(req, now: now)
+        case .txLeaseRenew(let renew):
+            _ = txLeases.renew(grantID: renew.grantID, now: now)
+        case .txRelease(let release):
+            txLeases.release(grantID: release.grantID)
+            seq += 1
+            let decision = TxDecision(
+                kind: TxDecision.kind,
+                header: MessageHeader(
+                    schemaVersion: ArcCommandConstants.schemaVersion,
+                    messageID: "txdec\(String(format: "%04d", seq))",
+                    emittedAt: now,
+                    bootID: welcomeTemplate.header.bootID,
+                    seq: seq,
+                    source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock"),
+                    requestID: release.header.messageID
+                ),
+                status: .released,
+                grantID: release.grantID,
+                txLeaseExpiresAt: nil,
+                txLeaseRenewalSeconds: nil,
+                error: nil
+            )
+            try await transport.send(ArcCommandMessageCodec.encode(.txDecision(decision)))
+        default:
+            break
+        }
+        return true
+    }
+
     private func handleHello(_ hello: ClientHello, now: Date) async throws {
         guard hello.selectedHubID == welcomeTemplate.hubID else {
             return
@@ -103,6 +155,45 @@ public final class MockArcCommandHub: @unchecked Sendable {
         welcome.header.requestID = hello.header.messageID
         try await transport.send(ArcCommandMessageCodec.encode(.hubWelcome(welcome)))
 
+        if labHandshakeEmitStaleLeaseBeforeCurrent {
+            try await labSendSessionLeaseGrant(
+                requestID: "stale-previous-hello-request",
+                helloBootID: welcome.header.bootID,
+                now: now
+            )
+        }
+        if labHandshakeInjectLeaseDeniedAfterHello {
+            try await labSendSessionLeaseDenied(requestID: hello.header.messageID, now: now)
+            return
+        }
+        if !labHandshakeOmitSessionLeaseGrant {
+            if let labHandshakeLeaseHoldGate {
+                labDeferredInitialLeaseHelloRequestID = hello.header.messageID
+                labDeferredInitialLeaseHelloBootID = welcome.header.bootID
+                await labHandshakeLeaseHoldGate.signalHoldPointReached()
+                return
+            }
+            try await sendInitialSessionLeaseGrant(
+                requestID: hello.header.messageID,
+                helloBootID: welcome.header.bootID,
+                now: now
+            )
+        }
+    }
+
+    /// Delivers a deferred initial lease after `LabHandshakeLeaseHoldGate.resume()`.
+    public func labDeliverDeferredInitialSessionLeaseGrant(now: Date) async throws {
+        guard let requestID = labDeferredInitialLeaseHelloRequestID,
+              let bootID = labDeferredInitialLeaseHelloBootID
+        else {
+            return
+        }
+        labDeferredInitialLeaseHelloRequestID = nil
+        labDeferredInitialLeaseHelloBootID = nil
+        try await sendInitialSessionLeaseGrant(requestID: requestID, helloBootID: bootID, now: now)
+    }
+
+    private func sendInitialSessionLeaseGrant(requestID: String, helloBootID: String, now: Date) async throws {
         seq += 1
         let grant = SessionLeaseGrant(
             kind: SessionLeaseGrant.kind,
@@ -110,16 +201,17 @@ public final class MockArcCommandHub: @unchecked Sendable {
                 schemaVersion: ArcCommandConstants.schemaVersion,
                 messageID: "lease\(String(format: "%04d", seq))",
                 emittedAt: now,
-                bootID: welcome.header.bootID,
+                bootID: helloBootID,
                 seq: seq,
-                source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock")
+                source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock"),
+                requestID: requestID
             ),
             leaseToken: "lease_token_abc123def456ghi789",
             expiresAt: now.addingTimeInterval(ArcCommandConstants.sessionLeaseWallSeconds),
             scopes: Array(sessionGrantScopes),
             renewable: true,
-            heartbeatIntervalSeconds: welcome.heartbeatIntervalSeconds,
-            sessionLeaseWallSeconds: welcome.sessionLeaseWallSeconds
+            heartbeatIntervalSeconds: welcomeTemplate.heartbeatIntervalSeconds,
+            sessionLeaseWallSeconds: welcomeTemplate.sessionLeaseWallSeconds
         )
         leases.grant(
             token: grant.leaseToken,
@@ -128,6 +220,57 @@ public final class MockArcCommandHub: @unchecked Sendable {
             now: now
         )
         try await transport.send(ArcCommandMessageCodec.encode(.sessionLeaseGrant(grant)))
+    }
+
+    public func labSendSessionLeaseGrant(
+        requestID: String,
+        helloBootID: String,
+        now: Date
+    ) async throws {
+        seq += 1
+        let grant = SessionLeaseGrant(
+            kind: SessionLeaseGrant.kind,
+            header: MessageHeader(
+                schemaVersion: ArcCommandConstants.schemaVersion,
+                messageID: "lease\(String(format: "%04d", seq))",
+                emittedAt: now,
+                bootID: helloBootID,
+                seq: seq,
+                source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock"),
+                requestID: requestID
+            ),
+            leaseToken: "lease_token_stale_\(String(format: "%04d", seq))",
+            expiresAt: now.addingTimeInterval(ArcCommandConstants.sessionLeaseWallSeconds),
+            scopes: Array(sessionGrantScopes),
+            renewable: true,
+            heartbeatIntervalSeconds: welcomeTemplate.heartbeatIntervalSeconds,
+            sessionLeaseWallSeconds: welcomeTemplate.sessionLeaseWallSeconds
+        )
+        leases.grant(
+            token: grant.leaseToken,
+            expiresAt: grant.expiresAt,
+            scopes: Set(grant.scopes),
+            now: now
+        )
+        try await transport.send(ArcCommandMessageCodec.encode(.sessionLeaseGrant(grant)))
+    }
+
+    public func labSendSessionLeaseDenied(requestID: String, now: Date) async throws {
+        seq += 1
+        let denied = SessionLeaseDenied(
+            kind: SessionLeaseDenied.kind,
+            header: MessageHeader(
+                schemaVersion: ArcCommandConstants.schemaVersion,
+                messageID: "leasedenied\(String(format: "%04d", seq))",
+                emittedAt: now,
+                bootID: welcomeTemplate.header.bootID,
+                seq: seq,
+                source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock"),
+                requestID: requestID
+            ),
+            error: StructuredError(code: "lease.denied", message: "Session lease denied (lab).", retryable: false)
+        )
+        try await transport.send(ArcCommandMessageCodec.encode(.sessionLeaseDenied(denied)))
     }
 
     private func handleDirectorySubscribe(_ sub: DirectorySubscribe, now: Date) async throws {

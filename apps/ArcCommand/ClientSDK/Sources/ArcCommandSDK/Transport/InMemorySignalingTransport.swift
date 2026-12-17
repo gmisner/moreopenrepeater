@@ -66,7 +66,19 @@ public final class InMemorySignalingTransport: ArcSignalingTransport, @unchecked
         throw ArcSessionError.transportTimeout
     }
 
-    public func disconnect() async {}
+    /// Drains the role's inbound queue without waiting (lab/tests).
+    public func receiveNonblocking() async -> Data? {
+        await link.receive(role: role)
+    }
+
+    public func disconnect() async {
+        await link.reset()
+    }
+
+    /// Clears queued lab signaling without touching bearer state.
+    public func resetLink() async {
+        await link.reset()
+    }
 }
 
 public struct StaticDiscoveryClient: HTTPSDiscoveryClient {

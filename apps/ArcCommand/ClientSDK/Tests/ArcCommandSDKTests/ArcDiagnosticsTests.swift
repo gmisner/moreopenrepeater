@@ -174,13 +174,13 @@ import Testing
     )
     coordinator.diagnosticsCollector = collector
     let now = ArcCommandDates.parse("2026-12-14T20:01:00Z")!
-    async let connectResult: Void = coordinator.connect()
-    for _ in 0..<120 {
-        _ = try await hub.runOnce(now: now)
-        if store.snapshot.sessionLeaseToken != nil { break }
-        try await Task.sleep(for: .milliseconds(5))
-    }
-    try await connectResult
+    try await LabSignalingHandshakePump.connectSession(
+        hub: hub,
+        coordinator: coordinator,
+        store: store,
+        directoryStore: directoryStore,
+        now: now
+    )
     #expect(collector.snapshot.signalingLatencyMs.availability == .unavailable)
     instrumented.simulation = LabInstrumentedSignalingTransport.Simulation(
         oneWayLatencyMs: 5,

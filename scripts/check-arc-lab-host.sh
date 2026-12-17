@@ -10,7 +10,7 @@ if ! command -v xcodebuild >/dev/null 2>&1; then
 fi
 
 DESTINATION="${ARC_LAB_HOST_DESTINATION:-generic/platform=iOS Simulator}"
-DERIVED="${TMPDIR:-/tmp}/arc-lab-host-derived"
+DERIVED="${ARC_LAB_HOST_DERIVED_DATA:-${TMPDIR:-/tmp}/arc-lab-host-derived-$$}"
 
 echo "==> ArcCommandLabHost: xcodebuild (CODE_SIGNING_ALLOWED=NO, destination=${DESTINATION})"
 xcodebuild \

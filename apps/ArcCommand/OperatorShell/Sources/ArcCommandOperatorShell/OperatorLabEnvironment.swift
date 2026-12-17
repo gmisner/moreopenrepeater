@@ -66,13 +66,28 @@ public enum OperatorLabEnvironment {
         _ hub: MockArcCommandHub,
         coordinator: ArcSessionCoordinator,
         until predicate: @escaping () -> Bool,
-        now: Date
+        now: Date,
+        maxSteps: Int = 4096
     ) async throws {
-        for _ in 0..<120 {
-            if predicate() { return }
-            _ = try await hub.runOnce(now: now)
-            try? await coordinator.ingestInbound()
-            try await Task.sleep(for: .milliseconds(5))
+        try await LabSignalingHandshakePump.pumpUntil(hub: hub, coordinator: coordinator, now: now, maxSteps: maxSteps) {
+            predicate()
         }
+    }
+
+    public static func connectMockHub(
+        session: Session,
+        now: Date,
+        channelID: String = "site_27175.main"
+    ) async throws {
+        let coordinator = session.coordinator
+        let hub = session.hub
+        try await LabSignalingHandshakePump.connectSession(
+            hub: hub,
+            coordinator: coordinator,
+            store: session.sessionStore,
+            directoryStore: session.directoryStore,
+            now: now,
+            channelID: channelID
+        )
     }
 }

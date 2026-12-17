@@ -241,15 +241,16 @@ public final class OperatorDashboardViewModel {
         guard let coordinator, let hub else { return }
         destinationError = nil
         let instant = now()
-        async let connectWork: Void = coordinator.connect()
         do {
-            try await OperatorLabEnvironment.pumpHub(
-                hub,
-                coordinator: coordinator,
-                until: { self.sessionStore.snapshot.sessionLeaseToken != nil },
+            try await OperatorLabEnvironment.connectMockHub(
+                session: OperatorLabEnvironment.Session(
+                    coordinator: coordinator,
+                    hub: hub,
+                    sessionStore: sessionStore,
+                    directoryStore: directoryStore
+                ),
                 now: instant
             )
-            try await connectWork
             if let welcome = sessionStore.snapshot.welcome {
                 monitorController.applyHubCapabilities(welcome.capabilities)
             }

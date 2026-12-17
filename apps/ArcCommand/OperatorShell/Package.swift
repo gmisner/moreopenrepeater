@@ -18,6 +18,7 @@ let package = Package(
     dependencies: [
         .package(path: "../ClientSDK"),
         .package(path: "../DesignSystem"),
+        .package(path: "../WatchCompanion"),
     ],
     targets: [
         .target(
@@ -25,6 +26,7 @@ let package = Package(
             dependencies: [
                 .product(name: "ArcCommandSDK", package: "ClientSDK"),
                 .product(name: "ArcCommandDesignSystem", package: "DesignSystem"),
+                .product(name: "ArcCommandWatchCompanion", package: "WatchCompanion"),
             ],
             swiftSettings: [
                 .enableUpcomingFeature("StrictConcurrency"),

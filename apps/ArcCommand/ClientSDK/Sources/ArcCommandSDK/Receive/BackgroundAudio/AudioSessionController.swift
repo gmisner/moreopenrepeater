@@ -11,6 +11,7 @@ public final class AudioSessionController {
     private let session: any AudioSessionActivating
     private var eventSource: (any AudioSessionEventSource)?
     private weak var receiveEngine: ReceiveAudioEngine?
+    private var receivesInBackground = false
 
     public init(
         session: any AudioSessionActivating,
@@ -54,11 +55,13 @@ public final class AudioSessionController {
     public func beginReceivePlayback(background: Bool) async throws {
         _ = try requestMode(.playbackReceiveOnly)
         try await session.setReceivePlaybackActive(true)
+        receivesInBackground = background
         lifecycle = background ? .receivingBackground : .receivingForeground
     }
 
     public func endReceivePlayback() async throws {
         try await session.setReceivePlaybackActive(false)
+        receivesInBackground = false
         lifecycle = .inactive
     }
 
@@ -76,11 +79,12 @@ public final class AudioSessionController {
             return
         }
         await resumeReceivePipeline(kind: .sessionSuspended)
-        lifecycle = .receivingForeground
     }
 
     /// Test seam and notification adapter entry point.
     public func ingest(_ event: AudioSessionNormalizedEvent) async {
+        // Receive was never started (or is disabled/ended): system audio events must not wake the engine.
+        guard lifecycle != .inactive, lifecycle != .explicitlyDisabled else { return }
         switch event {
         case .interruptionBegan:
             telemetry.interruptionCount += 1
@@ -113,7 +117,7 @@ public final class AudioSessionController {
         _ = kind
         telemetry.resumeCount += 1
         if lifecycle == .interrupted || lifecycle == .suspendedForRouteChange || lifecycle == .waitingForWSSReconnect {
-            lifecycle = .receivingForeground
+            lifecycle = receivesInBackground ? .receivingBackground : .receivingForeground
         }
     }
 

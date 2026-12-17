@@ -45,8 +45,8 @@ Official references (verified December 2026):
 | `CategoryOptions.allowBluetoothA2DP` | Eligible Bluetooth stereo/headphone routes for **output** (lab adapter sets this). HFP input is **not** used in this spike. | [Category options](https://developer.apple.com/documentation/avfaudio/avaudiosession/categoryoptions) |
 | `UIBackgroundModes` → `audio` | Required Info.plist capability so playback continues after app backgrounds / lock screen. | [UIBackgroundModes](https://developer.apple.com/documentation/bundleresources/information-property-list/uibackgroundmodes) |
 | Interruption notifications | `AVAudioSession.interruptionNotification` — pause playout on `.began`, resume when `.ended` includes `.shouldResume`. | `AudioSessionNotificationBridge` in ClientSDK |
-| Route change notifications | `AVAudioSession.routeChangeNotification` — reconnect policy when headset/BT connects or drops. |同上 |
-| Media services reset | `AVAudioSession.mediaServicesWereResetNotification` — re-activate session and resume receive policy. |同上 |
+| Route change notifications | `AVAudioSession.routeChangeNotification` — reconnect policy when headset/BT connects or drops. | Same bridge as above. |
+| Media services reset | `AVAudioSession.mediaServicesWereResetNotification` — re-activate session and resume receive policy. | Same bridge as above. |
 
 ### Interruptions, calls, Siri
 

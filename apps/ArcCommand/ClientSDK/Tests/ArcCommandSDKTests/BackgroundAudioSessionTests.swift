@@ -44,13 +44,13 @@ import Testing
 @Test @MainActor func backgroundAudioWSSDropWaitsThenResumesOnPolicy() async throws {
     let session = FakeAudioSessionActivating()
     let controller = AudioSessionController(session: session)
-    let engine = ReceiveAudioEngine(transport: MockMediaReceiveTransport(), output: MockAudioOutputSink())
+      let engine = ReceiveAudioEngine(transport: MockMediaReceiveTransport(), output: MockAudioOutputSink())
     controller.bind(receiveEngine: engine)
     try await controller.beginReceivePlayback(background: true)
     await controller.notifyWSSDisconnected()
     #expect(controller.lifecycle == .waitingForWSSReconnect)
     await controller.notifyWSSReconnected()
-    #expect(controller.lifecycle == .receivingForeground)
+    #expect(controller.lifecycle == .receivingBackground)
     #expect(controller.telemetry.wssDisconnectCount == 1)
 }
 
@@ -65,6 +65,17 @@ import Testing
     await controller.ingest(.routeChanged(reason: .newDeviceAvailable, previousRoute: .speaker))
     #expect(controller.telemetry.routeChangeCount == 1)
     #expect(controller.telemetry.resumeCount == 1)
+}
+
+@Test @MainActor func backgroundAudioEventsIgnoredWhenReceiveNotStarted() async throws {
+    let controller = AudioSessionController(session: FakeAudioSessionActivating())
+    let engine = ReceiveAudioEngine(transport: MockMediaReceiveTransport(), output: MockAudioOutputSink())
+    controller.bind(receiveEngine: engine)
+
+    await controller.ingest(.interruptionEnded(shouldResume: true))
+    await controller.ingest(.routeChanged(reason: .newDeviceAvailable, previousRoute: .speaker))
+    #expect(controller.lifecycle == .inactive)
+    #expect(controller.telemetry.resumeCount == 0)
 }
 
 private extension MediaProfile {

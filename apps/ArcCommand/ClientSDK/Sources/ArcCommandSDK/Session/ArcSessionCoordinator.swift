@@ -341,8 +341,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         pendingHandshakeWelcome = nil
         signalingHandshakeTerminalDenied = false
         defer { signalingHandshakeIngressActive = false }
-        let deadline = Date().addingTimeInterval(signalingHandshakeTimeoutSeconds)
-        while Date() < deadline {
+        let wallDeadline = Date().addingTimeInterval(signalingHandshakeTimeoutSeconds)
+        let logicalDeadline = now().addingTimeInterval(signalingHandshakeTimeoutSeconds)
+        while Date() < wallDeadline, now() < logicalDeadline {
             if handshakeEpoch != signalingHandshakeEpoch {
                 throw ArcSessionError.signalingHandshakeFailed(code: "handshake.superseded")
             }
@@ -356,10 +357,18 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                 continue
             }
             if signaling is InMemorySignalingTransport || signaling is LabInstrumentedSignalingTransport {
-                await Task.yield()
+                let remaining = min(
+                    wallDeadline.timeIntervalSince(Date()),
+                    logicalDeadline.timeIntervalSince(now())
+                )
+                if remaining <= 0 { break }
+                await scheduleDelay(min(0.005, remaining))
                 continue
             }
-            let remaining = deadline.timeIntervalSince(Date())
+            let remaining = min(
+                wallDeadline.timeIntervalSince(Date()),
+                logicalDeadline.timeIntervalSince(now())
+            )
             if remaining <= 0 { break }
             await scheduleDelay(min(0.005, remaining))
         }

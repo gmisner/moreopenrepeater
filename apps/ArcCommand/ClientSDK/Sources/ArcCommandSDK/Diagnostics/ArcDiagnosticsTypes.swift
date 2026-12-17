@@ -6,6 +6,7 @@ public enum ArcDiagnosticsEventKind: String, Codable, Sendable, Equatable {
     case signalingSend = "signaling.send"
     case signalingReceive = "signaling.receive"
     case signalingDrop = "signaling.drop"
+    case signalingReceiveSimulatedDrop = "signaling.receive_simulated_drop"
     case inboundQueueOverflow = "session.inbound_overflow"
     case reconnectStarted = "reconnect.started"
     case reconnectFinished = "reconnect.finished"
@@ -67,28 +68,55 @@ public struct ArcDiagnosticsEvent: Codable, Sendable, Equatable, Identifiable {
 
 public struct ArcDiagnosticsSnapshot: Equatable, Sendable, Codable {
     public var signalingLatencyMs: ArcMeasuredMilliseconds
-    public var packetLoss: ArcMeasuredRatio
-    public var jitterMs: ArcMeasuredMilliseconds
+    /// Lab: fraction of outbound signaling frames dropped by the local send queue (not RF or RTP loss).
+    public var localSignalingQueueDropRatio: ArcMeasuredRatio
+    /// Signaling RTT jitter derived from matched round-trip samples only.
+    public var signalingJitterMs: ArcMeasuredMilliseconds
+    /// Native WebRTC inbound-audio stats feed (#562); no wire fabrication.
+    public var rtpInboundPacketLossRatio: ArcMeasuredRatio
+    public var rtpInboundJitterMs: ArcMeasuredMilliseconds
     public var reconnect: ArcReconnectPresentation
     public var inboundDropped: Int
+    /// Count of local send-queue drops (numerator for `localSignalingQueueDropRatio`).
     public var signalingDropped: Int
+    /// Lab simulator: receive path drops before delivery to session (separate from send-queue drops).
+    public var simulatedSignalingReceiveDrops: Int
     public var lastSampleAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case signalingLatencyMs
+        case localSignalingQueueDropRatio = "local_signaling_queue_drop_ratio"
+        case signalingJitterMs
+        case rtpInboundPacketLossRatio = "rtp_inbound_packet_loss_ratio"
+        case rtpInboundJitterMs = "rtp_inbound_jitter_ms"
+        case reconnect
+        case inboundDropped
+        case signalingDropped
+        case simulatedSignalingReceiveDrops = "simulated_signaling_receive_drops"
+        case lastSampleAt
+    }
 
     public init(
         signalingLatencyMs: ArcMeasuredMilliseconds = ArcMeasuredMilliseconds(unavailable: ()),
-        packetLoss: ArcMeasuredRatio = ArcMeasuredRatio(unavailable: ()),
-        jitterMs: ArcMeasuredMilliseconds = ArcMeasuredMilliseconds(unavailable: ()),
+        localSignalingQueueDropRatio: ArcMeasuredRatio = ArcMeasuredRatio(unavailable: ()),
+        signalingJitterMs: ArcMeasuredMilliseconds = ArcMeasuredMilliseconds(unavailable: ()),
+        rtpInboundPacketLossRatio: ArcMeasuredRatio = ArcMeasuredRatio(unavailable: ()),
+        rtpInboundJitterMs: ArcMeasuredMilliseconds = ArcMeasuredMilliseconds(unavailable: ()),
         reconnect: ArcReconnectPresentation = .idle,
         inboundDropped: Int = 0,
         signalingDropped: Int = 0,
+        simulatedSignalingReceiveDrops: Int = 0,
         lastSampleAt: Date? = nil
     ) {
         self.signalingLatencyMs = signalingLatencyMs
-        self.packetLoss = packetLoss
-        self.jitterMs = jitterMs
+        self.localSignalingQueueDropRatio = localSignalingQueueDropRatio
+        self.signalingJitterMs = signalingJitterMs
+        self.rtpInboundPacketLossRatio = rtpInboundPacketLossRatio
+        self.rtpInboundJitterMs = rtpInboundJitterMs
         self.reconnect = reconnect
         self.inboundDropped = inboundDropped
         self.signalingDropped = signalingDropped
+        self.simulatedSignalingReceiveDrops = simulatedSignalingReceiveDrops
         self.lastSampleAt = lastSampleAt
     }
 }

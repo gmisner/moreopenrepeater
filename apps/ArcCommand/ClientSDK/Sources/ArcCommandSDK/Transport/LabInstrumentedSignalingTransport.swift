@@ -58,16 +58,14 @@ public final class LabInstrumentedSignalingTransport: ArcSignalingTransport, @un
 
     public func receive() async throws -> Data {
         if simulation.receiveDropProbability > 0, rng() < simulation.receiveDropProbability {
-            await collector.recordSignalingSend(at: now(), dropped: true)
+            await collector.recordSimulatedSignalingReceiveDrop(at: now())
             throw ArcSessionError.transportTimeout
         }
         if simulation.oneWayLatencyMs > 0 {
             try await Task.sleep(for: .milliseconds(Int(simulation.oneWayLatencyMs)))
         }
         let data = try await inner.receive()
-        let receivedAt = now()
-        await collector.recordSignalingReceive(at: receivedAt)
-        await collector.completeHeartbeatRoundTrip(at: receivedAt)
+        await collector.recordSignalingReceive(at: now())
         return data
     }
 

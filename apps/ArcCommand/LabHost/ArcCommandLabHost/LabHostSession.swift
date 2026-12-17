@@ -44,8 +44,8 @@ enum LabHostMockHub {
     ) -> Task<Void, Never> {
         Task {
             while !Task.isCancelled {
-                try? await hub.runOnce(now: Date())
-                try? await coordinator.ingestInbound()
+                while (try? await hub.runOnceIfPending(now: Date())) == true {}
+                try? await coordinator.drainAvailableInbound()
                 if let monitorController, monitorController.scanStateLabel == "scanning" {
                     await monitorController.tickScan()
                 }

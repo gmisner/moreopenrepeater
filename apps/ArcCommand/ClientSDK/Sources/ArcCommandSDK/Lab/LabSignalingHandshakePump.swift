@@ -36,6 +36,7 @@ public enum LabSignalingHandshakePump {
         maxSteps: Int = defaultMaxSteps,
         channelID: String = "site_27175.main"
     ) async throws {
+        hub.labLeaseRenewalConfirming = coordinator
         async let connectFinished: Void = coordinator.connect()
         for _ in 0..<maxSteps {
             if await handshakeComplete(

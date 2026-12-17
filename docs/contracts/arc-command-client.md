@@ -82,7 +82,24 @@ Reject `quic.reserved` when negotiating v1 interop.
 | Lease | Role |
 | --- | --- |
 | Session (`lease.granted`) | Operator scopes; 300s renewable; 2s heartbeat × 2 misses; no late revive |
-| Active TX (`tx.decision` + `tx.lease.renew`) | 1.0s TTL extended on each valid renew; ~250ms client send cadence; core owns RF |
+| Active TX (`tx.decision` + `tx.lease.renew`) | 1.0s TTL reset to **accepted-receipt time + 1.0s** on grant and each accepted renew; ~250ms client **send cadence** only; core owns RF; confirmed renew acceptance in lab via in-process `ArcLabLeaseRenewalConfirming` until a future capability-negotiated `tx.lease.ack` |
+
+### Structured TX denials (`tx.decision` `status: denied`)
+
+All structured transmit denials arrive on **`tx.decision`** with `status: denied` and
+`error.code` (there is **no** separate `tx.denied` message kind in v0.1).
+
+| `error.code` | When | `retryable` (typical) |
+| --- | --- | --- |
+| `tx.busy` | Active grant already exists for the RF arbitration domain | `true` |
+| `tx.replay_rejected` | `wire_nonce` reused within the replay window | `false` |
+| `tx.sequence_stale` | `header.seq` did not increase within the authenticated Hub session epoch; or request ordering is inconsistent after terminal TX cleanup | `false` |
+| `auth.site_scope_denied` | Operator session lacks PTT scope for site/channel | `false` |
+| `tx.release_not_active` | `tx.release` did not match an active grant | `false` |
+
+`tx.sequence_stale` is scoped to the **authenticated session epoch** (session lease +
+affinity generation), not `session_boot_id` alone. Idempotency keys are scoped per Hub
+session binding so identical key strings in distinct sessions do not collide.
 
 `screen_tx_request` enforces replay, expiry, session lease, and **channel state**
 (`channel_state` defaults to **unknown** — callers must pass explicit freshness).

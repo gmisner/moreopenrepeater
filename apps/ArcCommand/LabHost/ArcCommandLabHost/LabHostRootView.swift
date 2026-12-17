@@ -123,8 +123,7 @@ private struct LabHostIPadRootView: View {
             }
             let interactor = ArcDispatchPTTInteractor(
                 coordinator: session.coordinator,
-                directoryStore: session.directoryStore,
-                sessionStore: session.sessionStore
+                directoryStore: session.directoryStore
             )
             hubPump?.cancel()
             hubPump = LabHostMockHub.startHubPump(

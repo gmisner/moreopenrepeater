@@ -54,6 +54,7 @@ public enum OperatorLabEnvironment {
             signaling: transport,
             now: now
         )
+        hub.labLeaseRenewalConfirming = coordinator
         return Session(
             coordinator: coordinator,
             hub: hub,

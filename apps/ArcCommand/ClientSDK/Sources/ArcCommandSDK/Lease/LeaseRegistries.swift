@@ -48,6 +48,12 @@ public final class LeaseRegistry: @unchecked Sendable {
         leases.removeAll()
     }
 
+    public func revoke(token: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        leases.removeValue(forKey: token)
+    }
+
     public func heartbeat(token: String, now: Date) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -96,10 +102,15 @@ public final class ActiveTxLeaseRegistry: @unchecked Sendable {
     @discardableResult
     public func issue(grantID: String, now: Date) -> Date {
         let expires = now.addingTimeInterval(ttlSeconds)
+        return adopt(grantID: grantID, expiresAt: expires)
+    }
+
+    @discardableResult
+    public func adopt(grantID: String, expiresAt: Date) -> Date {
         lock.lock()
         defer { lock.unlock() }
-        grants[grantID] = ActiveTxLeaseRecord(grantID: grantID, expiresAt: expires)
-        return expires
+        grants[grantID] = ActiveTxLeaseRecord(grantID: grantID, expiresAt: expiresAt)
+        return expiresAt
     }
 
     public func renew(grantID: String, now: Date) -> Bool {

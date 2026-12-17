@@ -8,6 +8,7 @@ public final class MockArcCommandHub: @unchecked Sendable {
     public let txLeases = ActiveTxLeaseRegistry()
     public let replay = ReplayGuard()
     public let idempotency = IdempotencyLedger()
+    public let coreArbiter: SimulatedCorePTTArbiter
 
     private let welcomeTemplate: HubWelcome
     private let sessionGrantScopes: Set<LeaseScope>
@@ -19,7 +20,18 @@ public final class MockArcCommandHub: @unchecked Sendable {
     public var labHandshakeOmitSessionLeaseGrant = false
     public var labHandshakeInjectLeaseDeniedAfterHello = false
     public var labHandshakeEmitStaleLeaseBeforeCurrent = false
-    /// When set, hub waits at the initial lease grant until the gate resumes (lab/tests).
+    private let instanceID = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)
+    public private(set) var renewConfirmationsSent = 0
+    public weak var labLeaseRenewalConfirming: ArcLabLeaseRenewalConfirming?
+
+    public func coreArbiterActiveGrantID(now: Date) -> String? {
+        coreArbiter.activeGrantSnapshot(now: now)?.grantID
+    }
+    private let renewReplay = ReplayGuard()
+    private var lastRenewSeqBySession: [String: Int] = [:]
+    private var activeGrantChannelID: String?
+    private var lastTxGrantAt: Date?
+    private var establishedTransmitReadiness: Set<String> = []
     public var labHandshakeLeaseHoldGate: LabHandshakeLeaseHoldGate?
     private var labDeferredInitialLeaseHelloRequestID: String?
     private var labDeferredInitialLeaseHelloBootID: String?
@@ -29,9 +41,11 @@ public final class MockArcCommandHub: @unchecked Sendable {
         channelCatalog: [ChannelRef]? = nil,
         initialChannelStates: [String: ChannelState] = [:],
         sessionGrantScopes: Set<LeaseScope> = [.monitor, .directoryRead],
-        allowedSites: Set<String>? = ["site_27175", "site_1999"]
+        allowedSites: Set<String>? = ["site_27175", "site_1999"],
+        coreArbiter: SimulatedCorePTTArbiter? = nil
     ) {
         self.transport = InMemorySignalingTransport(link: link, role: .hub)
+        self.coreArbiter = coreArbiter ?? SimulatedCorePTTArbiter(idempotency: IdempotencyLedger(), replay: ReplayGuard())
         self.welcomeTemplate = welcomeTemplate
         self.sessionGrantScopes = sessionGrantScopes
         self.allowedSites = allowedSites
@@ -67,28 +81,9 @@ public final class MockArcCommandHub: @unchecked Sendable {
         case .txRequest(let req):
             try await handleTxRequest(req, now: now)
         case .txLeaseRenew(let renew):
-            _ = txLeases.renew(grantID: renew.grantID, now: now)
+            try await handleTxLeaseRenew(renew, now: now)
         case .txRelease(let release):
-            txLeases.release(grantID: release.grantID)
-            seq += 1
-            let decision = TxDecision(
-                kind: TxDecision.kind,
-                header: MessageHeader(
-                    schemaVersion: ArcCommandConstants.schemaVersion,
-                    messageID: "txdec\(String(format: "%04d", seq))",
-                    emittedAt: now,
-                    bootID: welcomeTemplate.header.bootID,
-                    seq: seq,
-                    source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock"),
-                    requestID: release.header.messageID
-                ),
-                status: .released,
-                grantID: release.grantID,
-                txLeaseExpiresAt: nil,
-                txLeaseRenewalSeconds: nil,
-                error: nil
-            )
-            try await transport.send(ArcCommandMessageCodec.encode(.txDecision(decision)))
+            try await handleTxRelease(release, now: now)
         default:
             break
         }
@@ -112,28 +107,9 @@ public final class MockArcCommandHub: @unchecked Sendable {
         case .txRequest(let req):
             try await handleTxRequest(req, now: now)
         case .txLeaseRenew(let renew):
-            _ = txLeases.renew(grantID: renew.grantID, now: now)
+            try await handleTxLeaseRenew(renew, now: now)
         case .txRelease(let release):
-            txLeases.release(grantID: release.grantID)
-            seq += 1
-            let decision = TxDecision(
-                kind: TxDecision.kind,
-                header: MessageHeader(
-                    schemaVersion: ArcCommandConstants.schemaVersion,
-                    messageID: "txdec\(String(format: "%04d", seq))",
-                    emittedAt: now,
-                    bootID: welcomeTemplate.header.bootID,
-                    seq: seq,
-                    source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock"),
-                    requestID: release.header.messageID
-                ),
-                status: .released,
-                grantID: release.grantID,
-                txLeaseExpiresAt: nil,
-                txLeaseRenewalSeconds: nil,
-                error: nil
-            )
-            try await transport.send(ArcCommandMessageCodec.encode(.txDecision(decision)))
+            try await handleTxRelease(release, now: now)
         default:
             break
         }
@@ -386,11 +362,45 @@ public final class MockArcCommandHub: @unchecked Sendable {
             error: err
         )
         if status == .granted {
-            let grantID = "grant\(String(format: "%04d", seq))"
-            let expires = txLeases.issue(grantID: grantID, now: now)
-            decision.grantID = grantID
-            decision.txLeaseExpiresAt = expires
-            decision.txLeaseRenewalSeconds = welcomeTemplate.txLeaseRenewalSeconds
+            let sessionKey = hubGrantSessionKey(leaseToken: req.leaseToken)
+            switch coreArbiter.submitRequest(
+                hubGrantSessionKey: sessionKey,
+                channelID: req.channelID,
+                idempotencyKey: req.idempotencyKey,
+                wireNonce: req.wireNonce,
+                deadline: req.deadline,
+                seq: req.header.seq,
+                now: now
+            ) {
+            case .granted(let coreGrant):
+                activeGrantChannelID = coreGrant.channelID
+                lastTxGrantAt = now
+                if channelState == .online {
+                    establishedTransmitReadiness.insert(coreGrant.channelID)
+                }
+                _ = txLeases.adopt(grantID: coreGrant.grantID, expiresAt: coreGrant.expiresAt)
+                decision.grantID = coreGrant.grantID
+                decision.txLeaseExpiresAt = coreGrant.expiresAt
+                decision.txLeaseRenewalSeconds = welcomeTemplate.txLeaseRenewalSeconds
+            case .duplicate:
+                decision.status = .duplicate
+                decision.error = nil
+            case .expired:
+                decision.status = .expired
+                decision.error = StructuredError(
+                    code: "tx.expired",
+                    message: "The TX deadline passed before the core could act."
+                )
+            case .denied(let code, let message, let retryable):
+                decision.status = .denied
+                decision.error = StructuredError(
+                    code: code,
+                    message: message,
+                    retryable: retryable
+                )
+            }
+        } else if status == .duplicate {
+            // Screening duplicate — arbiter not consulted.
         }
         try await transport.send(ArcCommandMessageCodec.encode(.txDecision(decision)))
     }
@@ -406,12 +416,167 @@ public final class MockArcCommandHub: @unchecked Sendable {
         channelStates[channelID] = state
     }
 
+    /// Lab: simulate eligibility lost for renew without clearing the active core grant.
+    public func labClearEstablishedTransmitReadiness(channelID: String) {
+        establishedTransmitReadiness.remove(channelID)
+    }
+
     public func updateCatalog(_ channels: [ChannelRef]) {
         channelCatalog = channels
     }
 
-    public func revokeSession() {
-        leases.revokeAll()
+    /// Revokes operator session lease(s). When `leaseToken` is set, revokes only that token and any core TX grant bound to its Hub session epoch.
+    public func revokeSession(leaseToken: String? = nil, now: Date = Date()) {
+        if let leaseToken {
+            leases.revoke(token: leaseToken)
+            let sessionKey = hubGrantSessionKey(leaseToken: leaseToken)
+            if let active = coreArbiter.activeGrantSnapshot(now: now),
+               active.hubGrantSessionKey == sessionKey
+            {
+                _ = coreArbiter.revokeGrant(grantID: active.grantID, now: now)
+                txLeases.release(grantID: active.grantID)
+                activeGrantChannelID = nil
+            }
+        } else {
+            leases.revokeAll()
+            if let active = coreArbiter.activeGrantSnapshot(now: now) {
+                _ = coreArbiter.revokeGrant(grantID: active.grantID, now: now)
+                txLeases.release(grantID: active.grantID)
+            }
+            activeGrantChannelID = nil
+        }
+    }
+
+    private func hubGrantSessionKey(leaseToken: String) -> String {
+        "\(leaseToken):\(welcomeTemplate.sessionAffinityID):\(instanceID)"
+    }
+
+    private func handleTxLeaseRenew(_ renew: TxLeaseRenew, now: Date) async throws {
+        guard leases.validate(token: renew.leaseToken, scope: .pttRequest, now: now) else { return }
+        guard let channelID = activeGrantChannelID else { return }
+        guard channelCatalog.contains(where: { $0.channelID == channelID }) else { return }
+        let catalogState = channelCatalog.first { $0.channelID == channelID }?.state
+        let channelState = channelStates[channelID] ?? catalogState ?? .unknown
+        if channelState == .unknown || channelState == .offline || channelState == .stale {
+            return
+        }
+        let senderAge = now.timeIntervalSince(renew.header.emittedAt)
+        if senderAge < 0 || senderAge > ArcCommandConstants.txLeaseRenewSenderFreshnessSeconds {
+            return
+        }
+        let sessionKey = hubGrantSessionKey(leaseToken: renew.leaseToken)
+        if let lastSeq = lastRenewSeqBySession[sessionKey], renew.header.seq <= lastSeq {
+            return
+        }
+        let replayKey = "renew:\(sessionKey):\(renew.wireNonce)"
+        guard renewReplay.checkAndRecord(key: replayKey, now: now) else { return }
+        lastRenewSeqBySession[sessionKey] = renew.header.seq
+        if channelState == .degraded, !establishedTransmitReadiness.contains(channelID) {
+            return
+        }
+        if destinationEligibility(channelID: channelID) != nil {
+            return
+        }
+        let acceptedAt = now
+        guard let newExpiry = coreArbiter.renew(
+            grantID: renew.grantID,
+            hubGrantSessionKey: sessionKey,
+            acceptedAt: acceptedAt
+        ) else {
+            return
+        }
+        _ = txLeases.adopt(grantID: renew.grantID, expiresAt: newExpiry)
+        let confirmation = ArcLabLeaseRenewalConfirmation(
+            requestMessageID: renew.header.messageID,
+            grantID: renew.grantID,
+            leaseToken: renew.leaseToken,
+            acceptedAt: acceptedAt,
+            txLeaseExpiresAt: newExpiry
+        )
+        renewConfirmationsSent += 1
+        await labLeaseRenewalConfirming?.confirmLabLeaseRenewal(confirmation)
+    }
+
+    private func destinationEligibility(channelID: String) -> ArcDirectorySelectionFailure? {
+        let scopedChannel = channelCatalog.first { $0.channelID == channelID }
+        let state = channelStates[channelID] ?? scopedChannel?.state ?? .unknown
+        if state == .offline { return .destinationOffline }
+        if state == .stale { return .destinationStale }
+        return nil
+    }
+
+    private func handleTxRelease(_ release: TxRelease, now: Date) async throws {
+        let sessionKey = hubGrantSessionKey(leaseToken: release.leaseToken)
+        let outcome = coreArbiter.release(grantID: release.grantID, hubGrantSessionKey: sessionKey)
+        seq += 1
+        var decision = TxDecision(
+            kind: TxDecision.kind,
+            header: MessageHeader(
+                schemaVersion: ArcCommandConstants.schemaVersion,
+                messageID: "txdec\(String(format: "%04d", seq))",
+                emittedAt: now,
+                bootID: welcomeTemplate.header.bootID,
+                seq: seq,
+                source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock"),
+                requestID: release.header.messageID
+            ),
+            status: .released,
+            grantID: release.grantID,
+            txLeaseExpiresAt: nil,
+            txLeaseRenewalSeconds: nil,
+            error: nil
+        )
+        switch outcome {
+        case .released:
+            txLeases.release(grantID: release.grantID)
+            activeGrantChannelID = nil
+        case .notActive, .grantMismatch:
+            decision.status = .denied
+            decision.error = StructuredError(
+                code: "tx.release_not_active",
+                message: "No active grant matched the release.",
+                retryable: false
+            )
+        case .sessionMismatch:
+            decision.status = .denied
+            decision.error = StructuredError(
+                code: "lease.invalid",
+                message: "Release session did not match the active grant.",
+                retryable: false
+            )
+        }
+        try await transport.send(ArcCommandMessageCodec.encode(.txDecision(decision)))
+    }
+
+    /// Emit `tx.decision` `revoked` for the active core grant (lab fault injection).
+    public func revokeActiveTransmitGrant(now: Date) async throws {
+        guard let active = coreArbiter.activeGrantSnapshot(now: now),
+              let grant = coreArbiter.revokeGrant(grantID: active.grantID, now: now)
+        else { return }
+        txLeases.release(grantID: grant.grantID)
+        activeGrantChannelID = nil
+        seq += 1
+        let decision = TxDecision(
+            kind: TxDecision.kind,
+            header: MessageHeader(
+                schemaVersion: ArcCommandConstants.schemaVersion,
+                messageID: "txdec\(String(format: "%04d", seq))",
+                emittedAt: now,
+                bootID: welcomeTemplate.header.bootID,
+                seq: seq,
+                source: MessageSource(module: "arc-cmd-hub", version: "0.0.0-mock")
+            ),
+            status: .revoked,
+            grantID: grant.grantID,
+            txLeaseExpiresAt: nil,
+            txLeaseRenewalSeconds: nil,
+            error: StructuredError(
+                code: "tx.revoked",
+                message: "Core revoked the active transmit grant.",
+                retryable: true
+            )
+        )
+        try await transport.send(ArcCommandMessageCodec.encode(.txDecision(decision)))
     }
 
     public func hubTopologyTelemetry(now: Date) -> ArcHubTopologyTelemetry? {

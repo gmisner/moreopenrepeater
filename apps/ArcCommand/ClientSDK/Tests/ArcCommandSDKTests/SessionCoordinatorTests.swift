@@ -43,10 +43,13 @@ import Testing
         signaling: clientTransport,
         now: { ArcCommandDates.parse("2026-12-14T20:01:00Z")! },
         scheduleDelay: { _ in },
-        signalingHandshakeTimeoutSeconds: 0.25
+        signalingHandshakeTimeoutSeconds: 0.25,
+        automaticTransmitRenewals: false,
+        deferTransmitLeaseExpiryToManualEvaluation: true
     )
 
     let now = ArcCommandDates.parse("2026-12-14T20:01:00Z")!
+    hub.labLeaseRenewalConfirming = coordinator
     try await LabSignalingTestPump.connectSession(
         hub: hub,
         coordinator: coordinator,
@@ -115,9 +118,12 @@ import Testing
         signaling: clientTransport,
         now: { contractInstant },
         scheduleDelay: { _ in },
-        signalingHandshakeTimeoutSeconds: 0.25
+        signalingHandshakeTimeoutSeconds: 0.25,
+        automaticTransmitRenewals: false,
+        deferTransmitLeaseExpiryToManualEvaluation: true
     )
 
+    hub.labLeaseRenewalConfirming = coordinator
     try await LabSignalingTestPump.connectSession(
         hub: hub,
         coordinator: coordinator,

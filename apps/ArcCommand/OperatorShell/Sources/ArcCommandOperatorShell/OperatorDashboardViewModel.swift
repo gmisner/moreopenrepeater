@@ -44,6 +44,7 @@ public final class OperatorDashboardViewModel {
 
     private let now: @Sendable () -> Date
     private var hubPumpTask: Task<Void, Never>?
+    private var pttHold: ArcPTTHoldController?
 
     public init(
         sessionStore: ArcSessionStateStore = ArcSessionStateStore(),
@@ -78,6 +79,11 @@ public final class OperatorDashboardViewModel {
             topologyController.applyHubTelemetry(telemetry)
         }
         coordinator?.diagnosticsCollector = diagnosticsCollector
+        pttHold = ArcPTTHoldController(
+            coordinator: session.coordinator,
+            directoryStore: directoryStore,
+            now: now
+        )
         monitorController.bind(directoryStore: directoryStore, coordinator: session.coordinator)
         if let profileID = session.coordinator.configuration.profileID {
             let store: ArcWorkspaceStore
@@ -329,7 +335,7 @@ public final class OperatorDashboardViewModel {
 
     public func pttPressBegan() async {
         guard !isReceiveOnly else { return }
-        guard let channelID = directoryStore.transmitChannelID else {
+        guard directoryStore.transmitChannelID != nil else {
             destinationError = "Choose a transmit destination before PTT."
             return
         }
@@ -338,31 +344,21 @@ public final class OperatorDashboardViewModel {
             return
         }
         isPttHeld = true
-        guard case .idle = sessionStore.snapshot.ptt else { return }
-        do {
-            try await coordinator?.requestPTT(
-                channelID: channelID,
-                idempotencyKey: "ptt-\(channelID)-\(now().timeIntervalSince1970)",
-                wireNonce: String(UUID().uuidString.prefix(16))
-            )
-        } catch ArcSessionError.directoryTransmitDenied(let failure) {
-            destinationError = failure.operatorMessage
-            isPttHeld = false
-        } catch {
-            destinationError = error.localizedDescription
+        await pttHold?.fingerDownBegan()
+        if case .denied = sessionStore.snapshot.ptt {
             isPttHeld = false
         }
+    }
+
+    public func pttPressCancelled() async {
+        isPttHeld = false
+        await pttHold?.fingerDownCancelled()
     }
 
     public func pttPressEnded() async {
         guard isPttHeld else { return }
         isPttHeld = false
-        if case .granted(let grantID, _) = sessionStore.snapshot.ptt {
-            try? await coordinator?.releasePTT(
-                grantID: grantID,
-                wireNonce: String(UUID().uuidString.prefix(16))
-            )
-        }
+        await pttHold?.fingerDownEnded()
     }
 
     private func seedLabSpeakerIfNeeded() {

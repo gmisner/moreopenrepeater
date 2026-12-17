@@ -20,7 +20,7 @@ GitHub-hosted **macOS arm64** runners are scarce. A single path change under `ap
 ## Timeouts
 
 - Job `timeout-minutes: 30` on `arc-macos-swift` (recent successful fan-out jobs were ~1–4 minutes each; sequential total ≈6 minutes plus queue margin).
-- Each check script is wrapped with `timeout 600` (`SWIFT_TEST_TIMEOUT`) so a hung `swift test` fails with logs instead of hitting the 6-hour default.
+- Each check script is wrapped with a **600s** wall clock via `scripts/ci/run-with-timeout.sh` (`SWIFT_TEST_TIMEOUT`; uses GNU `timeout` when present, otherwise `perl alarm` on macOS) so a hung `swift test` fails with logs instead of hitting the 6-hour default.
 
 ## SwiftPM cache
 

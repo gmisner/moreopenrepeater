@@ -8,7 +8,7 @@ run_check() {
   local script="$1"
   echo ""
   echo "======== ${script} (timeout ${SWIFT_TEST_TIMEOUT}s) ========"
-  timeout "${SWIFT_TEST_TIMEOUT}" "${ROOT}/scripts/${script}"
+  "${ROOT}/scripts/ci/run-with-timeout.sh" "${SWIFT_TEST_TIMEOUT}" "${ROOT}/scripts/${script}"
 }
 
 # DesignSystem first (shared UI package), then ClientSDK cluster, then app packages.

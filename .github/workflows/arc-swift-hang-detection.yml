@@ -46,7 +46,7 @@ jobs:
           for i in $(seq 1 "${ITERATIONS}"); do
             log="${LOG_DIR}/run-$(printf '%02d' "${i}").log"
             echo "==> iteration ${i}/${ITERATIONS}" | tee "${log}"
-            if ! timeout "${SWIFT_TEST_TIMEOUT}" ./scripts/check-arc-command-sdk.sh >> "${log}" 2>&1; then
+            if ! ./scripts/ci/run-with-timeout.sh "${SWIFT_TEST_TIMEOUT}" ./scripts/check-arc-command-sdk.sh >> "${log}" 2>&1; then
               failures=$((failures + 1))
               echo "FAIL iteration ${i}" | tee -a "${log}"
             else

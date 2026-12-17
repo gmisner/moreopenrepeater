@@ -233,6 +233,91 @@ private actor NeverReturningReceiveTransport: ArcSignalingTransport {
     }
 }
 
+/// Parks `receive()` on an uncancellable continuation (ignores task cancellation).
+private actor UncancellableReceiveTransport: ArcSignalingTransport {
+    private let template: HubWelcome
+    private let parkFirstReceive: Bool
+    private let queueHandshakeRepliesOnHello: Bool
+    private(set) var readCount = 0
+    private var inbound: [Data] = []
+    private var parkNextReceive = false
+    private var parked: CheckedContinuation<Data, Error>?
+
+    init(
+        template: HubWelcome,
+        parkFirstReceive: Bool = false,
+        queueHandshakeRepliesOnHello: Bool = true
+    ) {
+        self.template = template
+        self.parkFirstReceive = parkFirstReceive
+        self.queueHandshakeRepliesOnHello = queueHandshakeRepliesOnHello
+        self.parkNextReceive = parkFirstReceive
+    }
+
+    func connect(url: URL, options: ArcSignalingConnectOptions) async throws {
+        _ = url
+        _ = options
+    }
+
+    func disconnect() async {
+        inbound.removeAll()
+        parkNextReceive = false
+        if let parked {
+            self.parked = nil
+            parked.resume(throwing: ArcSessionError.transportTimeout)
+        }
+    }
+
+    func send(_ data: Data) async throws {
+        guard queueHandshakeRepliesOnHello else { return }
+        guard case .clientHello(let hello) = try ArcCommandMessageCodec.parse(data: data) else { return }
+        var welcome = template
+        welcome.header.requestID = hello.header.messageID
+        inbound.append(try ArcCommandMessageCodec.encode(.hubWelcome(welcome)))
+        var header = welcome.header
+        header.requestID = hello.header.messageID
+        inbound.append(try ArcCommandMessageCodec.encode(.sessionLeaseGrant(SessionLeaseGrant(
+            kind: SessionLeaseGrant.kind,
+            header: header,
+            leaseToken: "valid-session-token-0001",
+            expiresAt: welcome.header.emittedAt.addingTimeInterval(300),
+            scopes: [.directoryRead, .pttRequest],
+            renewable: true,
+            heartbeatIntervalSeconds: 2,
+            sessionLeaseWallSeconds: 300
+        ))))
+        deliverToParkedIfPossible()
+    }
+
+    func receive() async throws -> Data {
+        readCount += 1
+        if !parkNextReceive, !inbound.isEmpty {
+            return inbound.removeFirst()
+        }
+        parkNextReceive = false
+        return try await withCheckedThrowingContinuation { continuation in
+            parked = continuation
+        }
+    }
+
+    func labReleaseParkedReceive() {
+        deliverToParkedIfPossible()
+    }
+
+    func labAbortParkedReceive() {
+        if let parked {
+            self.parked = nil
+            parked.resume(throwing: ArcSessionError.transportTimeout)
+        }
+    }
+
+    private func deliverToParkedIfPossible() {
+        guard let parked, !inbound.isEmpty else { return }
+        self.parked = nil
+        parked.resume(returning: inbound.removeFirst())
+    }
+}
+
 @Test(.timeLimit(.minutes(1)))
 @MainActor
 func genericScriptedTransportHandshakeConsumesMatchingReplies() async throws {
@@ -317,6 +402,102 @@ func genericTransportReceiveNeverReturnsHitsHandshakeTimeout() async throws {
     }
     let reads = await transport.readCount
     #expect(reads >= 1)
+}
+
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func uncancellableReceiveTransportHandshakeTimesOutWithinWallBudget() async throws {
+    let data = try loadFixture("arc_command_hub_welcome.json")
+    guard case .hubWelcome(let template) = try ArcCommandMessageCodec.parse(data: data) else { return }
+    let store = ArcSessionStateStore()
+    let transport = UncancellableReceiveTransport(
+        template: template,
+        queueHandshakeRepliesOnHello: false
+    )
+    defer { Task { await transport.labAbortParkedReceive() } }
+    let coordinator = ArcSessionCoordinator(
+        configuration: ArcSessionConfiguration(
+            hubBaseURL: URL(string: "https://hub.example-club")!,
+            selectedHubID: template.hubID,
+            clientInstallID: "d4e5f60718293a4b5c6d7e8f901234ab",
+            sessionBootID: "sessboot0000000000000000000004",
+            oidc: OIDCConfiguration(
+                issuer: URL(string: "https://auth.example-club/realms/mor")!,
+                clientID: "arc-command-ios",
+                redirectURI: URL(string: "com.mor.arccommand:/oauth")!
+            )
+        ),
+        store: store,
+        directoryStore: ArcDirectoryStore(),
+        discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
+            hubID: template.hubID,
+            signalingURL: URL(string: "wss://uncancellable.local/signaling")!,
+            oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
+        )),
+        signaling: transport,
+        now: { ArcCommandDates.parse("2026-12-14T20:01:00Z")! },
+        scheduleDelay: { interval in
+            await handshakeWallSleep(seconds: interval)
+        },
+        signalingHandshakeTimeoutSeconds: 0.08
+    )
+    let started = Date()
+    do {
+        try await coordinator.connect()
+        Issue.record("expected handshake timeout")
+    } catch ArcSessionError.signalingHandshakeFailed(let code) {
+        #expect(code == "handshake.timeout")
+    } catch {
+        Issue.record("unexpected \(error)")
+    }
+    let elapsed = Date().timeIntervalSince(started)
+    #expect(elapsed < 2.0)
+    let reads = await transport.readCount
+    #expect(reads == 1)
+}
+
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func lateParkedReceiveFromAbandonedReadIsStashedForSameHandshakeAttempt() async throws {
+    let data = try loadFixture("arc_command_hub_welcome.json")
+    guard case .hubWelcome(let template) = try ArcCommandMessageCodec.parse(data: data) else { return }
+    let store = ArcSessionStateStore()
+    let transport = UncancellableReceiveTransport(template: template, parkFirstReceive: true)
+    defer { Task { await transport.labAbortParkedReceive() } }
+    let coordinator = ArcSessionCoordinator(
+        configuration: ArcSessionConfiguration(
+            hubBaseURL: URL(string: "https://hub.example-club")!,
+            selectedHubID: template.hubID,
+            clientInstallID: "d4e5f60718293a4b5c6d7e8f901234ab",
+            sessionBootID: "sessboot0000000000000000000005",
+            oidc: OIDCConfiguration(
+                issuer: URL(string: "https://auth.example-club/realms/mor")!,
+                clientID: "arc-command-ios",
+                redirectURI: URL(string: "com.mor.arccommand:/oauth")!
+            )
+        ),
+        store: store,
+        directoryStore: ArcDirectoryStore(),
+        discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
+            hubID: template.hubID,
+            signalingURL: URL(string: "wss://late-parked.local/signaling")!,
+            oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
+        )),
+        signaling: transport,
+        now: { ArcCommandDates.parse("2026-12-14T20:01:00Z")! },
+        scheduleDelay: { interval in
+            await handshakeWallSleep(seconds: interval)
+        },
+        signalingHandshakeTimeoutSeconds: 2.0
+    )
+    async let connected: Void = coordinator.connect()
+    try await handshakeWallSleep(seconds: 0.12)
+    await transport.labReleaseParkedReceive()
+    try await connected
+    #expect(store.snapshot.phase == .active)
+    #expect(store.snapshot.sessionLeaseToken == "valid-session-token-0001")
+    let reads = await transport.readCount
+    #expect(reads >= 2)
 }
 
 @Test(.timeLimit(.minutes(1)))

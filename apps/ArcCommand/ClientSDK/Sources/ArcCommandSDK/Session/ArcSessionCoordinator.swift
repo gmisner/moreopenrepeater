@@ -42,6 +42,10 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     private var signalingHandshakeEpoch: UInt64 = 0
     private var pendingHandshakeWelcome: HubWelcome?
     private var signalingHandshakeTerminalDenied = false
+    /// Single-slot buffer for a generic `receive()` that finishes after a deadline race lost.
+    private var handshakePendingReceiveData: Data?
+    /// Attempt owning a generic `receive()` still parked in the transport (at most one).
+    private var handshakeOutstandingReceiveAttemptID: UInt64?
     private let now: @Sendable () -> Date
     private let scheduleDelay: @Sendable (TimeInterval) async -> Void
     private let signalingHandshakeTimeoutSeconds: TimeInterval
@@ -359,6 +363,10 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         guard handshakeIngressOwnerAttemptID == attemptID else { return }
         handshakeIngressOwnerAttemptID = 0
         signalingHandshakeIngressActive = false
+        if handshakeOutstandingReceiveAttemptID == attemptID {
+            handshakeOutstandingReceiveAttemptID = nil
+        }
+        handshakePendingReceiveData = nil
     }
 
     private func assertHandshakeAttemptActive(_ attemptID: UInt64) throws {
@@ -369,12 +377,33 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         }
     }
 
+    private func handleLateHandshakeReceive(_ data: Data, attemptID: UInt64) {
+        if handshakeOutstandingReceiveAttemptID == attemptID {
+            handshakeOutstandingReceiveAttemptID = nil
+        }
+        guard signalingHandshakeIngressActive,
+              handshakeIngressOwnerAttemptID == attemptID,
+              signalingHandshakeEpoch == attemptID
+        else {
+            return
+        }
+        guard handshakePendingReceiveData == nil else { return }
+        handshakePendingReceiveData = data
+    }
+
     private func receiveSignalingAwaitingWithDeadline(
         attemptID: UInt64,
         wallDeadline: Date,
         logicalDeadline: Date
     ) async throws -> Data {
         try assertHandshakeAttemptActive(attemptID)
+        if let pending = handshakePendingReceiveData {
+            handshakePendingReceiveData = nil
+            return pending
+        }
+        guard handshakeOutstandingReceiveAttemptID == nil else {
+            throw ArcSessionError.transportTimeout
+        }
         let remaining = min(
             wallDeadline.timeIntervalSince(Date()),
             logicalDeadline.timeIntervalSince(now())
@@ -382,19 +411,31 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         if remaining <= 0 {
             throw ArcSessionError.transportTimeout
         }
-        return try await withThrowingTaskGroup(of: Data.self) { group in
-            group.addTask { [signaling] in
-                try await signaling.receive()
+        handshakeOutstandingReceiveAttemptID = attemptID
+        return try await withCheckedThrowingContinuation { continuation in
+            let gate = HandshakeReceiveFirstWinsGate(continuation: continuation)
+            let timerTask = Task { @MainActor in
+                await self.scheduleDelay(remaining)
+                if gate.complete(with: .failure(ArcSessionError.transportTimeout)) {
+                    // Abandoned `receive()` may still finish; `handleLateHandshakeReceive` stashes or drops.
+                }
             }
-            group.addTask { [scheduleDelay] in
-                await scheduleDelay(remaining)
-                throw ArcSessionError.transportTimeout
+            Task { @MainActor in
+                do {
+                    let data = try await self.signaling.receive()
+                    if gate.complete(with: .success(data)) {
+                        timerTask.cancel()
+                        self.handshakeOutstandingReceiveAttemptID = nil
+                    } else {
+                        self.handleLateHandshakeReceive(data, attemptID: attemptID)
+                    }
+                } catch {
+                    if gate.complete(with: .failure(error)) {
+                        timerTask.cancel()
+                        self.handshakeOutstandingReceiveAttemptID = nil
+                    }
+                }
             }
-            guard let first = try await group.next() else {
-                throw ArcSessionError.transportTimeout
-            }
-            group.cancelAll()
-            return first
         }
     }
 
@@ -405,9 +446,14 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     ) async throws -> Bool {
         try assertHandshakeAttemptActive(attemptID)
         let data: Data?
-        if let nonblocking = await receiveSignalingNonblocking() {
+        if let pending = handshakePendingReceiveData {
+            handshakePendingReceiveData = nil
+            data = pending
+        } else if let nonblocking = await receiveSignalingNonblocking() {
             data = nonblocking
         } else if signaling is InMemorySignalingTransport || signaling is LabInstrumentedSignalingTransport {
+            return false
+        } else if handshakeOutstandingReceiveAttemptID != nil {
             return false
         } else {
             do {
@@ -729,6 +775,30 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                 try? await self.signaling.send(try ArcCommandMessageCodec.encode(.txLeaseRenew(renew)))
             }
         }
+    }
+}
+
+private final class HandshakeReceiveFirstWinsGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Data, Error>?
+
+    init(continuation: CheckedContinuation<Data, Error>) {
+        self.continuation = continuation
+    }
+
+    /// Resumes the awaited handshake read at most once; returns whether this call won.
+    func complete(with result: Result<Data, Error>) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let continuation else { return false }
+        self.continuation = nil
+        switch result {
+        case .success(let data):
+            continuation.resume(returning: data)
+        case .failure(let error):
+            continuation.resume(throwing: error)
+        }
+        return true
     }
 }
 

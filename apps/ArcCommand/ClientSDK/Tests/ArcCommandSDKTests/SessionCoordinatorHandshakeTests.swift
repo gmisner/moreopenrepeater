@@ -138,12 +138,9 @@ enum SessionCoordinatorHandshakeTestsSuite {
         let (hub, coordinator, store, _, now) = try makeHandshakeLab(
             media: LabGatedMediaNegotiator(gate: mediaGate)
         )
-        let connectTask = Task { @MainActor in
-            try await coordinator.connect()
-        }
+        async let connectFinished: Void = coordinator.connect()
         try await pumpHubUntilMediaSuspended(
             hub: hub,
-            coordinator: coordinator,
             gate: mediaGate,
             now: now
         )
@@ -151,7 +148,7 @@ enum SessionCoordinatorHandshakeTestsSuite {
         await coordinator.disconnect()
         await mediaGate.resume()
         do {
-            try await connectTask.value
+            try await connectFinished
             Issue.record("expected superseded handshake failure")
         } catch ArcSessionError.signalingHandshakeFailed(let code) {
             #expect(code == "handshake.superseded")
@@ -227,29 +224,80 @@ private func pumpHubUntilLeaseHold(
     now: Date,
     maxSteps: Int = 64
 ) async throws {
-    for _ in 0..<maxSteps {
-        try await LabSignalingHandshakePump.stepHubOnly(hub: hub, now: now)
-        if await gate.holdPointReached { return }
+    try await withThrowingTaskGroup(of: Void.self) { group in
+        group.addTask {
+            await gate.waitUntilHoldPoint()
+        }
+        group.addTask {
+            try await spinHandshakeHubUntilLeaseHold(
+                hub: hub,
+                gate: gate,
+                now: now,
+                maxSteps: maxSteps
+            )
+        }
+        _ = try await group.next()
+        group.cancelAll()
     }
-    Issue.record("hub never reached lease hold point")
-    throw ArcSessionError.transportTimeout
 }
 
 @MainActor
 private func pumpHubUntilMediaSuspended(
     hub: MockArcCommandHub,
-    coordinator: ArcSessionCoordinator,
     gate: LabGatedMediaNegotiator.MediaGate,
     now: Date,
-    maxSteps: Int = 256
+    maxSteps: Int = LabSignalingHandshakePump.defaultMaxSteps
+) async throws {
+    try await withThrowingTaskGroup(of: Void.self) { group in
+        group.addTask {
+            await gate.waitUntilSuspended()
+        }
+        group.addTask {
+            try await spinHandshakeHubUntilMediaSuspended(
+                hub: hub,
+                gate: gate,
+                now: now,
+                maxSteps: maxSteps
+            )
+        }
+        _ = try await group.next()
+        group.cancelAll()
+    }
+}
+
+/// Hub outbound only — `drainAvailableInbound` is inert during handshake ingress.
+@MainActor
+private func spinHandshakeHubUntilLeaseHold(
+    hub: MockArcCommandHub,
+    gate: LabHandshakeLeaseHoldGate,
+    now: Date,
+    maxSteps: Int
+) async throws {
+    for _ in 0..<maxSteps {
+        if await gate.holdPointReached { return }
+        try await LabSignalingHandshakePump.stepHubOnly(hub: hub, now: now)
+        await Task.yield()
+        await Task.yield()
+    }
+    if await gate.holdPointReached { return }
+    Issue.record("hub never reached lease hold point")
+    throw ArcSessionError.transportTimeout
+}
+
+@MainActor
+private func spinHandshakeHubUntilMediaSuspended(
+    hub: MockArcCommandHub,
+    gate: LabGatedMediaNegotiator.MediaGate,
+    now: Date,
+    maxSteps: Int
 ) async throws {
     for _ in 0..<maxSteps {
         if await gate.negotiationSuspended { return }
         try await LabSignalingHandshakePump.stepHubOnly(hub: hub, now: now)
         await Task.yield()
-        try await LabSignalingHandshakePump.step(hub: hub, coordinator: coordinator, now: now)
         await Task.yield()
     }
+    if await gate.negotiationSuspended { return }
     Issue.record("media negotiator never suspended")
     throw ArcSessionError.transportTimeout
 }

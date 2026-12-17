@@ -8,6 +8,10 @@ public final class ArcTransmissionHistoryStore {
     public private(set) var records: [ArcTransmissionHistoryRecord] = []
     public private(set) var droppedByRetention: Int = 0
     public private(set) var deduplicatedEvents: Int = 0
+    public private(set) var evictedPendingTxRequests: Int = 0
+
+    /// Unmatched `tx.request` entries retained for late `tx.decision` channel resolution.
+    public var pendingTxRequestCount: Int { pendingTXByRequestMessageID.count }
 
     public var policy: ArcTransmissionHistoryPolicy
 
@@ -24,6 +28,7 @@ public final class ArcTransmissionHistoryStore {
     public func resetRetentionCounters() {
         droppedByRetention = 0
         deduplicatedEvents = 0
+        evictedPendingTxRequests = 0
     }
 
     public func filteredRecords(_ filter: ArcTransmissionHistoryFilter = ArcTransmissionHistoryFilter()) -> [ArcTransmissionHistoryRecord] {
@@ -277,9 +282,9 @@ public final class ArcTransmissionHistoryStore {
         channelLabel: (String) -> String?
     ) -> (channelID: String, label: String?) {
         if let requestID = decision.header.requestID,
-           let pending = pendingTXByRequestMessageID.removeValue(forKey: requestID)
+           let pending = pendingTXByRequestMessageID[requestID]
         {
-            pendingTXByChannel.removeValue(forKey: pending.channelID)
+            removePendingTxRequest(messageID: requestID, record: pending, evicted: false)
             let label = pending.channelLabel ?? channelLabel(pending.channelID)
             return (pending.channelID, label)
         }
@@ -349,6 +354,8 @@ public final class ArcTransmissionHistoryStore {
     }
 
     private func prune(now: Date) {
+        prunePendingTxRequests(now: now)
+
         let cutoff = now.addingTimeInterval(-policy.maxAgeSeconds)
         let beforeCount = records.count
         records = records.filter { $0.startedAt >= cutoff }
@@ -358,6 +365,40 @@ public final class ArcTransmissionHistoryStore {
             records.removeLast()
             droppedByRetention += 1
         }
+    }
+
+    private func prunePendingTxRequests(now: Date) {
+        let ageCutoff = now.addingTimeInterval(-policy.maxPendingTxRequestAgeSeconds)
+        let expiredIDs = pendingTXByRequestMessageID.compactMap { messageID, record in
+            record.startedAt < ageCutoff ? messageID : nil
+        }
+        for messageID in expiredIDs {
+            guard let record = pendingTXByRequestMessageID[messageID] else { continue }
+            removePendingTxRequest(messageID: messageID, record: record, evicted: true)
+        }
+
+        while pendingTXByRequestMessageID.count > policy.maxPendingTxRequestCount {
+            guard let oldest = pendingTXByRequestMessageID.min(by: Self.pendingTxEvictionOrder) else { break }
+            removePendingTxRequest(messageID: oldest.key, record: oldest.value, evicted: true)
+        }
+    }
+
+    private func removePendingTxRequest(messageID: String, record: ArcTransmissionHistoryRecord, evicted: Bool) {
+        pendingTXByRequestMessageID.removeValue(forKey: messageID)
+        if pendingTXByChannel[record.channelID]?.id == record.id {
+            pendingTXByChannel.removeValue(forKey: record.channelID)
+        }
+        if evicted {
+            evictedPendingTxRequests += 1
+        }
+    }
+
+    private static func pendingTxEvictionOrder(
+        _ lhs: (key: String, value: ArcTransmissionHistoryRecord),
+        _ rhs: (key: String, value: ArcTransmissionHistoryRecord)
+    ) -> Bool {
+        if lhs.value.startedAt != rhs.value.startedAt { return lhs.value.startedAt < rhs.value.startedAt }
+        return lhs.key < rhs.key
     }
 
     private func matches(_ record: ArcTransmissionHistoryRecord, filter: ArcTransmissionHistoryFilter) -> Bool {

@@ -15,8 +15,8 @@ public enum ArcConnectionQualityPresentation {
         public var detailLabel: String
         public var reconnectLabel: String
         public var latencyMs: ArcMeasuredMilliseconds
-        public var packetLoss: ArcMeasuredRatio
-        public var jitterMs: ArcMeasuredMilliseconds
+        public var localSignalingQueueDropRatio: ArcMeasuredRatio
+        public var signalingJitterMs: ArcMeasuredMilliseconds
 
         public init(
             band: QualityBand,
@@ -24,16 +24,16 @@ public enum ArcConnectionQualityPresentation {
             detailLabel: String,
             reconnectLabel: String,
             latencyMs: ArcMeasuredMilliseconds,
-            packetLoss: ArcMeasuredRatio,
-            jitterMs: ArcMeasuredMilliseconds
+            localSignalingQueueDropRatio: ArcMeasuredRatio,
+            signalingJitterMs: ArcMeasuredMilliseconds
         ) {
             self.band = band
             self.statusLabel = statusLabel
             self.detailLabel = detailLabel
             self.reconnectLabel = reconnectLabel
             self.latencyMs = latencyMs
-            self.packetLoss = packetLoss
-            self.jitterMs = jitterMs
+            self.localSignalingQueueDropRatio = localSignalingQueueDropRatio
+            self.signalingJitterMs = signalingJitterMs
         }
     }
 
@@ -47,7 +47,7 @@ public enum ArcConnectionQualityPresentation {
         let reconnectLabel = reconnectText(diagnostics.reconnect)
         var band = bandForPhase(sessionPhase, hubStale: hubStale)
         var status = statusLabel(band: band)
-        var detail = detailMetrics(diagnostics)
+        var detail = detailMetrics(diagnostics, now: now, staleAfterSeconds: staleAfterSeconds)
 
         if diagnostics.reconnect == .reconnecting {
             band = .impaired
@@ -61,12 +61,12 @@ public enum ArcConnectionQualityPresentation {
             detail = "Last sample \(Int(now.timeIntervalSince(last)))s ago. \(detail)"
         }
 
-        if diagnostics.packetLoss.availability == .measured,
-           let loss = diagnostics.packetLoss.value,
+        if diagnostics.localSignalingQueueDropRatio.availability == .measured,
+           let loss = diagnostics.localSignalingQueueDropRatio.value,
            loss >= 0.08
         {
             band = .impaired
-            status = "High packet loss"
+            status = "High local signaling queue drops"
         }
 
         if diagnostics.signalingLatencyMs.availability == .measured,
@@ -83,8 +83,8 @@ public enum ArcConnectionQualityPresentation {
             detailLabel: detail,
             reconnectLabel: reconnectLabel,
             latencyMs: diagnostics.signalingLatencyMs,
-            packetLoss: diagnostics.packetLoss,
-            jitterMs: diagnostics.jitterMs
+            localSignalingQueueDropRatio: diagnostics.localSignalingQueueDropRatio,
+            signalingJitterMs: diagnostics.signalingJitterMs
         )
     }
 
@@ -107,30 +107,63 @@ public enum ArcConnectionQualityPresentation {
         }
     }
 
-    private static func detailMetrics(_ diagnostics: ArcDiagnosticsSnapshot) -> String {
+    private static func detailMetrics(
+        _ diagnostics: ArcDiagnosticsSnapshot,
+        now: Date,
+        staleAfterSeconds: TimeInterval
+    ) -> String {
         var parts: [String] = []
         if let ms = diagnostics.signalingLatencyMs.roundedMilliseconds {
             parts.append("Latency \(ms) ms")
         } else {
             parts.append("Latency unavailable")
         }
-        if let loss = diagnostics.packetLoss.percentLabel {
-            parts.append("Loss \(loss)")
+        if let loss = diagnostics.localSignalingQueueDropRatio.percentLabel {
+            parts.append("Local signaling queue drops \(loss)")
         } else {
-            parts.append("Loss unavailable")
+            parts.append("Local signaling queue drops unavailable")
         }
-        if let jitter = diagnostics.jitterMs.roundedMilliseconds {
-            parts.append("Jitter \(jitter) ms")
+        if let jitter = diagnostics.signalingJitterMs.roundedMilliseconds {
+            parts.append("Signaling jitter \(jitter) ms")
         } else {
-            parts.append("Jitter unavailable")
+            parts.append("Signaling jitter unavailable")
+        }
+        if let rtpLoss = freshPercentLabel(diagnostics.rtpInboundPacketLossRatio, now: now, staleAfterSeconds: staleAfterSeconds) {
+            parts.append("RTP inbound loss \(rtpLoss)")
+        }
+        if let rtpJitter = freshMillisecondsLabel(diagnostics.rtpInboundJitterMs, now: now, staleAfterSeconds: staleAfterSeconds) {
+            parts.append("RTP inbound jitter \(rtpJitter) ms")
         }
         if diagnostics.inboundDropped > 0 {
             parts.append("Inbound drops \(diagnostics.inboundDropped)")
         }
         if diagnostics.signalingDropped > 0 {
-            parts.append("Signaling drops \(diagnostics.signalingDropped)")
+            parts.append("Signaling queue drops \(diagnostics.signalingDropped)")
+        }
+        if diagnostics.simulatedSignalingReceiveDrops > 0 {
+            parts.append("Simulated receive drops \(diagnostics.simulatedSignalingReceiveDrops)")
         }
         return parts.joined(separator: " · ")
+    }
+
+    private static func freshPercentLabel(
+        _ metric: ArcMeasuredRatio,
+        now: Date,
+        staleAfterSeconds: TimeInterval
+    ) -> String? {
+        guard metric.availability == .measured, let sampled = metric.sampledAt else { return nil }
+        guard now.timeIntervalSince(sampled) <= staleAfterSeconds else { return nil }
+        return metric.percentLabel
+    }
+
+    private static func freshMillisecondsLabel(
+        _ metric: ArcMeasuredMilliseconds,
+        now: Date,
+        staleAfterSeconds: TimeInterval
+    ) -> Int? {
+        guard metric.availability == .measured, let sampled = metric.sampledAt else { return nil }
+        guard now.timeIntervalSince(sampled) <= staleAfterSeconds else { return nil }
+        return metric.roundedMilliseconds
     }
 
     private static func reconnectText(_ reconnect: ArcReconnectPresentation) -> String {

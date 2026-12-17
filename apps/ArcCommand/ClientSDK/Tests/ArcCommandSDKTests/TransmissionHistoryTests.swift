@@ -188,6 +188,169 @@ private let historyNow = ArcCommandDates.parse("2026-12-14T20:05:00Z")!
     #expect(store.records.contains { $0.channelID == "ch.b" && $0.txState == .confirmed } == false)
 }
 
+private func labTxRequest(messageID: String, channelID: String, emittedAt: Date, seq: Int) -> TxRequest {
+    TxRequest(
+        kind: TxRequest.kind,
+        header: MessageHeader(
+            schemaVersion: 1,
+            messageID: messageID,
+            emittedAt: emittedAt,
+            bootID: "boot",
+            seq: seq,
+            source: MessageSource(module: "client", version: "0"),
+            correlationID: nil,
+            requestID: nil
+        ),
+        leaseToken: "redacted",
+        channelID: channelID,
+        idempotencyKey: "idem-\(messageID)",
+        deadline: emittedAt.addingTimeInterval(30),
+        wireNonce: "nonce"
+    )
+}
+
+private func labTxDecision(
+    messageID: String,
+    requestID: String,
+    emittedAt: Date,
+    seq: Int,
+    status: TxStatus = .denied
+) -> TxDecision {
+    TxDecision(
+        kind: TxDecision.kind,
+        header: MessageHeader(
+            schemaVersion: 1,
+            messageID: messageID,
+            emittedAt: emittedAt,
+            bootID: "hub",
+            seq: seq,
+            source: MessageSource(module: "hub", version: "0"),
+            correlationID: nil,
+            requestID: requestID
+        ),
+        status: status,
+        grantID: nil,
+        txLeaseExpiresAt: nil,
+        txLeaseRenewalSeconds: nil,
+        error: nil
+    )
+}
+
+@Test @MainActor func pendingTxRequestEvictedByCapacity() {
+    let policy = ArcTransmissionHistoryPolicy(
+        maxRecordCount: 64,
+        maxAgeSeconds: 3600,
+        maxPendingTxRequestCount: 2,
+        maxPendingTxRequestAgeSeconds: 3600
+    )
+    let store = ArcTransmissionHistoryStore(policy: policy)
+    for index in 0..<3 {
+        let req = labTxRequest(
+            messageID: "txreq-pending-\(index)",
+            channelID: "ch.\(index)",
+            emittedAt: historyNow.addingTimeInterval(Double(index)),
+            seq: index + 1
+        )
+        store.ingestTxRequest(req, channelLabel: "L\(index)", now: historyNow.addingTimeInterval(Double(index)))
+    }
+    #expect(store.pendingTxRequestCount == 2)
+    #expect(store.evictedPendingTxRequests == 1)
+
+    store.ingestTxDecision(
+        labTxDecision(
+            messageID: "txdec-evicted-0",
+            requestID: "txreq-pending-0",
+            emittedAt: historyNow.addingTimeInterval(10),
+            seq: 10
+        ),
+        channelLabel: { _ in "Wrong" },
+        now: historyNow.addingTimeInterval(10)
+    )
+    let evictedRow = store.records.first { $0.eventMessageID == "txdec-evicted-0" }
+    #expect(evictedRow?.channelID == "unknown")
+}
+
+@Test @MainActor func pendingTxRequestEvictedByAge() {
+    let policy = ArcTransmissionHistoryPolicy(
+        maxRecordCount: 64,
+        maxAgeSeconds: 86_400,
+        maxPendingTxRequestCount: 64,
+        maxPendingTxRequestAgeSeconds: 60
+    )
+    let store = ArcTransmissionHistoryStore(policy: policy)
+    let request = labTxRequest(
+        messageID: "txreq-stale",
+        channelID: "ch.stale",
+        emittedAt: historyNow.addingTimeInterval(-120),
+        seq: 1
+    )
+    store.ingestTxRequest(request, channelLabel: "Stale", now: historyNow)
+    #expect(store.pendingTxRequestCount == 0)
+    #expect(store.evictedPendingTxRequests == 1)
+}
+
+@Test @MainActor func lateTxDecisionAfterPendingEvictionUsesUnknownChannel() {
+    let policy = ArcTransmissionHistoryPolicy(
+        maxRecordCount: 64,
+        maxAgeSeconds: 3600,
+        maxPendingTxRequestCount: 1,
+        maxPendingTxRequestAgeSeconds: 3600
+    )
+    let store = ArcTransmissionHistoryStore(policy: policy)
+    store.ingestTxRequest(
+        labTxRequest(messageID: "txreq-old", channelID: "ch.old", emittedAt: historyNow, seq: 1),
+        channelLabel: "Old",
+        now: historyNow
+    )
+    store.ingestTxRequest(
+        labTxRequest(messageID: "txreq-new", channelID: "ch.new", emittedAt: historyNow.addingTimeInterval(1), seq: 2),
+        channelLabel: "New",
+        now: historyNow.addingTimeInterval(1)
+    )
+    #expect(store.evictedPendingTxRequests == 1)
+
+    let decision = labTxDecision(
+        messageID: "txdec-late",
+        requestID: "txreq-old",
+        emittedAt: historyNow.addingTimeInterval(2),
+        seq: 3
+    )
+    store.ingestTxDecision(decision, channelLabel: { _ in "ShouldNotUse" }, now: historyNow.addingTimeInterval(2))
+    let denied = store.records.first { $0.eventMessageID == "txdec-late" }
+    #expect(denied?.channelID == "unknown")
+    #expect(denied?.channelLabel == nil)
+}
+
+@Test @MainActor func replayedAndNeverAnsweredTxRequestsStayBounded() {
+    let policy = ArcTransmissionHistoryPolicy(
+        maxRecordCount: 8,
+        maxAgeSeconds: 3600,
+        maxPendingTxRequestCount: 4,
+        maxPendingTxRequestAgeSeconds: 3600
+    )
+    let store = ArcTransmissionHistoryStore(policy: policy)
+    let request = labTxRequest(messageID: "txreq-replay", channelID: "ch.replay", emittedAt: historyNow, seq: 1)
+
+    for _ in 0..<20 {
+        store.ingestTxRequest(request, channelLabel: "Replay", now: historyNow)
+    }
+    #expect(store.deduplicatedEvents == 19)
+    #expect(store.pendingTxRequestCount == 1)
+    #expect(store.evictedPendingTxRequests == 0)
+
+    for index in 0..<20 {
+        let req = labTxRequest(
+            messageID: "txreq-open-\(index)",
+            channelID: "ch.open.\(index)",
+            emittedAt: historyNow.addingTimeInterval(Double(index)),
+            seq: index + 2
+        )
+        store.ingestTxRequest(req, channelLabel: "Open\(index)", now: historyNow.addingTimeInterval(Double(index)))
+    }
+    #expect(store.pendingTxRequestCount == 4)
+    #expect(store.evictedPendingTxRequests == 17)
+}
+
 @Test func transmissionHistoryPrivacySurface() {
     let mirror = Mirror(reflecting: ArcTransmissionHistoryRecord(
         id: "1",

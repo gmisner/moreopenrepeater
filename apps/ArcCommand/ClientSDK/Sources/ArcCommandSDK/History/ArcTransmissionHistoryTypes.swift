@@ -82,10 +82,21 @@ public struct ArcTransmissionHistoryRecord: Sendable, Equatable, Identifiable {
 public struct ArcTransmissionHistoryPolicy: Sendable, Equatable {
     public var maxRecordCount: Int
     public var maxAgeSeconds: TimeInterval
+    /// Max unmatched `tx.request` rows held for `tx.decision` correlation (#560).
+    public var maxPendingTxRequestCount: Int
+    /// Drop pending TX requests older than this (by request `emittedAt`) vs injected `now` (#560).
+    public var maxPendingTxRequestAgeSeconds: TimeInterval
 
-    public init(maxRecordCount: Int = 256, maxAgeSeconds: TimeInterval = 86_400) {
+    public init(
+        maxRecordCount: Int = 256,
+        maxAgeSeconds: TimeInterval = 86_400,
+        maxPendingTxRequestCount: Int = 64,
+        maxPendingTxRequestAgeSeconds: TimeInterval = 600
+    ) {
         self.maxRecordCount = max(1, maxRecordCount)
         self.maxAgeSeconds = max(1, maxAgeSeconds)
+        self.maxPendingTxRequestCount = max(1, maxPendingTxRequestCount)
+        self.maxPendingTxRequestAgeSeconds = max(1, maxPendingTxRequestAgeSeconds)
     }
 
     public static let labDefault = ArcTransmissionHistoryPolicy()

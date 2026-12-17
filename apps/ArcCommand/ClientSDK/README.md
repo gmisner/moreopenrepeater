@@ -30,6 +30,23 @@ Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · S
 - `Monitor/` — `ArcMonitorSession`, policy, `ArcMonitorController` (never mutates TX destination)
 - `History/` — bounded RX/TX session metadata, dedupe + retention, `presence.sites` / `tx.request` / `tx.decision` ingest (#535)
 - `Topology/` — directory + `presence.sites` + lab hub telemetry (peer links, published site coordinates); map annotations never infer operator GPS (#536)
+- `Workspace/` — per–network-profile favorites + named monitor/layout snapshots (#534, #561); **no automatic TX restore**
+
+## Workspaces persistence (#561)
+
+| Store | Use |
+| --- | --- |
+| `InMemoryArcWorkspaceStore` | Swift tests, SwiftUI previews, lab shells without disk |
+| `FileArcWorkspaceStore` | Durable on-device catalogs (OperatorShell default) |
+| `ArcWorkspaceStoreFactory.makeFileStoreInApplicationSupport()` | Default file location |
+
+**On disk:** `Application Support/ArcCommand/Workspaces/workspace_<network-profile-id>.json` (nonsensitive JSON only — no tokens, refresh material, or audio).
+
+**Schema:** `schema_version` on `ArcWorkspaceProfileCatalog` / snapshots; legacy v1 catalogs (favorites-only) upgrade through `ArcWorkspaceMigration`. Future versions bump `ArcWorkspaceSchema.current`; readers reject catalogs below `minReadable`. `ArcWorkspacePolicy.migrate` normalizes loaded data before save.
+
+**Restore context:** `ArcWorkspaceChannelContext.from(directory:)` uses the effective Hub-filtered directory (`directory.subscribe`) for visibility and `ptt_allowed` for workspace authorization. JWT `mor_arc.channels` is **not** used (ADR 0019 — future PTT bind only). Restore never applies or auto-selects a TX destination.
+
+**Rollback:** delete `ArcCommand/Workspaces` under Application Support or switch apps back to `InMemoryArcWorkspaceStore`; no Hub/core impact.
 
 ## Monitor / scan capability gates (#532)
 

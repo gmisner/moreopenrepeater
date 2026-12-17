@@ -696,3 +696,87 @@ func retiredLateReceiveErrorDoesNotPoisonActiveConnection() async throws {
     #expect(store.snapshot.sessionLeaseToken == tokenBeforeLate)
     await coordinator.disconnect()
 }
+
+private actor RecycleGateTransport: ArcSignalingTransport {
+    let inner: ScriptedHandshakeTransport
+    var disconnectCalls = 0
+    var parked: CheckedContinuation<Void, Never>?
+    var observers: [CheckedContinuation<Void, Never>] = []
+
+    init(template: HubWelcome) { inner = ScriptedHandshakeTransport(template: template) }
+
+    func connect(url: URL, options: ArcSignalingConnectOptions) async throws {
+        try await inner.connect(url: url, options: options)
+    }
+
+    func disconnect() async {
+        disconnectCalls += 1
+        if disconnectCalls == 1 {
+            await withCheckedContinuation { continuation in
+                parked = continuation
+                for waiter in observers { waiter.resume() }
+                observers.removeAll()
+            }
+        }
+        await inner.disconnect()
+    }
+
+    func waitUntilRecycleParks() async {
+        if parked != nil { return }
+        await withCheckedContinuation { observers.append($0) }
+    }
+
+    func resumeRecycle() {
+        let waiter = parked
+        parked = nil
+        waiter?.resume()
+    }
+
+    func send(_ data: Data) async throws { try await inner.send(data) }
+    func receive() async throws -> Data { try await inner.receive() }
+}
+
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func disconnectDuringRecycleDoesNotReconnect() async throws {
+    let data = try loadFixture("arc_command_hub_welcome.json")
+    guard case .hubWelcome(let template) = try ArcCommandMessageCodec.parse(data: data) else { return }
+    let store = ArcSessionStateStore()
+    let transport = RecycleGateTransport(template: template)
+    let coordinator = ArcSessionCoordinator(
+        configuration: ArcSessionConfiguration(
+            hubBaseURL: URL(string: "https://hub.example-club")!,
+            selectedHubID: template.hubID,
+            clientInstallID: "d4e5f60718293a4b5c6d7e8f901234ab",
+            sessionBootID: "sessboot0000000000000000000008",
+            oidc: OIDCConfiguration(
+                issuer: URL(string: "https://auth.example-club/realms/mor")!,
+                clientID: "arc-command-ios",
+                redirectURI: URL(string: "com.mor.arccommand:/oauth")!
+            )
+        ),
+        store: store,
+        directoryStore: ArcDirectoryStore(),
+        discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
+            hubID: template.hubID,
+            signalingURL: URL(string: "wss://generic.local/signaling")!,
+            oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
+        )),
+        signaling: transport,
+        now: { ArcCommandDates.parse("2026-12-14T20:01:00Z")! },
+        scheduleDelay: { interval in
+            await handshakeWallSleep(seconds: interval)
+        },
+        signalingHandshakeTimeoutSeconds: 0.5
+    )
+    let connecting = Task { try await coordinator.connect() }
+    await transport.waitUntilRecycleParks()
+    await coordinator.disconnect()
+    #expect(store.snapshot.phase == .disconnected)
+    await transport.resumeRecycle()
+    let result = await connecting.result
+    if case .success = result { Issue.record("Superseded connect returned success") }
+    #expect(store.snapshot.phase == .disconnected)
+    #expect(store.snapshot.sessionLeaseToken == nil)
+    await coordinator.disconnect()
+}

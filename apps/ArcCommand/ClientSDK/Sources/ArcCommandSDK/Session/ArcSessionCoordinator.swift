@@ -154,10 +154,10 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             throw ArcSessionError.authFailed
         }
 
-        await recycleSignalingTransportBeforeHandshakeConnect()
-
         let handshakeAttemptID = beginSignalingHandshakeAttempt()
         defer { endSignalingHandshakeAttempt(handshakeAttemptID) }
+
+        try await recycleSignalingTransportBeforeHandshakeConnect(attemptID: handshakeAttemptID)
 
         await store.apply { $0.phase = .connectingSignaling }
         await diagnosticsCollector?.recordPhase(.connectingSignaling, at: now())
@@ -363,8 +363,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         return attemptID
     }
 
-    private func recycleSignalingTransportBeforeHandshakeConnect() async {
+    private func recycleSignalingTransportBeforeHandshakeConnect(attemptID: UInt64) async throws {
         await signaling.disconnect()
+        try assertHandshakeAttemptActive(attemptID)
         signalingConnectionGeneration &+= 1
         retireAbandonedHandshakeReceiveState()
     }

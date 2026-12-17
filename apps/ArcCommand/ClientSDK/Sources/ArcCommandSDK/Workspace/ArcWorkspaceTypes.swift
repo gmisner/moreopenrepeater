@@ -246,7 +246,7 @@ public struct ArcWorkspaceRestoreResult: Sendable, Equatable {
     }
 }
 
-/// Channel visibility for restore validation (directory + optional JWT channel allow-list).
+/// Channel visibility for restore validation (effective authorized directory; ADR 0019).
 public struct ArcWorkspaceChannelContext: Sendable, Equatable {
     public var knownChannelIDs: Set<String>
     public var transmitAuthorizedChannelIDs: Set<String>?

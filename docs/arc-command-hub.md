@@ -79,7 +79,7 @@ Hub↔site machine credentials and **mTLS** remain deferred; mock sites only.
 | Gate | Issue / note |
 | --- | --- |
 | WebRTC CPU/RAM on Pi | #529 |
-| Weak-network TX + RF bench | #530 |
+| Weak-network TX + RF bench | #530; RF-free plan [ptt-isolated-bench-plan.md](arc-command/ptt-isolated-bench-plan.md) (#581) |
 | Auth hardening + revoke | #525 |
 | Live RF / media profile | Separate PRs + maintainer sign-off |
 

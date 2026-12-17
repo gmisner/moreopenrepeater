@@ -29,7 +29,8 @@ See [Apple TN3135](https://developer.apple.com/documentation/technotes/tn3135-lo
 The [#539 feasibility ruling](https://github.com/gmisner/moreopenrepeater/issues/539#issuecomment-7821282955)
 authorizes a paired, read-only mock spike. The handset arbitration work in
 [#530](https://github.com/gmisner/moreopenrepeater/issues/530) established lab
-behavior and a [bench plan](../arc-command/ptt-arbitration-contract.md). Physical
+behavior, a [bench plan](../arc-command/ptt-arbitration-contract.md), and an
+[isolated RF-free bench plan](../arc-command/ptt-isolated-bench-plan.md). Physical
 unkey and production media evidence remain separate gates.
 
 ## Decision

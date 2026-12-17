@@ -8,15 +8,18 @@ public struct ArcDispatchConsoleView: View {
     @Bindable public var model: ArcDispatchConsoleModel
     public let pttInteractor: ArcDispatchPTTInteractor?
     public let hubDisplayName: String
+    public let showsFixtureBanner: Bool
 
     public init(
         model: ArcDispatchConsoleModel,
         pttInteractor: ArcDispatchPTTInteractor?,
-        hubDisplayName: String = "ARC Command Hub"
+        hubDisplayName: String = "ARC Command Hub",
+        showsFixtureBanner: Bool = true
     ) {
         self.model = model
         self.pttInteractor = pttInteractor
         self.hubDisplayName = hubDisplayName
+        self.showsFixtureBanner = showsFixtureBanner
     }
 
     public var body: some View {
@@ -46,7 +49,9 @@ public struct ArcDispatchConsoleView: View {
         }
         .arcTheme(.dark)
         .safeAreaInset(edge: .top) {
-            ArcFixtureBanner()
+            if showsFixtureBanner {
+                ArcFixtureBanner()
+            }
         }
     }
 

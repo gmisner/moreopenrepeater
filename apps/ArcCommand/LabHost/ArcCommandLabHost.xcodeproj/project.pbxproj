@@ -1,0 +1,339 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		C57101010000000000000001 /* ArcCommandLabHostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C57102010000000000000001 /* ArcCommandLabHostApp.swift */; };
+		C57101010000000000000002 /* LabHostRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C57102010000000000000002 /* LabHostRootView.swift */; };
+		C57101010000000000000003 /* LabMockHubBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C57102010000000000000003 /* LabMockHubBanner.swift */; };
+		C57101010000000000000004 /* LabHostSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = C57102010000000000000004 /* LabHostSession.swift */; };
+		C57101010000000000000005 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C57102010000000000000005 /* Assets.xcassets */; };
+		C57101010000000000000006 /* arc_command_hub_welcome.json in Resources */ = {isa = PBXBuildFile; fileRef = C57102010000000000000006 /* arc_command_hub_welcome.json */; };
+		C57101010000000000000007 /* ArcCommandOperatorShell in Frameworks */ = {isa = PBXBuildFile; productRef = C57107010000000000000002 /* ArcCommandOperatorShell */; };
+		C57101010000000000000008 /* ArcCommandIPadDispatch in Frameworks */ = {isa = PBXBuildFile; productRef = C57107010000000000000003 /* ArcCommandIPadDispatch */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		C57102010000000000000001 /* ArcCommandLabHostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcCommandLabHostApp.swift; sourceTree = "<group>"; };
+		C57102010000000000000002 /* LabHostRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabHostRootView.swift; sourceTree = "<group>"; };
+		C57102010000000000000003 /* LabMockHubBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabMockHubBanner.swift; sourceTree = "<group>"; };
+		C57102010000000000000004 /* LabHostSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabHostSession.swift; sourceTree = "<group>"; };
+		C57102010000000000000005 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C57102010000000000000006 /* arc_command_hub_welcome.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = arc_command_hub_welcome.json; sourceTree = "<group>"; };
+		C57102010000000000000010 /* ArcCommandLabHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ArcCommandLabHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C57102010000000000000011 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C57103010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C57101010000000000000007 /* ArcCommandOperatorShell in Frameworks */,
+				C57101010000000000000008 /* ArcCommandIPadDispatch in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C57104010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				C57104010000000000000002 /* ArcCommandLabHost */,
+				C57104010000000000000003 /* Config */,
+				C57104010000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C57104010000000000000002 /* ArcCommandLabHost */ = {
+			isa = PBXGroup;
+			children = (
+				C57102010000000000000001 /* ArcCommandLabHostApp.swift */,
+				C57102010000000000000002 /* LabHostRootView.swift */,
+				C57102010000000000000003 /* LabMockHubBanner.swift */,
+				C57102010000000000000004 /* LabHostSession.swift */,
+				C57102010000000000000005 /* Assets.xcassets */,
+				C57104010000000000000005 /* Resources */,
+			);
+			path = ArcCommandLabHost;
+			sourceTree = "<group>";
+		};
+		C57104010000000000000003 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				C57102010000000000000011 /* Base.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		C57104010000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C57102010000000000000010 /* ArcCommandLabHost.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C57104010000000000000005 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				C57102010000000000000006 /* arc_command_hub_welcome.json */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C57105010000000000000001 /* ArcCommandLabHost */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C57106010000000000000003 /* Build configuration list for PBXNativeTarget "ArcCommandLabHost" */;
+			buildPhases = (
+				C57103010000000000000002 /* Sources */,
+				C57103010000000000000001 /* Frameworks */,
+				C57103010000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ArcCommandLabHost;
+			packageProductDependencies = (
+				C57107010000000000000002 /* ArcCommandOperatorShell */,
+				C57107010000000000000003 /* ArcCommandIPadDispatch */,
+			);
+			productName = ArcCommandLabHost;
+			productReference = C57102010000000000000010 /* ArcCommandLabHost.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C57105010000000000000002 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1620;
+				TargetAttributes = {
+					C57105010000000000000001 = {
+						CreatedOnToolsVersion = 16.2;
+					};
+				};
+			};
+			buildConfigurationList = C57106010000000000000001 /* Build configuration list for PBXProject "ArcCommandLabHost" */;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = C57104010000000000000001;
+			packageReferences = (
+				C57107010000000000000004 /* XCLocalSwiftPackageReference "../ClientSDK" */,
+				C57107010000000000000005 /* XCLocalSwiftPackageReference "../DesignSystem" */,
+				C57107010000000000000006 /* XCLocalSwiftPackageReference "../OperatorShell" */,
+				C57107010000000000000007 /* XCLocalSwiftPackageReference "../iPadDispatch" */,
+			);
+			productRefGroup = C57104010000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C57105010000000000000001 /* ArcCommandLabHost */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C57103010000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C57101010000000000000005 /* Assets.xcassets in Resources */,
+				C57101010000000000000006 /* arc_command_hub_welcome.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C57103010000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C57101010000000000000001 /* ArcCommandLabHostApp.swift in Sources */,
+				C57101010000000000000002 /* LabHostRootView.swift in Sources */,
+				C57101010000000000000003 /* LabMockHubBanner.swift in Sources */,
+				C57101010000000000000004 /* LabHostSession.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		C57106010000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C57102010000000000000011 /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		C57106010000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C57102010000000000000011 /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		C57106010000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C57102010000000000000011 /* Base.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(CURRENT_PROJECT_VERSION)";
+				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "ARC Lab Host";
+				INFOPLIST_KEY_LSRequiresIPhoneOS = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = "$(SWIFT_VERSION)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C57106010000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C57102010000000000000011 /* Base.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(CURRENT_PROJECT_VERSION)";
+				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "ARC Lab Host";
+				INFOPLIST_KEY_LSRequiresIPhoneOS = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = "$(SWIFT_VERSION)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C57106010000000000000001 /* Build configuration list for PBXProject "ArcCommandLabHost" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C57106010000000000000010 /* Debug */,
+				C57106010000000000000011 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C57106010000000000000003 /* Build configuration list for PBXNativeTarget "ArcCommandLabHost" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C57106010000000000000012 /* Debug */,
+				C57106010000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		C57107010000000000000004 /* XCLocalSwiftPackageReference "../ClientSDK" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../ClientSDK;
+		};
+		C57107010000000000000005 /* XCLocalSwiftPackageReference "../DesignSystem" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../DesignSystem;
+		};
+		C57107010000000000000006 /* XCLocalSwiftPackageReference "../OperatorShell" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../OperatorShell;
+		};
+		C57107010000000000000007 /* XCLocalSwiftPackageReference "../iPadDispatch" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../iPadDispatch;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C57107010000000000000002 /* ArcCommandOperatorShell */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C57107010000000000000006 /* XCLocalSwiftPackageReference "../OperatorShell" */;
+			productName = ArcCommandOperatorShell;
+		};
+		C57107010000000000000003 /* ArcCommandIPadDispatch */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C57107010000000000000007 /* XCLocalSwiftPackageReference "../iPadDispatch" */;
+			productName = ArcCommandIPadDispatch;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = C57105010000000000000002 /* Project object */;
+}

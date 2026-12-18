@@ -63,6 +63,22 @@ import Testing
     #expect(ArcSignalingConnectionPolicy.isLoopbackHost("127.0.0.1.evil.com") == false)
 }
 
+@Test func loopbackPolicyRejectsMappedIPv6LoopbackSpellings() {
+    #expect(ArcSignalingConnectionPolicy.isLoopbackHost("::ffff:127.0.0.1") == false)
+    #expect(ArcSignalingConnectionPolicy.isLoopbackHost("::ffff:7f00:1") == false)
+}
+
+@Test func loopbackPolicyRejectsNoncanonicalIPv4LeadingZeros() {
+    #expect(ArcSignalingConnectionPolicy.isLoopbackHost("127.01.0.1") == false)
+    #expect(ArcSignalingConnectionPolicy.isLoopbackHost("127.0.0.01") == false)
+}
+
+@Test func loopbackPolicyAcceptsStrictLoopbackLiterals() {
+    #expect(ArcSignalingConnectionPolicy.isLoopbackHost("127.0.0.1") == true)
+    #expect(ArcSignalingConnectionPolicy.isLoopbackHost("localhost") == true)
+    #expect(ArcSignalingConnectionPolicy.isLoopbackHost("[::1]") == true)
+}
+
 @Test func signalingPolicyRejectsSignalingPortMismatch() throws {
     let policy = ArcSignalingConnectionPolicy(
         hubBaseURL: URL(string: "http://127.0.0.1:9281")!,

@@ -3,7 +3,7 @@ import Foundation
 /// Lab/network signaling bind rules (ADR 0019) — validated before Bearer is placed on the wire.
 public struct ArcSignalingConnectionPolicy: Sendable, Hashable {
   public var hubBaseURL: URL
-  /// Pinned CA / Hub certificate PEM for WSS verification (networked lab).
+  /// Pinned Hub leaf certificate or trust-anchor PEM/DER for WSS verification (networked lab).
   public var pinnedCAData: Data?
   /// When set, signaling must use this TCP port (profile-approved separate from hub management port).
   public var approvedSignalingPort: Int?
@@ -28,19 +28,25 @@ public struct ArcSignalingConnectionPolicy: Sendable, Hashable {
 
   public static func isLoopbackHost(_ host: String?) -> Bool {
     guard let host else { return false }
-    let h = host.lowercased()
-    if h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "[::1]" {
-      return true
-    }
-    if h.hasPrefix("::ffff:127.0.0.1") { return true }
-    let parts = h.split(separator: ".", omittingEmptySubsequences: false)
-    guard parts.count == 4 else { return false }
+    let h = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if h == "localhost" { return true }
+    if h == "::1" || h == "[::1]" { return true }
+    guard let octets = strictIPv4Octets(h), octets[0] == 127 else { return false }
+    return true
+  }
+
+  /// Decimal dotted IPv4 only (rejects zone IDs, mapped IPv6, and noncanonical leading zeros).
+  static func strictIPv4Octets(_ host: String) -> [UInt8]? {
+    let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 4 else { return nil }
     var octets = [UInt8]()
     for part in parts {
-      guard let value = UInt8(part) else { return false }
-      octets.append(value)
+      guard !part.isEmpty, part.allSatisfy(\.isNumber) else { return nil }
+      if part.count > 1, part.first == "0" { return nil }
+      guard let value = UInt16(part), value <= 255 else { return nil }
+      octets.append(UInt8(value))
     }
-    return octets[0] == 127
+    return octets
   }
 
   /// Reject unapproved OIDC redirect URIs (app-controlled allowlist only).

@@ -44,6 +44,8 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     private var signalingHandshakeTerminalDenied = false
     /// Bumped when recycling signaling (disconnect / pre-connect) to retire parked generic reads.
     private var signalingConnectionGeneration: UInt64 = 0
+    /// Active session commit boundary — ignores stale reader-stop from prior sockets.
+    private var sessionBoundSignalingConnectionGeneration: UInt64?
     private var handshakeOutstandingReceive: HandshakeReceiveScope?
     private var handshakePendingReceive: HandshakePendingReceive?
     private var pttLeaseExpiryTask: Task<Void, Never>?
@@ -135,6 +137,11 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
 
     internal func labEndSignalingHandshakeAttemptForTest(_ attemptID: UInt64) {
         endSignalingHandshakeAttempt(attemptID)
+    }
+
+    /// Marks the current signaling socket generation as session-committed (unit tests only).
+    internal func labBindActiveSignalingSessionForTest() {
+        sessionBoundSignalingConnectionGeneration = signalingConnectionGeneration
     }
 
     /// Mock Hub / lab: current `client.hello` welcome and matching initial lease are committed.
@@ -249,6 +256,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         pendingHandshakeWelcome = nil
         signalingHandshakeTerminalDenied = false
         signalingConnectionGeneration &+= 1
+        sessionBoundSignalingConnectionGeneration = nil
         retireAbandonedHandshakeReceiveState()
         inboundQueue.removeAll()
         if let labTransport = signaling as? InMemorySignalingTransport {
@@ -410,6 +418,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     }
 
     private func signalingReaderStoppedForActiveConnection() async -> Bool {
+        if let instrumented = signaling as? LabInstrumentedSignalingTransport {
+            return await instrumented.readerStoppedForActiveGeneration()
+        }
         if let buffered = signaling as? ArcSignalingBufferedTransport {
             return await buffered.readerStoppedForActiveGeneration()
         }
@@ -417,7 +428,32 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
     }
 
     private func applySignalingReaderStoppedFailSafe() async {
+        guard let bound = sessionBoundSignalingConnectionGeneration,
+              bound == signalingConnectionGeneration
+        else {
+            return
+        }
+        sessionBoundSignalingConnectionGeneration = nil
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
+        renewTask?.cancel()
+        pttLeaseExpiryTask?.cancel()
         await fenceTransmitSession()
+        localLeases.revokeAll()
+        inboundQueue.removeAll()
+        signalingConnectionGeneration &+= 1
+        await store.apply {
+            $0.phase = .disconnected
+            $0.welcome = nil
+            $0.sessionAffinityID = nil
+            $0.sessionLeaseToken = nil
+            $0.sessionScopes = []
+        }
+        await MainActor.run {
+            topologyController?.clear()
+        }
+        await diagnosticsCollector?.recordPhase(.disconnected, at: now())
+        await signaling.disconnect()
     }
 
     private func throwIfSignalingReaderStopped() async throws {
@@ -711,6 +747,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         pendingHandshakeWelcome = nil
         awaitedWelcomeRequestID = nil
         await diagnosticsCollector?.recordPhase(.active, at: now())
+        sessionBoundSignalingConnectionGeneration = signalingConnectionGeneration
         if let correlation = welcome.header.correlationID {
             await diagnosticsCollector?.bindSessionCorrelation(correlation)
         }

@@ -84,19 +84,72 @@ func remoteSignalingClosureSurfacesAfterGrantInsteadOfSilentTimeout() async thro
     )
     await store.apply {
         $0.phase = .active
+        $0.sessionLeaseToken = "tok"
         $0.ptt = .granted(grantID: "grant-remote-close", expiresAt: Date(timeIntervalSince1970: 1_800_000_000))
     }
+    coordinator.labBindActiveSignalingSessionForTest()
     transport.simulateRemoteClose()
     do {
         try await coordinator.ingestInbound()
         Issue.record("expected readerStopped after remote close")
     } catch ArcSignalingTransportError.readerStopped {
         #expect(await store.snapshot.ptt == .idle)
+        #expect(await store.snapshot.phase == .disconnected)
+        #expect(await store.snapshot.sessionLeaseToken == nil)
     }
+    try await coordinator.drainAvailableInbound()
+    #expect(await store.snapshot.phase == .disconnected)
+}
+
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func instrumentedWrapperForwardsReaderStoppedFromInner() async throws {
+    let inner = RemoteClosingBufferedTransport()
+    let collector = ArcDiagnosticsCollector()
+    let wrapped = LabInstrumentedSignalingTransport(inner: inner, collector: collector)
+    #expect(await wrapped.readerStoppedForActiveGeneration() == false)
+    inner.simulateRemoteClose()
+    #expect(await wrapped.readerStoppedForActiveGeneration() == true)
+    let store = ArcSessionStateStore()
+    let coordinator = ArcSessionCoordinator(
+        configuration: ArcSessionConfiguration(
+            hubBaseURL: URL(string: "http://127.0.0.1:9281")!,
+            selectedHubID: "hub_dispatch_1",
+            clientInstallID: "install",
+            sessionBootID: "boot-instrumented-close",
+            oidc: OIDCConfiguration(
+                issuer: URL(string: "https://auth.lab.mor/realms/arc")!,
+                clientID: "arc",
+                redirectURI: URL(string: "com.mor.arccommand:/oauth")!
+            ),
+            resourceAudience: "hub://hub_dispatch_1"
+        ),
+        store: store,
+        directoryStore: ArcDirectoryStore(),
+        discovery: StaticDiscoveryClient(
+            document: HubDiscoveryDocument(
+                hubID: "hub_dispatch_1",
+                signalingURL: URL(string: "ws://127.0.0.1:9281/signaling")!,
+                oidcIssuer: URL(string: "https://auth.lab.mor/realms/arc")!,
+                resourceAudience: "hub://hub_dispatch_1"
+            )
+        ),
+        signaling: wrapped,
+        auth: LabOIDCAuthClient(accessToken: "lab-token", operatorSubject: "operator_gear"),
+        automaticTransmitRenewals: false,
+        deferTransmitLeaseExpiryToManualEvaluation: true
+    )
+    await store.apply {
+        $0.phase = .active
+        $0.sessionLeaseToken = "tok"
+        $0.ptt = .granted(grantID: "grant-wrap", expiresAt: Date(timeIntervalSince1970: 1_800_000_000))
+    }
+    coordinator.labBindActiveSignalingSessionForTest()
     do {
         try await coordinator.drainAvailableInbound()
-        Issue.record("expected readerStopped on drain after remote close")
+        Issue.record("expected readerStopped through instrumented wrapper")
     } catch ArcSignalingTransportError.readerStopped {
         #expect(await store.snapshot.ptt == .idle)
+        #expect(await store.snapshot.phase == .disconnected)
     }
 }

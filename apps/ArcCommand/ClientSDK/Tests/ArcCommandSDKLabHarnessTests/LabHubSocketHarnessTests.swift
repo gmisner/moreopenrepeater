@@ -204,6 +204,84 @@ func labHubDisconnectFailSafeClearsGrantWithoutRestore() async throws {
 }
 
 @Test(.timeLimit(.minutes(1)))
+func labHubClearLoopbackRapidReplaceStillReceives() async throws {
+    let harness = try loadRequiredLabHarness()
+    let lane = harness.clearLoopback
+    let policy = ArcSignalingConnectionPolicy(
+        hubBaseURL: URL(string: lane.hubBaseURL)!,
+        allowLoopbackClearWebSocket: true,
+        syntheticTestCredentials: true
+    )
+    let transport = ArcWebSocketSignalingTransport(policy: policy)
+    let url = try #require(URL(string: lane.signalingURL))
+    let options = ArcSignalingConnectOptions(
+        bearerAuthorization: "Bearer \(harness.accessToken)",
+        profileAuthorized: true
+    )
+    try await transport.connect(url: url, options: options)
+    try await transport.connect(url: url, options: options)
+    try await transport.send(try loadClientHelloFixture())
+    let welcome = try await transport.receive()
+    #expect(String(decoding: welcome, as: UTF8.self).contains("hub.welcome"))
+    await transport.disconnect()
+}
+
+@Test(.timeLimit(.minutes(1)))
+func labHubVerifiedWssHubCloseFailSafeReconnects() async throws {
+    let harness = try loadRequiredLabHarness()
+    let lane = harness.verifiedWss
+    let pin = Data(lane.hubCertificatePem.utf8)
+    let policy = ArcSignalingConnectionPolicy(
+        hubBaseURL: URL(string: lane.hubBaseURL)!,
+        pinnedCAData: pin,
+        allowLoopbackClearWebSocket: false,
+        syntheticTestCredentials: false
+    )
+    let transport = ArcWebSocketSignalingTransport(policy: policy)
+    let laneShim = LabHarnessClearLoopback(
+        hubBaseURL: lane.hubBaseURL,
+        signalingURL: lane.signalingURL
+    )
+    let (coordinator, store, directoryStore) = await makeLabCoordinator(
+        harness: harness,
+        lane: laneShim,
+        accessToken: harness.accessToken,
+        transport: transport
+    )
+    try await coordinator.connect()
+    try await pumpDirectory(coordinator: coordinator, directoryStore: directoryStore)
+    try await coordinator.requestPTT(
+        channelID: "site_27175.main",
+        idempotencyKey: "ptt-wss-hub-close",
+        wireNonce: "nonce_hub_close_597"
+    )
+    try await pumpUntilPTTSettled(coordinator: coordinator, store: store, wantGranted: true)
+  guard case .granted = await store.snapshot.ptt else {
+        Issue.record("expected grant before hub-initiated close")
+        return
+    }
+    let affinity = await store.snapshot.sessionAffinityID
+    try await transport.send(Data("{not-valid-json".utf8))
+    var hubClosed = false
+    for _ in 0..<32 {
+        do {
+            try await coordinator.ingestInbound()
+        } catch ArcSignalingTransportError.readerStopped {
+            hubClosed = true
+            break
+        }
+    }
+    #expect(hubClosed)
+    #expect(await store.snapshot.ptt == .idle)
+    #expect(await store.snapshot.phase == .disconnected)
+    #expect(await store.snapshot.sessionLeaseToken == nil)
+    try await coordinator.reconnect(sessionAffinityHint: affinity)
+    #expect(await store.snapshot.phase == .active)
+    #expect(await store.snapshot.ptt == .idle)
+    await coordinator.disconnect()
+}
+
+@Test(.timeLimit(.minutes(1)))
 func labHubRejectsUpgradeWithoutBearerOnClearLoopback() async throws {
     let harness = try loadRequiredLabHarness()
     let signaling = try #require(URL(string: harness.clearLoopback.signalingURL))

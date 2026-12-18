@@ -37,8 +37,7 @@ public final class ArcWebSocketSignalingTransport: ArcSignalingTransport, @unche
     var request = URLRequest(url: url)
     request.setValue(bearer, forHTTPHeaderField: "Authorization")
     let task = session.webSocketTask(with: request)
-    let generation = await socket.replace(task: task)
-    await socket.startReader(generation: generation)
+    await socket.replaceAndStartReader(task: task)
   }
 
   public func send(_ data: Data) async throws {
@@ -93,7 +92,7 @@ private actor SocketBox {
   private var inbound = BoundedQueue<Data>(capacity: 128)
   private var readerStoppedGeneration: UInt64?
 
-  func replace(task: URLSessionWebSocketTask) -> UInt64 {
+  func replaceAndStartReader(task: URLSessionWebSocketTask) {
     readerTask?.cancel()
     readerTask = nil
     self.task?.cancel(with: .goingAway, reason: nil)
@@ -103,14 +102,8 @@ private actor SocketBox {
     inbound.removeAll()
     readerStoppedGeneration = nil
     task.resume()
-    return current
-  }
-
-  func startReader(generation: UInt64) {
-    readerTask?.cancel()
-    guard let task else { return }
-    readerTask = Task.detached { [task, generation] in
-      await self.readLoop(task: task, generation: generation)
+    readerTask = Task.detached { [task, current] in
+      await self.readLoop(task: task, generation: current)
     }
   }
 

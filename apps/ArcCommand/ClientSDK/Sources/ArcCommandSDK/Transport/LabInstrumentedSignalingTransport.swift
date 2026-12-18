@@ -83,4 +83,17 @@ public final class LabInstrumentedSignalingTransport: ArcSignalingTransport, @un
         }
         return nil
     }
+
+    public func readerStoppedForActiveGeneration() async -> Bool {
+        if let buffered = inner as? ArcSignalingBufferedTransport {
+            return await buffered.readerStoppedForActiveGeneration()
+        }
+        return false
+    }
+}
+
+extension LabInstrumentedSignalingTransport: ArcSignalingBufferedTransport {
+    public func receiveNonblocking() async -> Data? {
+        await receiveNonblockingFromInner()
+    }
 }

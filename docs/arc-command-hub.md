@@ -53,8 +53,8 @@ the signing PEM with the lab issuer / test harness only.
 | --- | --- |
 | Bind | Networked lab: WSS + cert/key. Clear WS: loopback + `SIGNALING_CLEAR_WS=1` only. |
 | Issuer / audience | `MOREOPENREPEATER_ARC_COMMAND_HUB_OIDC_ISSUER`, `…_SIGNALING_AUDIENCE` (e.g. `hub://hub_dispatch_1`) |
-| Public JWKS | `MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH` (or `…_JWKS_URL`) — Hub verifies Bearer only |
-| Signing key | Persist via `write_lab_issuer_files()` in the harness; never ship private PEM into the Hub process |
+| Public JWKS | **File-backed only** for this lab slice: `MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH`. No remote JWKS fetch on the signaling event loop. |
+| Signing key | `write_lab_issuer_files(private_harness_dir)` creates mode `0700` / PEM `0600`. Point Hub at `jwks.json` only; keep PEM in the harness. |
 | Client trust | Clients verify the Hub cert (hostname + CA / pinned lab CA). Synthetic RF-free only |
 
 In-process pytest injects `jwks_json=lab_jwks()` so fixtures stay self-contained.
@@ -135,20 +135,21 @@ python -m arc_command_hub
 Management port defaults to **9280**. Enable **WSS** signaling (networked lab):
 
 ```bash
-# One-shot lab issuer material (public JWKS for Hub; PEM stays with harness):
-#   python -c "from arc_command_hub.lab_tokens import write_lab_issuer_files; write_lab_issuer_files('/tmp/lab-issuer')"
+# Private harness dir (0700) with owner-only PEM (0600); Hub loads public jwks.json only:
+#   python -c "from pathlib import Path; from arc_command_hub.lab_tokens import write_lab_issuer_files; \
+#     print(write_lab_issuer_files(Path.home()/'.cache/mor-lab-issuer')[0])"
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING=1 \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TRANSPORT=wss \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TLS_CERT=/path/hub.crt \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TLS_KEY=/path/hub.key \
 MOREOPENREPEATER_ARC_COMMAND_HUB_OIDC_ISSUER=https://auth.lab.mor/realms/arc \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_AUDIENCE=hub://hub_dispatch_1 \
-MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH=/tmp/lab-issuer/jwks.json \
+MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH=$HOME/.cache/mor-lab-issuer/jwks.json \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_PORT=9281 \
 python -m arc_command_hub
 ```
 
-Opt-in **clear WS** (tests / loopback only) — still requires configured JWKS:
+Opt-in **clear WS** (tests / loopback only) — still requires file-backed JWKS:
 
 ```bash
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING=1 \
@@ -156,7 +157,7 @@ MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_CLEAR_WS=1 \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_HOST=127.0.0.1 \
 MOREOPENREPEATER_ARC_COMMAND_HUB_OIDC_ISSUER=https://auth.lab.mor/realms/arc \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_AUDIENCE=hub://hub_dispatch_1 \
-MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH=/tmp/lab-issuer/jwks.json \
+MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH=$HOME/.cache/mor-lab-issuer/jwks.json \
 python -m arc_command_hub
 ```
 

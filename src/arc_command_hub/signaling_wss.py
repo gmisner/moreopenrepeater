@@ -3,7 +3,7 @@
 Architect READY + HOLD fixes (2026-12-17): ADR 0018 WSS JSON + ADR 0019 Bearer
 at upgrade / idle revocation teardown. No new transport ADR.
 
-- Networked lab: **WSS with certificate verification** + configured issuer/audience/JWKS.
+- Networked lab: **WSS with certificate verification** + configured issuer/audience/file-backed JWKS.
 - Clear **WS**: opt-in, loopback-only, synthetic JWTs (tests).
 - Wire: **ARC Command protocol v0.1 JSON** (not site-to-site ARC1).
 - Per-connection ``CommandHub``; close clears leases; reconnect = fresh admission.
@@ -42,6 +42,25 @@ _CLOSE_AUTH = 1008
 # Unsupported / malformed payload — do not echo input.
 _CLOSE_BAD_DATA = 1003
 _IDLE_AUTH_POLL_S = 0.05
+# Inbound v0.1 kinds the Hub scaffold may terminate (never log arbitrary client kind strings).
+_KNOWN_INBOUND_KINDS = frozenset(
+    {
+        "client.hello",
+        "directory.subscribe",
+        "presence.client",
+        "session.heartbeat",
+        "media.negotiate",
+        "tx.request",
+        "tx.lease.renew",
+        "tx.release",
+    }
+)
+
+
+def _safe_kind_label(kind: object) -> str:
+    if isinstance(kind, str) and kind in _KNOWN_INBOUND_KINDS:
+        return kind
+    return "unsupported"
 
 
 def is_loopback_host(host: str) -> bool:
@@ -67,7 +86,7 @@ def load_lab_jwks_json(*, jwks_path: str | None = None, jwks_json: dict[str, Any
     if jwks_json is not None:
         return jwks_json
     if not jwks_path:
-        raise ValueError("lab signaling requires jwks_json (tests) or configured JWKS path/URL")
+        raise ValueError("lab signaling requires jwks_json (tests) or configured JWKS path")
     path = Path(jwks_path)
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -94,10 +113,10 @@ class LabSignalingServer:
     ssl_context: ssl.SSLContext | None = None
     hub_audience: str = LAB_AUDIENCE
     issuer: str | None = None
-    # Tests may inject in-process JWKS; process listeners must configure path/URL.
+    # Tests may inject in-process JWKS; process listeners load a local JWKS file only
+    # (no URL fetch on the socket event loop for this lab slice).
     jwks_json: dict[str, Any] | None = None
     jwks_path: str | None = None
-    jwks_url: str | None = None
     _now: Callable[[], datetime] = field(default_factory=lambda: datetime.now(timezone.utc))
     auth_state: HubAuthState = field(default_factory=HubAuthState)
     _gate: WSSAdmissionGate | None = field(default=None, init=False)
@@ -120,11 +139,10 @@ class LabSignalingServer:
         self.hub_audience = audience
         self.issuer = issuer
         jwks_path = self.jwks_path or self.settings.signaling_jwks_path
-        jwks_url = self.jwks_url or self.settings.signaling_jwks_url
-        if self.jwks_json is None and not jwks_path and not jwks_url:
+        if self.jwks_json is None and not jwks_path:
             raise ValueError(
                 "lab signaling needs MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH "
-                "(or JWKS_URL), or an in-process jwks_json for tests"
+                "(file-backed JWKS only for this lab slice), or an in-process jwks_json for tests"
             )
         verifier_kwargs: dict[str, Any] = {
             "hub_audience": audience,
@@ -132,10 +150,8 @@ class LabSignalingServer:
         }
         if self.jwks_json is not None:
             verifier_kwargs["jwks_json"] = self.jwks_json
-        elif jwks_path:
-            verifier_kwargs["jwks_json"] = load_lab_jwks_json(jwks_path=jwks_path)
         else:
-            verifier_kwargs["jwks_url"] = jwks_url
+            verifier_kwargs["jwks_json"] = load_lab_jwks_json(jwks_path=jwks_path)
         verifier = LabJWTVerifier(**verifier_kwargs)
         self._gate = WSSAdmissionGate(
             verifier=verifier,
@@ -299,14 +315,13 @@ class LabSignalingServer:
                     _logger.info("signaling non-object frame session_id=%s", session_id[:8])
                     await self._close_bundle(session_id, code=_CLOSE_BAD_DATA, reason="invalid frame")
                     return
-                kind = payload.get("kind")
                 try:
                     replies = hub.terminate(payload)
                 except Exception:  # noqa: BLE001 — never echo client input / secrets
                     _logger.info(
                         "signaling terminate rejected session_id=%s kind=%s",
                         session_id[:8],
-                        kind if isinstance(kind, str) else "unknown",
+                        _safe_kind_label(payload.get("kind")),
                     )
                     await self._close_bundle(session_id, code=_CLOSE_BAD_DATA, reason="unsupported message")
                     return
@@ -392,7 +407,6 @@ def run_signaling_thread(
         issuer=settings.oidc_issuer or LAB_ISSUER,
         jwks_json=jwks_json,
         jwks_path=settings.signaling_jwks_path,
-        jwks_url=settings.signaling_jwks_url,
     )
     loop = asyncio.new_event_loop()
     ready = threading.Event()

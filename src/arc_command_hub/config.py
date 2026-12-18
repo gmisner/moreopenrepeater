@@ -26,10 +26,9 @@ class HubSettings:
     signaling_tls_certfile: str | None = None
     signaling_tls_keyfile: str | None = None
     signaling_tls_ca_certs: str | None = None
-    # Separate-process lab: public JWKS + issuer/audience (signing key stays with issuer/harness).
+    # Separate-process lab: file-backed public JWKS + issuer/audience (signing key stays with harness).
     signaling_audience: str | None = None
     signaling_jwks_path: str | None = None
-    signaling_jwks_url: str | None = None
 
 
 def _split_sites(raw: str) -> tuple[str, ...]:
@@ -70,7 +69,6 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> HubSettings:
     ca = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TLS_CA") or "").strip() or None
     audience = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_AUDIENCE") or "").strip() or None
     jwks_path = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH") or "").strip() or None
-    jwks_url = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_URL") or "").strip() or None
     return HubSettings(
         hub_id=(env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_ID") or "hub_dispatch_1").strip(),
         management_host=(env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_HOST") or "0.0.0.0").strip(),
@@ -89,5 +87,4 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> HubSettings:
         signaling_tls_ca_certs=ca,
         signaling_audience=audience,
         signaling_jwks_path=jwks_path,
-        signaling_jwks_url=jwks_url,
     )

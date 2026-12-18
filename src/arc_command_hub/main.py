@@ -26,10 +26,10 @@ def _maybe_start_signaling(settings: Any) -> tuple[Any, Any] | None:
         return None
     from .signaling_wss import load_wss_ssl_context, run_signaling_thread
 
-    if not settings.signaling_jwks_path and not settings.signaling_jwks_url:
+    if not settings.signaling_jwks_path:
         _logger.error(
             "signaling requires MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH "
-            "(or JWKS_URL) plus OIDC issuer/audience; not starting"
+            "(file-backed JWKS only for this lab slice) plus OIDC issuer/audience; not starting"
         )
         return None
     ssl_ctx = None

@@ -59,13 +59,26 @@ def lab_jwks(*, private_pem: bytes | None = None) -> dict[str, Any]:
 
 
 def write_lab_issuer_files(directory: str | Path) -> tuple[Path, Path]:
-    """Persist public JWKS + signing PEM for separate-process lab (Hub loads JWKS only)."""
+    """Persist public JWKS + owner-only signing PEM for a private harness directory.
+
+    Creates ``directory`` mode ``0700`` if needed. Writes ``lab_issuer.pem`` with
+    mode ``0600`` from the outset (never ambient umask). Hub processes should
+    load only ``jwks.json`` (public); keep the PEM in the harness tree.
+    """
+    import os
+    import stat
+
     root = Path(directory)
     root.mkdir(parents=True, exist_ok=True)
+    os.chmod(root, stat.S_IRWXU)  # 0o700
     jwks_path = root / "jwks.json"
     pem_path = root / "lab_issuer.pem"
     jwks_path.write_text(json.dumps(lab_jwks(), indent=2) + "\n", encoding="utf-8")
-    pem_path.write_bytes(_PRIVATE_PEM)
+    os.chmod(jwks_path, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH)  # 0o644
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    fd = os.open(pem_path, flags, stat.S_IRUSR | stat.S_IWUSR)  # 0o600 from creation
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(_PRIVATE_PEM)
     return jwks_path, pem_path
 
 

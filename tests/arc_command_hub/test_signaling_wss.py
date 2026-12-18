@@ -192,7 +192,7 @@ def test_wss_requires_ssl_context():
 def test_process_listener_requires_configured_jwks():
     with pytest.raises(ValueError, match="JWKS"):
         LabSignalingServer(
-            settings=_settings(signaling_jwks_path=None, signaling_jwks_url=None),
+            settings=_settings(signaling_jwks_path=None),
             host="127.0.0.1",
             port=0,
             transport="ws",
@@ -200,6 +200,17 @@ def test_process_listener_requires_configured_jwks():
             jwks_json=None,
             jwks_path=None,
         )
+
+
+def test_write_lab_issuer_files_owner_only(tmp_path: Path):
+    import stat
+
+    jwks_path, pem_path = write_lab_issuer_files(tmp_path / "private-harness")
+    assert jwks_path.is_file()
+    assert pem_path.is_file()
+    assert (jwks_path.parent.stat().st_mode & 0o777) == 0o700
+    assert (pem_path.stat().st_mode & 0o777) == 0o600
+    assert stat.S_IMODE(jwks_path.stat().st_mode) == 0o644
 
 
 def test_rejected_admission_without_bearer():
@@ -477,10 +488,11 @@ def test_malformed_frame_closes_without_echoing_secrets(caplog):
                     await ws.send(json.dumps(_hello()))
                     _ = await ws.recv()
                     _ = await ws.recv()
+                    bad_kind = "not.a.real.kind"
                     await ws.send(
                         json.dumps(
                             {
-                                "kind": "not.a.real.kind",
+                                "kind": bad_kind,
                                 "Authorization": f"Bearer {secret}",
                                 "password": secret,
                             }
@@ -494,9 +506,12 @@ def test_malformed_frame_closes_without_echoing_secrets(caplog):
                     reason = ei.value.rcvd.reason or ""
                     assert secret not in reason
                     assert "password" not in reason.lower()
+                    assert bad_kind not in reason
             joined = "\n".join(r.getMessage() for r in caplog.records)
             assert secret not in joined
             assert "Bearer super-secret" not in joined
+            assert "not.a.real.kind" not in joined
+            assert "kind=unsupported" in joined
         finally:
             await server.stop()
 

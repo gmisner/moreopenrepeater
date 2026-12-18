@@ -80,7 +80,7 @@ central MOR cloud. Future multi-hub selection uses `selected_hub_id` on
 | `src/arc_command_hub/signaling_wss.py` | Lab WSS/WS adapter + admission-before-upgrade (#591) |
 | `src/arc_command_hub/admission.py` | WSS Bearer gate helpers |
 | `src/arc_command_hub/mock_sites.py` | Site-session freshness on Hub monotonic clock |
-| `src/arc_command_hub/site_session_control.py` | Lab file/socket control for mock site-session ages (#604) |
+| `src/arc_command_hub/site_session_control.py` | Lab file control for mock site-session ages (#604) |
 | `src/arc_command_hub/runtime.py` | Process-wide shared `MockSiteDirectory` + control thread |
 | `src/arc_command_hub/management.py` | Management HTTP only |
 | `src/arc_command_hub/main.py` | Optional process entry (`python -m arc_command_hub`) |

@@ -19,6 +19,7 @@ import json
 import logging
 import secrets
 import ssl
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -117,7 +118,9 @@ class LabSignalingServer:
     # (no URL fetch on the socket event loop for this lab slice).
     jwks_json: dict[str, Any] | None = None
     jwks_path: str | None = None
+    sites: MockSiteDirectory | None = None
     _now: Callable[[], datetime] = field(default_factory=lambda: datetime.now(timezone.utc))
+    _monotonic: Callable[[], float] | None = None
     auth_state: HubAuthState = field(default_factory=HubAuthState)
     _gate: WSSAdmissionGate | None = field(default=None, init=False)
     _server: Any = field(default=None, init=False)
@@ -176,8 +179,11 @@ class LabSignalingServer:
         return bundle.hub if bundle else None
 
     def _make_hub(self) -> CommandHub:
-        sites = MockSiteDirectory(self.settings.site_ids)
-        sites.touch_all(0.0)
+        mono = self._monotonic or time.monotonic
+        sites = self.sites
+        if sites is None:
+            sites = MockSiteDirectory(self.settings.site_ids)
+            sites.touch_all(mono())
         return CommandHub(
             hub_id=self.settings.hub_id,
             sites=sites,
@@ -186,7 +192,7 @@ class LabSignalingServer:
             local_auth_enabled=self.settings.local_auth_enabled,
             auth_state=self.auth_state,
             _now=self._now,
-            _monotonic=lambda: 0.0,
+            _monotonic=mono,
         )
 
     def _auth_loss_code(self, principal: AuthenticatedPrincipal) -> str | None:
@@ -391,6 +397,8 @@ def run_signaling_thread(
     clear_ws_opt_in: bool,
     ssl_context: ssl.SSLContext | None = None,
     jwks_json: dict[str, Any] | None = None,
+    sites: MockSiteDirectory | None = None,
+    monotonic: Callable[[], float] | None = None,
 ) -> tuple[LabSignalingServer, Any]:
     """Start signaling on a background thread; returns (server, handle)."""
     import threading
@@ -407,6 +415,8 @@ def run_signaling_thread(
         issuer=settings.oidc_issuer or LAB_ISSUER,
         jwks_json=jwks_json,
         jwks_path=settings.signaling_jwks_path,
+        sites=sites,
+        _monotonic=monotonic,
     )
     loop = asyncio.new_event_loop()
     ready = threading.Event()

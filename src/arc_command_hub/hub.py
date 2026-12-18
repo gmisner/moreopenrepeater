@@ -36,6 +36,7 @@ from contracts.arc_command_client import (
     TxStatus,
     client_auth_method_allowed,
     is_protocol_compatible,
+    channel_allows_tx_grant,
     negotiate_media,
     parse_arc_command_message,
     screen_tx_request,
@@ -80,6 +81,7 @@ class CommandHub:
     _replay: ReplayGuard = field(default_factory=ReplayGuard, init=False)
     _idempotency: IdempotencyLedger = field(default_factory=IdempotencyLedger, init=False)
     _tx_leases: ActiveTxLeaseRegistry = field(default_factory=ActiveTxLeaseRegistry, init=False)
+    _tx_grant_bindings: dict[str, tuple[str, str, int]] = field(default_factory=dict, init=False)
     _admitted: AuthenticatedPrincipal | None = field(default=None, init=False)
     _require_admission: bool = field(default=True, init=False)
 
@@ -91,6 +93,7 @@ class CommandHub:
         """Logout / WSS close — revoke leases and drop admission."""
         self._leases.revoke_all()
         self._tx_leases = ActiveTxLeaseRegistry()
+        self._tx_grant_bindings = {}
         self._admitted = None
         self._lease_token = None
 
@@ -113,6 +116,26 @@ class CommandHub:
             source=Source(module=HUB_MODULE_SOURCE, version=HUB_VERSION),
             request_id=request_id,
         )
+
+    def _prune_tx_grant_bindings(self) -> None:
+        now = self._now()
+        expired = [gid for gid in self._tx_grant_bindings if not self._tx_leases.is_valid(gid, now)]
+        for gid in expired:
+            self._drop_tx_grant(gid)
+
+    def _drop_tx_grant(self, grant_id: str) -> None:
+        self._tx_leases.release(grant_id)
+        self._tx_grant_bindings.pop(grant_id, None)
+
+    def _tx_grant_binding_live(self, grant_id: str, *, at: datetime | None = None) -> bool:
+        binding = self._tx_grant_bindings.get(grant_id)
+        if binding is None:
+            return False
+        if not self._tx_leases.is_valid(grant_id, at or self._now()):
+            return False
+        channel_id, _site_id, bound_generation = binding
+        snap = self.sites.site_channel_snapshot(channel_id, self._monotonic())
+        return snap.session_generation == bound_generation
 
     def _auth_policy(self) -> HubAuthPolicy:
         return HubAuthPolicy(
@@ -282,6 +305,7 @@ class CommandHub:
         if hello.session_boot_id != self._session_boot_id and not reconnect:
             self._leases.revoke_all()
             self._tx_leases = ActiveTxLeaseRegistry()
+            self._tx_grant_bindings = {}
             self._session_affinity_id = new_id()
 
         if self._session_affinity_id is None:
@@ -290,6 +314,7 @@ class CommandHub:
 
         if reconnect:
             self._tx_leases = ActiveTxLeaseRegistry()
+            self._tx_grant_bindings = {}
 
         try:
             profile = negotiate_media(hello.media_offer, self.preferred_codecs)
@@ -380,18 +405,24 @@ class CommandHub:
                     retryable=False,
                 ),
             )
-        channel_state = self.sites.channel_state(request.channel_id, self._monotonic())
+        destination = self.sites.site_channel_snapshot(request.channel_id, self._monotonic())
         status, err = screen_tx_request(
             request,
             self._now(),
             self._idempotency,
             self._replay,
             self._leases,
-            channel_state=channel_state,
+            channel_state=destination.channel_state,
         )
         if status is TxStatus.GRANTED:
+            self._prune_tx_grant_bindings()
             grant_id = new_id()
             expires = self._tx_leases.issue(grant_id, self._now())
+            self._tx_grant_bindings[grant_id] = (
+                destination.channel_id,
+                destination.site_id,
+                destination.session_generation,
+            )
             return TxDecision(
                 header=header,
                 status=TxStatus.GRANTED,
@@ -404,17 +435,30 @@ class CommandHub:
     def _handle_tx_renew(self, renew: TxLeaseRenew) -> None:
         if not self._leases.validate(renew.lease_token, LeaseScope.PTT_REQUEST, self._now()):
             return
-        self._replay.check_and_record(renew.wire_nonce, self._now())
+        if not self._replay.check_and_record(renew.wire_nonce, self._now()):
+            return
+        self._prune_tx_grant_bindings()
+        binding = self._tx_grant_bindings.get(renew.grant_id)
+        if binding is None:
+            return
+        channel_id, _site_id, bound_generation = binding
+        destination = self.sites.site_channel_snapshot(channel_id, self._monotonic())
+        if destination.session_generation != bound_generation or not channel_allows_tx_grant(
+            destination.channel_state
+        ):
+            self._drop_tx_grant(renew.grant_id)
+            return
         self._tx_leases.renew(renew.grant_id, self._now())
 
     def _handle_tx_release(self, release: TxRelease) -> None:
         if not self._leases.validate(release.lease_token, LeaseScope.PTT_REQUEST, self._now()):
             return
         self._replay.check_and_record(release.wire_nonce, self._now())
-        self._tx_leases.release(release.grant_id)
+        self._drop_tx_grant(release.grant_id)
 
     def tx_grant_valid(self, grant_id: str, at: datetime | None = None) -> bool:
-        return self._tx_leases.is_valid(grant_id, at or self._now())
+        self._prune_tx_grant_bindings()
+        return self._tx_grant_binding_live(grant_id, at=at)
 
     def session_lease_valid(self, token: str | None = None, at: datetime | None = None) -> bool:
         tok = token or self._lease_token

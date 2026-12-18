@@ -16,12 +16,12 @@ from typing import Any, Optional
 
 from .config import settings_from_env
 from .management import ManagementServer
-from .mock_sites import MockSiteDirectory
+from .runtime import HubProcessRuntime
 
 _logger = logging.getLogger("moreopenrepeater.arc_command_hub")
 
 
-def _maybe_start_signaling(settings: Any) -> tuple[Any, Any] | None:
+def _maybe_start_signaling(settings: Any, runtime: HubProcessRuntime) -> tuple[Any, Any] | None:
     if not settings.signaling_enabled:
         return None
     from .signaling_wss import load_wss_ssl_context, run_signaling_thread
@@ -54,6 +54,8 @@ def _maybe_start_signaling(settings: Any) -> tuple[Any, Any] | None:
             transport=settings.signaling_transport,
             clear_ws_opt_in=settings.signaling_clear_ws_opt_in,
             ssl_context=ssl_ctx,
+            sites=runtime.sites,
+            monotonic=runtime.monotonic,
         )
     except ValueError as exc:
         _logger.error("signaling not started: %s", exc)
@@ -73,6 +75,7 @@ def _maybe_start_signaling(settings: Any) -> tuple[Any, Any] | None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     settings = settings_from_env()
+    runtime = HubProcessRuntime.from_settings(settings)
     mgmt = ManagementServer(host=settings.management_host, port=settings.management_port, hub_id=settings.hub_id)
     mgmt.start()
     _logger.info(
@@ -82,8 +85,7 @@ def main() -> None:
         settings.hub_id,
         ",".join(settings.site_ids),
     )
-    MockSiteDirectory(settings.site_ids)
-    signaling = _maybe_start_signaling(settings)
+    signaling = _maybe_start_signaling(settings, runtime)
     shutdown: Optional[signal.Signals] = None
 
     def _on_signal(signum: int, _frame: object) -> None:
@@ -100,6 +102,7 @@ def main() -> None:
 
         stop_signaling_thread(signaling[0], signaling[1])
     mgmt.stop()
+    runtime.stop()
     sys.exit(0)
 
 

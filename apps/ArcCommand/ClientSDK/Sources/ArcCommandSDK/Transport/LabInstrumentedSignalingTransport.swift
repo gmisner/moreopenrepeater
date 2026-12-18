@@ -90,6 +90,33 @@ public final class LabInstrumentedSignalingTransport: ArcSignalingTransport, @un
         }
         return false
     }
+
+    public func connectionGeneration() async -> UInt64 {
+        if let buffered = inner as? ArcSignalingBufferedTransport {
+            return await buffered.connectionGeneration()
+        }
+        return 0
+    }
+
+    public func receiveNonblocking(forConnectionGeneration generation: UInt64) async -> Data? {
+        if let buffered = inner as? ArcSignalingBufferedTransport {
+            return await buffered.receiveNonblocking(forConnectionGeneration: generation)
+        }
+        return nil
+    }
+
+    public func readerStopped(forConnectionGeneration generation: UInt64) async -> Bool {
+        if let buffered = inner as? ArcSignalingBufferedTransport {
+            return await buffered.readerStopped(forConnectionGeneration: generation)
+        }
+        return false
+    }
+
+    public func disconnectConnection(generation: UInt64) async {
+        if let buffered = inner as? ArcSignalingBufferedTransport {
+            await buffered.disconnectConnection(generation: generation)
+        }
+    }
 }
 
 extension LabInstrumentedSignalingTransport: ArcSignalingBufferedTransport {

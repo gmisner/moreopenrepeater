@@ -144,6 +144,20 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         sessionBoundSignalingConnectionGeneration = signalingConnectionGeneration
     }
 
+    internal var labSignalingConnectionGenerationForTest: UInt64 {
+        signalingConnectionGeneration
+    }
+
+    /// Simulates reconnect without racing mock transports (unit tests only).
+    internal func labSimulateReconnectedSignalingSessionForTest() async {
+        signalingConnectionGeneration &+= 1
+        sessionBoundSignalingConnectionGeneration = signalingConnectionGeneration
+    }
+
+    #if DEBUG
+    internal var labReaderStoppedFailSafeCheckpoint: (@Sendable () async -> Void)?
+    #endif
+
     /// Mock Hub / lab: current `client.hello` welcome and matching initial lease are committed.
     public func labHasCompletedWelcomeHandshake() async -> Bool {
         guard await store.snapshot.phase == .active,
@@ -216,6 +230,7 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
                     profileAuthorized: profileAuthorized
                 )
             )
+            await alignSignalingConnectionGenerationWithTransport()
             guard signalingHandshakeEpoch == handshakeAttemptID else {
                 throw ArcSessionError.signalingHandshakeFailed(code: "handshake.superseded")
             }
@@ -398,40 +413,53 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
 
     public func ingestInbound() async throws {
         if signalingHandshakeIngressActive { return }
+        let ingressGeneration = signalingConnectionGeneration
         do {
-            let data = try await signaling.receive()
+            let data = try await receiveSignalingPinned(toConnectionGeneration: ingressGeneration)
+            guard signalingConnectionGeneration == ingressGeneration else { return }
             try await ingestData(data)
-        } catch ArcSignalingTransportError.readerStopped {
-            await applySignalingReaderStoppedFailSafe()
-            throw ArcSignalingTransportError.readerStopped
+        } catch ArcSignalingTransportError.signalingReceiveSuperseded {
+            return
+        } catch ArcSignalingTransportError.readerStopped(let stoppedGeneration) {
+            guard stoppedGeneration == ingressGeneration else { return }
+            await applySignalingReaderStoppedFailSafe(forConnectionGeneration: stoppedGeneration)
+            throw ArcSignalingTransportError.readerStopped(connectionGeneration: stoppedGeneration)
         }
     }
 
     /// Processes every message already queued on the signaling transport (no blocking wait).
     public func drainAvailableInbound() async throws {
         if signalingHandshakeIngressActive { return }
-        while let data = await receiveSignalingNonblocking() {
+        let drainGeneration = signalingConnectionGeneration
+        while let data = await receiveSignalingNonblocking(forConnectionGeneration: drainGeneration) {
+            guard signalingConnectionGeneration == drainGeneration else { return }
             try await ingestData(data)
         }
         await evaluateLeaseExpiryIfDue()
-        try await throwIfSignalingReaderStopped()
+        try await throwIfSignalingReaderStopped(forConnectionGeneration: drainGeneration)
     }
 
-    private func signalingReaderStoppedForActiveConnection() async -> Bool {
+    private func signalingReaderStopped(forConnectionGeneration generation: UInt64) async -> Bool {
         if let instrumented = signaling as? LabInstrumentedSignalingTransport {
-            return await instrumented.readerStoppedForActiveGeneration()
+            return await instrumented.readerStopped(forConnectionGeneration: generation)
         }
         if let buffered = signaling as? ArcSignalingBufferedTransport {
-            return await buffered.readerStoppedForActiveGeneration()
+            return await buffered.readerStopped(forConnectionGeneration: generation)
         }
         return false
     }
 
-    private func applySignalingReaderStoppedFailSafe() async {
-        guard let bound = sessionBoundSignalingConnectionGeneration,
-              bound == signalingConnectionGeneration
+    private func applySignalingReaderStoppedFailSafe(forConnectionGeneration generation: UInt64) async {
+        guard sessionBoundSignalingConnectionGeneration == generation,
+              signalingConnectionGeneration == generation
         else {
             return
+        }
+        let ownedTransportGeneration: UInt64
+        if let buffered = signaling as? ArcSignalingBufferedTransport {
+            ownedTransportGeneration = await buffered.connectionGeneration()
+        } else {
+            ownedTransportGeneration = 0
         }
         sessionBoundSignalingConnectionGeneration = nil
         heartbeatTask?.cancel()
@@ -439,9 +467,18 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         renewTask?.cancel()
         pttLeaseExpiryTask?.cancel()
         await fenceTransmitSession()
+        guard signalingConnectionGeneration == generation else { return }
+        #if DEBUG
+        if let checkpoint = labReaderStoppedFailSafeCheckpoint {
+            await checkpoint()
+        }
+        #endif
+        guard signalingConnectionGeneration == generation else { return }
         localLeases.revokeAll()
         inboundQueue.removeAll()
-        signalingConnectionGeneration &+= 1
+        let retiredGeneration = generation &+ 1
+        signalingConnectionGeneration = retiredGeneration
+        guard signalingConnectionGeneration == retiredGeneration else { return }
         await store.apply {
             $0.phase = .disconnected
             $0.welcome = nil
@@ -449,17 +486,58 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             $0.sessionLeaseToken = nil
             $0.sessionScopes = []
         }
+        guard signalingConnectionGeneration == retiredGeneration,
+              sessionBoundSignalingConnectionGeneration == nil
+        else {
+            return
+        }
         await MainActor.run {
             topologyController?.clear()
         }
+        guard signalingConnectionGeneration == retiredGeneration,
+              sessionBoundSignalingConnectionGeneration == nil
+        else {
+            return
+        }
         await diagnosticsCollector?.recordPhase(.disconnected, at: now())
-        await signaling.disconnect()
+        await disconnectSignalingOwnedByReaderStop(
+            retiredConnectionGeneration: generation,
+            ownedTransportGeneration: ownedTransportGeneration
+        )
     }
 
-    private func throwIfSignalingReaderStopped() async throws {
-        guard await signalingReaderStoppedForActiveConnection() else { return }
-        await applySignalingReaderStoppedFailSafe()
-        throw ArcSignalingTransportError.readerStopped
+    private func disconnectSignalingOwnedByReaderStop(
+        retiredConnectionGeneration generation: UInt64,
+        ownedTransportGeneration transportGeneration: UInt64
+    ) async {
+        guard signalingConnectionGeneration == generation &+ 1,
+              sessionBoundSignalingConnectionGeneration == nil
+        else {
+            return
+        }
+        if let buffered = signaling as? ArcSignalingBufferedTransport {
+            await buffered.disconnectConnection(generation: transportGeneration)
+        } else {
+            await signaling.disconnect()
+        }
+    }
+
+    private func throwIfSignalingReaderStopped(forConnectionGeneration generation: UInt64) async throws {
+        guard await signalingReaderStopped(forConnectionGeneration: generation) else { return }
+        guard signalingConnectionGeneration == generation else { return }
+        await applySignalingReaderStoppedFailSafe(forConnectionGeneration: generation)
+        throw ArcSignalingTransportError.readerStopped(connectionGeneration: generation)
+    }
+
+    private func receiveSignalingPinned(toConnectionGeneration generation: UInt64) async throws -> Data {
+        guard signalingConnectionGeneration == generation else {
+            throw ArcSignalingTransportError.signalingReceiveSuperseded(connectionGeneration: generation)
+        }
+        let data = try await signaling.receive()
+        guard signalingConnectionGeneration == generation else {
+            throw ArcSignalingTransportError.signalingReceiveSuperseded(connectionGeneration: generation)
+        }
+        return data
     }
 
     private func ingestData(_ data: Data) async throws {
@@ -476,17 +554,21 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         try await dispatch(msg)
     }
 
-    private func receiveSignalingNonblocking() async -> Data? {
-        if let transport = signaling as? InMemorySignalingTransport {
-            return await transport.receiveNonblocking()
-        }
+    private func receiveSignalingNonblocking(forConnectionGeneration generation: UInt64) async -> Data? {
         if let instrumented = signaling as? LabInstrumentedSignalingTransport {
-            return await instrumented.receiveNonblockingFromInner()
+            return await instrumented.receiveNonblocking(forConnectionGeneration: generation)
         }
         if let buffered = signaling as? ArcSignalingBufferedTransport {
-            return await buffered.receiveNonblocking()
+            return await buffered.receiveNonblocking(forConnectionGeneration: generation)
+        }
+        if let transport = signaling as? InMemorySignalingTransport {
+            return await transport.receiveNonblocking(forConnectionGeneration: generation)
         }
         return nil
+    }
+
+    private func receiveSignalingNonblocking() async -> Data? {
+        await receiveSignalingNonblocking(forConnectionGeneration: signalingConnectionGeneration)
     }
 
     private static func discoveryMatchesConfiguredTrust(
@@ -532,6 +614,12 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         try assertHandshakeAttemptActive(attemptID)
         signalingConnectionGeneration &+= 1
         retireAbandonedHandshakeReceiveState()
+    }
+
+    private func alignSignalingConnectionGenerationWithTransport() async {
+        if let buffered = signaling as? ArcSignalingBufferedTransport {
+            signalingConnectionGeneration = await buffered.connectionGeneration()
+        }
     }
 
     private func retireAbandonedHandshakeReceiveState() {

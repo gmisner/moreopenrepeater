@@ -9,5 +9,6 @@ public enum ArcSignalingTransportError: Error, Sendable, Equatable {
     case tlsPinningRequired
     case tlsVerificationFailed
     case notConnected
-    case readerStopped
+    case readerStopped(connectionGeneration: UInt64)
+    case signalingReceiveSuperseded(connectionGeneration: UInt64)
 }

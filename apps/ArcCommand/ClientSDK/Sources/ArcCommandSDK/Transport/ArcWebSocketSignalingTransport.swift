@@ -45,15 +45,19 @@ public final class ArcWebSocketSignalingTransport: ArcSignalingTransport, @unche
   }
 
   public func receive() async throws -> Data {
+    let pinnedGeneration = await socket.connectionGeneration()
     for _ in 0..<5_000 {
-      if await socket.readerStoppedForActiveGeneration() {
-        throw ArcSignalingTransportError.readerStopped
+      if await socket.readerStopped(for: pinnedGeneration) {
+        throw ArcSignalingTransportError.readerStopped(connectionGeneration: pinnedGeneration)
       }
-      if let data = await socket.receiveNonblocking() {
+      if let data = await socket.receiveNonblocking(for: pinnedGeneration) {
         return data
       }
-      if await socket.readerStoppedForActiveGeneration() {
-        throw ArcSignalingTransportError.readerStopped
+      if await socket.connectionGeneration() != pinnedGeneration {
+        throw ArcSignalingTransportError.signalingReceiveSuperseded(connectionGeneration: pinnedGeneration)
+      }
+      if await socket.readerStopped(for: pinnedGeneration) {
+        throw ArcSignalingTransportError.readerStopped(connectionGeneration: pinnedGeneration)
       }
       try await Task.sleep(for: .milliseconds(5))
     }
@@ -65,11 +69,29 @@ public final class ArcWebSocketSignalingTransport: ArcSignalingTransport, @unche
   }
 
   public func receiveNonblocking() async -> Data? {
-    await socket.receiveNonblocking()
+    let generation = await socket.connectionGeneration()
+    return await socket.receiveNonblocking(for: generation)
   }
 
   public func readerStoppedForActiveGeneration() async -> Bool {
-    await socket.readerStoppedForActiveGeneration()
+    let generation = await socket.connectionGeneration()
+    return await socket.readerStopped(for: generation)
+  }
+
+  public func connectionGeneration() async -> UInt64 {
+    await socket.connectionGeneration()
+  }
+
+  public func receiveNonblocking(forConnectionGeneration generation: UInt64) async -> Data? {
+    await socket.receiveNonblocking(for: generation)
+  }
+
+  public func readerStopped(forConnectionGeneration generation: UInt64) async -> Bool {
+    await socket.readerStopped(for: generation)
+  }
+
+  public func disconnectConnection(generation: UInt64) async {
+    await socket.shutdownIfGeneration(generation)
   }
 
 }
@@ -79,10 +101,31 @@ extension ArcWebSocketSignalingTransport: ArcSignalingBufferedTransport {}
 public protocol ArcSignalingBufferedTransport: ArcSignalingTransport {
   func receiveNonblocking() async -> Data?
   func readerStoppedForActiveGeneration() async -> Bool
+  func connectionGeneration() async -> UInt64
+  func receiveNonblocking(forConnectionGeneration generation: UInt64) async -> Data?
+  func readerStopped(forConnectionGeneration generation: UInt64) async -> Bool
+  func disconnectConnection(generation: UInt64) async
 }
 
 public extension ArcSignalingBufferedTransport {
   func readerStoppedForActiveGeneration() async -> Bool { false }
+
+  func connectionGeneration() async -> UInt64 { 0 }
+
+  func receiveNonblocking(forConnectionGeneration generation: UInt64) async -> Data? {
+    guard await connectionGeneration() == generation else { return nil }
+    return await receiveNonblocking()
+  }
+
+  func readerStopped(forConnectionGeneration generation: UInt64) async -> Bool {
+    guard await connectionGeneration() == generation else { return false }
+    return await readerStoppedForActiveGeneration()
+  }
+
+  func disconnectConnection(generation: UInt64) async {
+    guard await connectionGeneration() == generation else { return }
+    await disconnect()
+  }
 }
 
 actor SocketBox {
@@ -142,8 +185,16 @@ actor SocketBox {
     attachedReaderGeneration == generation
   }
 
+  func connectionGeneration() -> UInt64 {
+    generation
+  }
+
   func readerStoppedForActiveGeneration() -> Bool {
     readerStoppedGeneration == generation
+  }
+
+  func readerStopped(for pinnedGeneration: UInt64) -> Bool {
+    readerStoppedGeneration == pinnedGeneration
   }
 
   private func readLoop(task: URLSessionWebSocketTask, generation: UInt64) async {
@@ -185,6 +236,16 @@ actor SocketBox {
 
   func receiveNonblocking() -> Data? {
     inbound.dequeue()
+  }
+
+  func receiveNonblocking(for pinnedGeneration: UInt64) -> Data? {
+    guard generation == pinnedGeneration else { return nil }
+    return inbound.dequeue()
+  }
+
+  func shutdownIfGeneration(_ pinnedGeneration: UInt64) {
+    guard generation == pinnedGeneration else { return }
+    shutdown()
   }
 
   func shutdown() {

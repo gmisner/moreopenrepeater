@@ -9,5 +9,5 @@ if ! command -v swift >/dev/null 2>&1; then
 fi
 
 echo "==> ArcCommandSDK: swift test"
-(cd "$PKG" && swift test)
+(cd "$PKG" && swift test --filter ArcCommandSDKTests)
 echo "OK"

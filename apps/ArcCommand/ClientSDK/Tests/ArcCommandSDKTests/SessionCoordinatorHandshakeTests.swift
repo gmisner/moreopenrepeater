@@ -109,6 +109,36 @@ enum SessionCoordinatorHandshakeTestsSuite {
 
     @Test(.timeLimit(.minutes(1)))
     @MainActor
+    static func supersededHandshakeFailureDisconnectsSignalingOnlyOnce() async throws {
+        let disconnectCounter = DisconnectCounterBox()
+        let (hub, coordinator, store, _, now) = try makeHandshakeLab(
+            onSignalingDisconnect: { await disconnectCounter.bump() }
+        )
+        let leaseGate = LabHandshakeLeaseHoldGate()
+        hub.labHandshakeLeaseHoldGate = leaseGate
+        let connectTask = Task { @MainActor in
+            try await coordinator.connect()
+        }
+        try await pumpHubUntilLeaseHold(hub: hub, gate: leaseGate, now: now)
+        for _ in 0..<80 {
+            if store.snapshot.phase == .awaitingWelcome { break }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(store.snapshot.phase == .awaitingWelcome)
+        let disconnectsBeforeUserCancel = await disconnectCounter.count
+        await coordinator.disconnect()
+        do {
+            try await connectTask.value
+            Issue.record("expected superseded handshake failure")
+        } catch ArcSessionError.signalingHandshakeFailed(let code) {
+            #expect(code == "handshake.superseded")
+        }
+        #expect(await disconnectCounter.count == disconnectsBeforeUserCancel + 1)
+        _ = store
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    @MainActor
     static func disconnectDuringHandshakeDoesNotCommitActive() async throws {
         let (hub, coordinator, store, _, now) = try makeHandshakeLab()
         let leaseGate = LabHandshakeLeaseHoldGate()
@@ -161,9 +191,52 @@ enum SessionCoordinatorHandshakeTestsSuite {
     }
 }
 
+private actor DisconnectCounterBox {
+    var count = 0
+    func bump() { count += 1 }
+}
+
+private final class DisconnectCountingSignalingTransport: ArcSignalingTransport, ArcSignalingBufferedTransport,
+    @unchecked Sendable
+{
+    private let inner: InMemorySignalingTransport
+    private let onDisconnect: @Sendable () async -> Void
+
+    init(
+        link: InMemorySignalingLink,
+        role: InMemorySignalingTransport.Role,
+        onDisconnect: @escaping @Sendable () async -> Void
+    ) {
+        self.inner = InMemorySignalingTransport(link: link, role: role)
+        self.onDisconnect = onDisconnect
+    }
+
+    func connect(url: URL, options: ArcSignalingConnectOptions) async throws {
+        try await inner.connect(url: url, options: options)
+    }
+
+    func send(_ data: Data) async throws {
+        try await inner.send(data)
+    }
+
+    func receive() async throws -> Data {
+        try await inner.receive()
+    }
+
+    func disconnect() async {
+        await onDisconnect()
+        await inner.disconnect()
+    }
+
+    func receiveNonblocking() async -> Data? {
+        await inner.receiveNonblocking()
+    }
+}
+
 @MainActor
 private func makeHandshakeLab(
-    media: ArcMediaNegotiator = MockMediaNegotiator()
+    media: ArcMediaNegotiator = MockMediaNegotiator(),
+    onSignalingDisconnect: (@Sendable () async -> Void)? = nil
 ) throws -> (
     MockArcCommandHub,
     ArcSessionCoordinator,
@@ -180,11 +253,20 @@ private func makeHandshakeLab(
         initialChannelStates: ["site_27175.main": .online],
         sessionGrantScopes: [.monitor, .directoryRead, .pttRequest]
     )
-    let transport = InMemorySignalingTransport(link: hub.link, role: .client)
+    let transport: ArcSignalingTransport
+    if let onSignalingDisconnect {
+        transport = DisconnectCountingSignalingTransport(
+            link: hub.link,
+            role: .client,
+            onDisconnect: onSignalingDisconnect
+        )
+    } else {
+        transport = InMemorySignalingTransport(link: hub.link, role: .client)
+    }
     let discovery = StaticDiscoveryClient(
         document: HubDiscoveryDocument(
             hubID: template.hubID,
-            signalingURL: URL(string: "wss://mock.local/signaling")!,
+            signalingURL: URL(string: "wss://hub.example-club/signaling")!,
             oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
         )
     )

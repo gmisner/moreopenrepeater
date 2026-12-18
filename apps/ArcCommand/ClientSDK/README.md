@@ -24,7 +24,7 @@ Parent: [epic #521](https://github.com/gmisner/moreopenrepeater/issues/521) · S
 - `Lease/` — session and active-TX lease registries
 - `Session/` — coordinator + state store (transport injected)
 - `Directory/` — channel store, monitor vs TX selection, `directory.subscribe` coordinator (#531)
-- `Transport/` — signaling / discovery / media protocols + mock Hub
+- `Transport/` — `ArcWebSocketSignalingTransport` (lab WSS / loopback WS), in-memory mock Hub, discovery / media protocols
 - `Auth/` — OIDC + PKCE, network profiles, Keychain refresh, session credential vault
 - `Support/` — bounded queues, replay guard, idempotency ledger
 - `Receive/` — receive-only audio pipeline, mock transport/decoder/sink, iOS playback draft seam
@@ -73,6 +73,7 @@ Modes: single channel, traditional scan, priority scan (TX destination channel t
 
 ```bash
 ./scripts/check-arc-command-sdk.sh
+./scripts/check-arc-command-sdk-wss.sh   # lab Hub socket smoke (#597)
 ./scripts/check-arc-history.sh
 ./scripts/check-arc-monitor-scan.sh
 ./scripts/check-arc-background-audio.sh

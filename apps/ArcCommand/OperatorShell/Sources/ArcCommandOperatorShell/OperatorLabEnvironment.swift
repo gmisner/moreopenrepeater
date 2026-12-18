@@ -28,7 +28,7 @@ public enum OperatorLabEnvironment {
         let discovery = StaticDiscoveryClient(
             document: HubDiscoveryDocument(
                 hubID: welcomeTemplate.hubID,
-                signalingURL: URL(string: "wss://mock.local/signaling")!,
+                signalingURL: URL(string: "wss://hub.example-club/signaling")!,
                 oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
             )
         )

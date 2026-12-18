@@ -29,5 +29,12 @@ let package = Package(
                 .copy("Fixtures"),
             ]
         ),
+        .testTarget(
+            name: "ArcCommandSDKLabHarnessTests",
+            dependencies: ["ArcCommandSDK"],
+            resources: [
+                .copy("Fixtures"),
+            ]
+        ),
     ]
 )

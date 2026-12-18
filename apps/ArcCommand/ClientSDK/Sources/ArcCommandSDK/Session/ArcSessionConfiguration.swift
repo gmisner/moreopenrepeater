@@ -10,6 +10,10 @@ public struct ArcSessionConfiguration: Sendable, Hashable {
     public var mediaOffer: MediaOffer
     public var oidc: OIDCConfiguration
     public var profileID: String?
+    /// Expected Hub resource audience (`hub://…`) when discovery publishes `resource_audience`.
+    public var resourceAudience: String?
+    /// Profile-approved signaling TCP port when it differs from the HTTPS hub base port.
+    public var approvedSignalingPort: Int?
 
     public init(
         hubBaseURL: URL,
@@ -24,7 +28,9 @@ public struct ArcSessionConfiguration: Sendable, Hashable {
             mediaTransport: .webrtcRtpSrtpOpus
         ),
         oidc: OIDCConfiguration,
-        profileID: String? = nil
+        profileID: String? = nil,
+        resourceAudience: String? = nil,
+        approvedSignalingPort: Int? = nil
     ) {
         self.hubBaseURL = hubBaseURL
         self.selectedHubID = selectedHubID
@@ -35,5 +41,7 @@ public struct ArcSessionConfiguration: Sendable, Hashable {
         self.mediaOffer = mediaOffer
         self.oidc = oidc
         self.profileID = profileID
+        self.resourceAudience = resourceAudience
+        self.approvedSignalingPort = approvedSignalingPort
     }
 }

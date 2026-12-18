@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from arc_command_hub.admission import LabJWTVerifier
-from arc_command_hub.auth import admit_bearer
+from arc_command_hub.auth import AuthenticatedPrincipal, admit_bearer
+from arc_command_hub.directory_catalog import site_visible_for_principal
 from arc_command_hub.hub import CommandHub
 from arc_command_hub.lab_tokens import LAB_AUDIENCE, LAB_ISSUER, lab_jwks, mint_access_token
 from arc_command_hub.mock_sites import MockSiteDirectory
@@ -110,13 +111,15 @@ def test_presence_does_not_refresh_session_lease():
     hub = CommandHub(hub_id="hub_dispatch_1", sites=sites, _now=_now, _monotonic=lambda: 0.0)
     _admit(hub, scopes=["monitor", "ptt.request"], sites=["site_27175"])
     grant = SessionLeaseGrant.model_validate(hub.terminate(_hello())[1])
+    clock[0] = NOW + timedelta(seconds=2.5)
     SitePresenceBatch.model_validate(hub.terminate(_presence())[0])
-    # Presence does not heartbeat; lease dies after missed heartbeats.
     clock[0] = NOW + timedelta(seconds=5)
     tx = _load("arc_command_tx_request.json")
     tx["lease_token"] = grant.lease_token
     decision = TxDecision.model_validate(hub.terminate(tx)[0])
     assert decision.status is TxStatus.DENIED
+    assert decision.error is not None
+    assert decision.error.code == "lease.invalid"
 
 
 def test_site_presence_state_aggregates_channels():
@@ -134,3 +137,76 @@ def test_site_presence_state_aggregates_channels():
     batch = SitePresenceBatch.model_validate(hub.terminate(_presence())[0])
     assert len(batch.rows) == 1
     assert batch.rows[0].state is ChannelState.OFFLINE
+    assert batch.rows[0].last_seen_at == NOW
+
+
+def test_presence_site_allowlist_matches_exact_site_id_not_prefix():
+    principal = AuthenticatedPrincipal(
+        issuer=LAB_ISSUER,
+        subject="operator_lab",
+        scopes=frozenset(),
+        allowed_sites=frozenset({"repeater_alpha"}),
+        expires_at=NOW + timedelta(hours=1),
+    )
+    assert site_visible_for_principal(principal, "repeater_alpha")
+    assert not site_visible_for_principal(principal, "repeater_beta")
+    assert not site_visible_for_principal(principal, "hub_dispatch_1")
+
+
+def test_presence_emits_non_prefixed_sites_by_exact_allowlist():
+    sites = MockSiteDirectory(("repeater_alpha", "repeater_beta"))
+    sites.touch_all(0.0)
+    hub = CommandHub(
+        hub_id="hub_dispatch_1",
+        sites=sites,
+        _now=lambda: NOW,
+        _monotonic=lambda: 0.0,
+    )
+    _admit(hub, scopes=["monitor", "ptt.request"], sites=["repeater_alpha"])
+    SessionLeaseGrant.model_validate(hub.terminate(_hello())[1])
+    batch = SitePresenceBatch.model_validate(hub.terminate(_presence())[0])
+    assert {row.site_id for row in batch.rows} == {"repeater_alpha"}
+
+
+def test_presence_last_seen_from_monotonic_observation_age():
+    sites = MockSiteDirectory(("site_27175",))
+    sites.touch_site("site_27175", 94.0)
+    hub = CommandHub(
+        hub_id="hub_dispatch_1",
+        sites=sites,
+        _now=lambda: NOW,
+        _monotonic=lambda: 100.0,
+    )
+    _admit(hub, scopes=["monitor", "ptt.request"], sites=["site_27175"])
+    SessionLeaseGrant.model_validate(hub.terminate(_hello())[1])
+    batch = SitePresenceBatch.model_validate(hub.terminate(_presence())[0])
+    expected = NOW - timedelta(seconds=6)
+    assert batch.rows[0].last_seen_at == expected
+    assert batch.rows[0].state is ChannelState.STALE
+
+
+def test_presence_polling_does_not_advance_last_seen():
+    sites = MockSiteDirectory(("site_27175",))
+    sites.touch_site("site_27175", 80.0)
+    hub = CommandHub(
+        hub_id="hub_dispatch_1",
+        sites=sites,
+        _now=lambda: NOW,
+        _monotonic=lambda: 100.0,
+    )
+    _admit(hub, scopes=["monitor", "ptt.request"], sites=["site_27175"])
+    SessionLeaseGrant.model_validate(hub.terminate(_hello())[1])
+    first = SitePresenceBatch.model_validate(hub.terminate(_presence())[0])
+    second = SitePresenceBatch.model_validate(
+        hub.terminate(
+            _presence(
+                header={
+                    **_presence()["header"],
+                    "message_id": "prescli00000000000000000002",
+                    "seq": 3,
+                }
+            )
+        )[0]
+    )
+    assert second.rows[0].last_seen_at == first.rows[0].last_seen_at
+    assert first.rows[0].last_seen_at == NOW - timedelta(seconds=20)

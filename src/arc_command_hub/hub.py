@@ -398,30 +398,29 @@ class CommandHub:
         monitoring = [cid for cid in presence.monitoring_channel_ids if cid in visible_channels]
         self._client_presence = presence.model_copy(update={"monitoring_channel_ids": monitoring})
         now = self._now()
+        mono = self._monotonic()
         rows: list[SitePresenceRow] = []
-        freshness = Freshness(observed_at=now, max_age_s=self.freshness_policy.stale_after_s)
         catalog = filter_directory_for_principal(self._directory_catalog_rows(), principal)
-        states_by_site: dict[str, list[ChannelState]] = {}
-        for ref in catalog:
-            if not ref.site_id.startswith("site_"):
-                continue
-            if not site_visible_for_principal(principal, ref.site_id):
-                continue
-            state = channel_row_state(ref.channel_id, self.sites, self._monotonic())
-            states_by_site.setdefault(ref.site_id, []).append(state)
         for site_id in self.sites.site_ids:
             if not site_visible_for_principal(principal, site_id):
                 continue
-            channel_states = states_by_site.get(site_id)
+            channel_states = [
+                channel_row_state(ref.channel_id, self.sites, mono)
+                for ref in catalog
+                if ref.site_id == site_id
+            ]
             if not channel_states:
-                channel_states = [
-                    self.sites.channel_state(f"{site_id}.main", self._monotonic()),
-                ]
+                channel_states = [self.sites.channel_state(f"{site_id}.main", mono)]
+            last_seen_at = self.sites.site_last_seen_at(site_id, mono, now)
+            freshness = Freshness(
+                observed_at=last_seen_at,
+                max_age_s=self.freshness_policy.stale_after_s,
+            )
             rows.append(
                 SitePresenceRow(
                     site_id=site_id,
                     state=aggregate_channel_states(channel_states),
-                    last_seen_at=now,
+                    last_seen_at=last_seen_at,
                     freshness=freshness,
                     active_speaker=None,
                 )

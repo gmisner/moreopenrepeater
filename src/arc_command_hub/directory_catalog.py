@@ -103,8 +103,7 @@ def site_id_from_channel_id(channel_id: str) -> str:
 
 
 def site_visible_for_principal(principal: AuthenticatedPrincipal, site_id: str) -> bool:
-    if not site_id.startswith("site_"):
-        return principal.allowed_sites is not None and bool(principal.allowed_sites)
+    """Exact site ID allowlist for presence rows (not directory virtual/hub-scoped entries)."""
     if principal.allowed_sites is None:
         return True
     return site_id in principal.allowed_sites

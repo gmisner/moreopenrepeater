@@ -6,6 +6,8 @@ Hub monotonic clock per ADR 0018.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from contracts.arc_command_client import (
     ChannelFreshnessPolicy,
     ChannelState,
@@ -61,3 +63,16 @@ class MockSiteDirectory:
             policy=self._policy,
             disconnected=site_id in self._disconnected,
         )
+
+    def site_last_seen_at(
+        self,
+        site_id: str,
+        hub_monotonic_now_s: float,
+        wall_now: datetime,
+    ) -> datetime:
+        """Wall time of the last mock site-session observation (does not advance on poll)."""
+        if site_id not in self._last_update_monotonic_s:
+            return wall_now
+        age_s = site_session_age_s(self._last_update_monotonic_s[site_id], hub_monotonic_now_s)
+        observed = wall_now.astimezone(timezone.utc) - timedelta(seconds=age_s)
+        return observed

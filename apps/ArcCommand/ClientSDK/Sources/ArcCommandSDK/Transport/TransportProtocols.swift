@@ -4,11 +4,13 @@ public struct HubDiscoveryDocument: Sendable, Hashable {
     public var hubID: String
     public var signalingURL: URL
     public var oidcIssuer: URL
+    public var resourceAudience: String?
 
-    public init(hubID: String, signalingURL: URL, oidcIssuer: URL) {
+    public init(hubID: String, signalingURL: URL, oidcIssuer: URL, resourceAudience: String? = nil) {
         self.hubID = hubID
         self.signalingURL = signalingURL
         self.oidcIssuer = oidcIssuer
+        self.resourceAudience = resourceAudience
     }
 }
 

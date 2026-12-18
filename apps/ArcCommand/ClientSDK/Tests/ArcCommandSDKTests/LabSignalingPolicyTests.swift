@@ -56,6 +56,76 @@ import Testing
     let redirect = URL(string: "https://evil.example/oauth/capture")!
     #expect(ArcSignalingConnectionPolicy.redirectURIApproved(redirect) == false)
     #expect(ArcSignalingConnectionPolicy.redirectURIApproved(URL(string: "com.mor.arccommand:/oauth")!) == true)
+    #expect(ArcSignalingConnectionPolicy.redirectURIApproved(URL(string: "com.mor.arccommand:/oauth/extra")!) == false)
+}
+
+@Test func loopbackPolicyRejectsNonLoopbackIPv4Suffix() {
+    #expect(ArcSignalingConnectionPolicy.isLoopbackHost("127.0.0.1.evil.com") == false)
+}
+
+@Test func signalingPolicyRejectsSignalingPortMismatch() throws {
+    let policy = ArcSignalingConnectionPolicy(
+        hubBaseURL: URL(string: "http://127.0.0.1:9281")!,
+        allowLoopbackClearWebSocket: true,
+        syntheticTestCredentials: true
+    )
+    let url = URL(string: "ws://127.0.0.1:9999/signaling")!
+    #expect(throws: ArcSignalingTransportError.signalingOriginMismatch) {
+        try policy.validateSignalingEndpoint(url)
+    }
+}
+
+@Test func signalingPolicyHonorsApprovedSeparateSignalingPort() throws {
+    let policy = ArcSignalingConnectionPolicy(
+        hubBaseURL: URL(string: "http://127.0.0.1:9281")!,
+        approvedSignalingPort: 9443,
+        allowLoopbackClearWebSocket: true,
+        syntheticTestCredentials: true
+    )
+    let ok = URL(string: "ws://127.0.0.1:9443/signaling")!
+    try policy.validateApprovedSignalingAuthority(ok)
+    let bad = URL(string: "ws://127.0.0.1:9281/signaling")!
+    #expect(throws: ArcSignalingTransportError.signalingOriginMismatch) {
+        try policy.validateApprovedSignalingAuthority(bad)
+    }
+}
+
+@Test @MainActor func connectRejectsDiscoveryAudienceMismatch() async throws {
+    let issuer = URL(string: "https://auth.example-club/realms/mor")!
+    let signaling = URL(string: "ws://127.0.0.1:9281/signaling")!
+    let transport = InMemorySignalingTransport(link: InMemorySignalingLink(), role: .client)
+    let coordinator = ArcSessionCoordinator(
+        configuration: ArcSessionConfiguration(
+            hubBaseURL: URL(string: "http://127.0.0.1:9281")!,
+            selectedHubID: "hub_dispatch_1",
+            clientInstallID: "install",
+            sessionBootID: "boot-audience-gate",
+            oidc: OIDCConfiguration(
+                issuer: issuer,
+                clientID: "arc",
+                redirectURI: URL(string: "com.mor.arccommand:/oauth")!
+            ),
+            resourceAudience: "hub://hub_dispatch_1"
+        ),
+        store: ArcSessionStateStore(),
+        directoryStore: ArcDirectoryStore(),
+        discovery: StaticDiscoveryClient(
+            document: HubDiscoveryDocument(
+                hubID: "hub_dispatch_1",
+                signalingURL: signaling,
+                oidcIssuer: issuer,
+                resourceAudience: "hub://other"
+            )
+        ),
+        signaling: transport,
+        auth: LabOIDCAuthClient()
+    )
+    do {
+        try await coordinator.connect()
+        Issue.record("expected auth failure on audience mismatch")
+    } catch ArcSessionError.authFailed {
+        #expect(Bool(true))
+    }
 }
 
 @Test func webSocketTransportRejectsBearerWhenProfileUnauthorized() async throws {

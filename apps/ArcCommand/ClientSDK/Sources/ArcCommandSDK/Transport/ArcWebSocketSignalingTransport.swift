@@ -34,11 +34,10 @@ public final class ArcWebSocketSignalingTransport: ArcSignalingTransport, @unche
     guard let bearer = options.bearerAuthorization else {
       throw ArcSessionError.authFailed
     }
-    await socket.shutdown()
     var request = URLRequest(url: url)
     request.setValue(bearer, forHTTPHeaderField: "Authorization")
     let task = session.webSocketTask(with: request)
-    let generation = await socket.attach(task: task)
+    let generation = await socket.replace(task: task)
     await socket.startReader(generation: generation)
   }
 
@@ -48,8 +47,14 @@ public final class ArcWebSocketSignalingTransport: ArcSignalingTransport, @unche
 
   public func receive() async throws -> Data {
     for _ in 0..<5_000 {
+      if await socket.readerStoppedForActiveGeneration() {
+        throw ArcSignalingTransportError.readerStopped
+      }
       if let data = await socket.receiveNonblocking() {
         return data
+      }
+      if await socket.readerStoppedForActiveGeneration() {
+        throw ArcSignalingTransportError.readerStopped
       }
       try await Task.sleep(for: .milliseconds(5))
     }
@@ -77,13 +82,19 @@ private actor SocketBox {
   private var readerTask: Task<Void, Never>?
   private var generation: UInt64 = 0
   private var inbound = BoundedQueue<Data>(capacity: 128)
+  private var readerStoppedGeneration: UInt64?
 
-  func attach(task: URLSessionWebSocketTask) -> UInt64 {
+  func replace(task: URLSessionWebSocketTask) -> UInt64 {
+    readerTask?.cancel()
+    readerTask = nil
+    self.task?.cancel(with: .goingAway, reason: nil)
     generation &+= 1
+    let current = generation
     self.task = task
     inbound.removeAll()
+    readerStoppedGeneration = nil
     task.resume()
-    return generation
+    return current
   }
 
   func startReader(generation: UInt64) {
@@ -92,6 +103,10 @@ private actor SocketBox {
     readerTask = Task.detached { [task, generation] in
       await self.readLoop(task: task, generation: generation)
     }
+  }
+
+  func readerStoppedForActiveGeneration() -> Bool {
+    readerStoppedGeneration == generation
   }
 
   private func readLoop(task: URLSessionWebSocketTask, generation: UInt64) async {
@@ -111,6 +126,9 @@ private actor SocketBox {
         }
         inbound.enqueue(data)
       } catch {
+        if self.generation == generation {
+          readerStoppedGeneration = generation
+        }
         return
       }
     }
@@ -131,6 +149,7 @@ private actor SocketBox {
     readerTask = nil
     generation &+= 1
     inbound.removeAll()
+    readerStoppedGeneration = nil
     if let task {
       task.cancel(with: .goingAway, reason: nil)
     }

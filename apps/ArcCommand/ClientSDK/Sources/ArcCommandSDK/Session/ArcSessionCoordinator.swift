@@ -168,6 +168,8 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         guard profileAuthorized else {
             throw ArcSessionError.authFailed
         }
+        let signalingPolicy = Self.signalingConnectionPolicy(configuration: configuration)
+        try signalingPolicy.validateApprovedSignalingAuthority(doc.signalingURL)
         await store.apply { $0.phase = .authenticating }
         await diagnosticsCollector?.recordPhase(.authenticating, at: now())
         let profileID = configuration.profileID ?? configuration.clientInstallID
@@ -225,7 +227,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             await diagnosticsCollector?.recordPhase(.awaitingWelcome, at: now())
             try await runSignalingHandshakeIngressLoop(attemptID: handshakeAttemptID)
         } catch {
-            await signaling.disconnect()
+            if signalingHandshakeEpoch == handshakeAttemptID {
+                await signaling.disconnect()
+            }
             throw error
         }
     }
@@ -430,7 +434,28 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         doc: HubDiscoveryDocument,
         configuration: ArcSessionConfiguration
     ) -> Bool {
-        doc.hubID == configuration.selectedHubID && doc.oidcIssuer == configuration.oidc.issuer
+        guard doc.hubID == configuration.selectedHubID else { return false }
+        guard doc.oidcIssuer == configuration.oidc.issuer else { return false }
+        if let discoveryAudience = doc.resourceAudience {
+            guard let expected = configuration.resourceAudience, discoveryAudience == expected else {
+                return false
+            }
+        } else if configuration.resourceAudience != nil {
+            return false
+        }
+        do {
+            try signalingConnectionPolicy(configuration: configuration).validateApprovedSignalingAuthority(doc.signalingURL)
+        } catch {
+            return false
+        }
+        return true
+    }
+
+    static func signalingConnectionPolicy(configuration: ArcSessionConfiguration) -> ArcSignalingConnectionPolicy {
+        ArcSignalingConnectionPolicy(
+            hubBaseURL: configuration.hubBaseURL,
+            approvedSignalingPort: configuration.approvedSignalingPort
+        )
     }
 
     private func beginSignalingHandshakeAttempt() -> UInt64 {
@@ -573,7 +598,9 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             data = pending
         } else if let nonblocking = await receiveSignalingNonblocking() {
             data = nonblocking
-        } else if signaling is InMemorySignalingTransport || signaling is LabInstrumentedSignalingTransport {
+        } else if signaling is InMemorySignalingTransport
+                    || signaling is LabInstrumentedSignalingTransport
+                    || signaling is ArcSignalingBufferedTransport {
             return false
         } else if handshakeOutstandingBlocksIngress() {
             return false

@@ -19,7 +19,7 @@ import ipaddress
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from websockets.asyncio.client import connect
 
@@ -67,10 +67,13 @@ def _token(
     )
 
 
-def _make_localhost_tls(directory: Path) -> tuple[Path, Path]:
+def _make_localhost_tls(directory: Path, *, include_loopback_ip: bool = True) -> tuple[Path, Path]:
     directory.mkdir(parents=True, exist_ok=True)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+    sans: list[x509.GeneralName] = [x509.DNSName("localhost")]
+    if include_loopback_ip:
+        sans.append(x509.IPAddress(ipaddress.IPv4Address("127.0.0.1")))
     cert = (
         x509.CertificateBuilder()
         .subject_name(name)
@@ -80,10 +83,16 @@ def _make_localhost_tls(directory: Path) -> tuple[Path, Path]:
         .not_valid_before(datetime(2026, 1, 1, tzinfo=timezone.utc))
         .not_valid_after(datetime(2027, 1, 1, tzinfo=timezone.utc))
         .add_extension(
-            x509.SubjectAlternativeName(
-                [x509.DNSName("localhost"), x509.IPAddress(ipaddress.IPv4Address("127.0.0.1"))]
-            ),
+            x509.SubjectAlternativeName(sans),
             critical=False,
+        )
+        .add_extension(
+            x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]),
+            critical=False,
+        )
+        .add_extension(
+            x509.BasicConstraints(ca=False, path_length=None),
+            critical=True,
         )
         .sign(key, hashes.SHA256())
     )
@@ -160,11 +169,19 @@ async def _wait_signaling_lane_ready(
 async def _serve() -> None:
     tls_dir = Path(os.environ.get("MOR_ARC_HARNESS_TLS_DIR", tempfile.mkdtemp(prefix="mor-arc-harness-")))
     cert_path, key_path = _make_localhost_tls(tls_dir)
+    wrong_tls_dir = tls_dir / "wrong"
+    wrong_cert_path, _wrong_key_path = _make_localhost_tls(wrong_tls_dir)
+    host_only_dir = tls_dir / "host-only"
+    host_only_cert_path, host_only_key_path = _make_localhost_tls(host_only_dir, include_loopback_ip=False)
     clear_server = await _start_clear_ws_server()
     wss_server = await _start_wss_server(cert_path=cert_path, key_path=key_path)
+    wss_host_mismatch_server = await _start_wss_server(cert_path=host_only_cert_path, key_path=host_only_key_path)
     clear_port = clear_server.bound_port
     wss_port = wss_server.bound_port
+    wss_host_mismatch_port = wss_host_mismatch_server.bound_port
     cert_pem = cert_path.read_text(encoding="utf-8")
+    wrong_cert_pem = wrong_cert_path.read_text(encoding="utf-8")
+    host_only_cert_pem = host_only_cert_path.read_text(encoding="utf-8")
     access_token = _token()
     payload = {
         "accessToken": access_token,
@@ -180,6 +197,7 @@ async def _serve() -> None:
         ),
         "hubID": "hub_dispatch_1",
         "oidcIssuer": LAB_ISSUER,
+        "resourceAudience": LAB_AUDIENCE,
         "contractNow": NOW.isoformat().replace("+00:00", "Z"),
         "clearLoopback": {
             "hubBaseURL": f"http://127.0.0.1:{clear_port}",
@@ -189,6 +207,12 @@ async def _serve() -> None:
             "hubBaseURL": f"https://127.0.0.1:{wss_port}",
             "signalingURL": f"wss://127.0.0.1:{wss_port}/signaling",
             "hubCertificatePem": cert_pem,
+            "wrongHubCertificatePem": wrong_cert_pem,
+        },
+        "verifiedWssHostnameMismatch": {
+            "hubBaseURL": f"https://127.0.0.1:{wss_host_mismatch_port}",
+            "signalingURL": f"wss://127.0.0.1:{wss_host_mismatch_port}/signaling",
+            "hubCertificatePem": host_only_cert_pem,
         },
     }
     wss_probe_ssl = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -200,6 +224,11 @@ async def _serve() -> None:
     )
     await _wait_signaling_lane_ready(
         payload["verifiedWss"]["signalingURL"],
+        access_token,
+        ssl_context=wss_probe_ssl,
+    )
+    await _wait_signaling_lane_ready(
+        payload["verifiedWssHostnameMismatch"]["signalingURL"],
         access_token,
         ssl_context=wss_probe_ssl,
     )
@@ -218,6 +247,7 @@ async def _serve() -> None:
     finally:
         await clear_server.stop()
         await wss_server.stop()
+        await wss_host_mismatch_server.stop()
 
 
 if __name__ == "__main__":

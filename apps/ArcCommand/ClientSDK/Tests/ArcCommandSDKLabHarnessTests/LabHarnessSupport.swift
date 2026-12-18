@@ -11,6 +11,13 @@ struct LabHarnessVerifiedWss: Decodable {
     let hubBaseURL: String
     let signalingURL: String
     let hubCertificatePem: String
+    let wrongHubCertificatePem: String
+}
+
+struct LabHarnessVerifiedWssHostnameMismatch: Decodable {
+    let hubBaseURL: String
+    let signalingURL: String
+    let hubCertificatePem: String
 }
 
 struct LabHarnessPayload: Decodable {
@@ -18,9 +25,11 @@ struct LabHarnessPayload: Decodable {
     let pttDeniedAccessToken: String
     let hubID: String
     let oidcIssuer: String
+    let resourceAudience: String
     let contractNow: String
     let clearLoopback: LabHarnessClearLoopback
     let verifiedWss: LabHarnessVerifiedWss
+    let verifiedWssHostnameMismatch: LabHarnessVerifiedWssHostnameMismatch
 }
 
 enum LabHarnessError: Error, CustomStringConvertible {
@@ -86,12 +95,18 @@ func makeLabCoordinator(
                 issuer: issuer,
                 clientID: "arc-command-ios",
                 redirectURI: URL(string: "com.mor.arccommand:/oauth")!
-            )
+            ),
+            resourceAudience: harness.resourceAudience
         ),
         store: store,
         directoryStore: directoryStore,
         discovery: StaticDiscoveryClient(
-            document: HubDiscoveryDocument(hubID: harness.hubID, signalingURL: signaling, oidcIssuer: issuer)
+            document: HubDiscoveryDocument(
+                hubID: harness.hubID,
+                signalingURL: signaling,
+                oidcIssuer: issuer,
+                resourceAudience: harness.resourceAudience
+            )
         ),
         signaling: transport,
         auth: LabOIDCAuthClient(accessToken: accessToken, operatorSubject: operatorSubject),

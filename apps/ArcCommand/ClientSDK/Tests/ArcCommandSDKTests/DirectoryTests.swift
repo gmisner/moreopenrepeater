@@ -68,7 +68,7 @@ private let contractNow = ArcCommandDates.parse("2026-12-14T20:01:00Z")!
     let discovery = StaticDiscoveryClient(
         document: HubDiscoveryDocument(
             hubID: template.hubID,
-            signalingURL: URL(string: "wss://mock.local/signaling")!,
+            signalingURL: URL(string: "wss://hub.example-club/signaling")!,
             oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
         )
     )

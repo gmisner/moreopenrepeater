@@ -120,7 +120,7 @@ func labHubVerifiedWssHelloLeaseWithPinnedCertificate() async throws {
 func labHubVerifiedWssRejectsWrongCertificatePin() async throws {
     let harness = try loadRequiredLabHarness()
     let lane = harness.verifiedWss
-    let wrongPin = Data("-----BEGIN CERTIFICATE-----\nMIICwrong\n-----END CERTIFICATE-----\n".utf8)
+    let wrongPin = Data(lane.wrongHubCertificatePem.utf8)
     let policy = ArcSignalingConnectionPolicy(
         hubBaseURL: URL(string: lane.hubBaseURL)!,
         pinnedCAData: wrongPin,
@@ -138,6 +138,34 @@ func labHubVerifiedWssRejectsWrongCertificatePin() async throws {
         )
         try await transport.send(try loadClientHelloFixture())
         Issue.record("expected TLS failure with wrong certificate pin")
+    } catch {
+        #expect(Bool(true))
+    }
+    await transport.disconnect()
+}
+
+@Test(.timeLimit(.minutes(1)))
+func labHubVerifiedWssRejectsHostnameMismatchWithMatchingPin() async throws {
+    let harness = try loadRequiredLabHarness()
+    let lane = harness.verifiedWssHostnameMismatch
+    let pin = Data(lane.hubCertificatePem.utf8)
+    let policy = ArcSignalingConnectionPolicy(
+        hubBaseURL: URL(string: lane.hubBaseURL)!,
+        pinnedCAData: pin,
+        allowLoopbackClearWebSocket: false,
+        syntheticTestCredentials: false
+    )
+    let transport = ArcWebSocketSignalingTransport(policy: policy)
+    do {
+        try await transport.connect(
+            url: URL(string: lane.signalingURL)!,
+            options: ArcSignalingConnectOptions(
+                bearerAuthorization: "Bearer \(harness.accessToken)",
+                profileAuthorized: true
+            )
+        )
+        try await transport.send(try loadClientHelloFixture())
+        Issue.record("expected TLS hostname verification failure")
     } catch {
         #expect(Bool(true))
     }

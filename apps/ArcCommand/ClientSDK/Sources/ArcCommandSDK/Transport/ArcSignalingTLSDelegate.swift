@@ -31,26 +31,37 @@ final class ArcSignalingTLSDelegate: NSObject, URLSessionDelegate, @unchecked Se
       completionHandler(.cancelAuthenticationChallenge, nil)
       return
     }
-    if let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
-       let leaf = chain.first
-    {
-      let observed = SecCertificateCopyData(leaf) as Data
-      let expected = SecCertificateCopyData(pinnedCert) as Data
-      if observed == expected {
-        completionHandler(.useCredential, URLCredential(trust: trust))
-        return
-      }
+    guard let wireLeaf = Self.wireLeafCertificate(from: trust) else {
+      completionHandler(.cancelAuthenticationChallenge, nil)
+      return
+    }
+    let observed = SecCertificateCopyData(wireLeaf) as Data
+    let expected = SecCertificateCopyData(pinnedCert) as Data
+    guard observed == expected else {
+      completionHandler(.cancelAuthenticationChallenge, nil)
+      return
     }
     let host = challenge.protectionSpace.host as CFString
     let policy = SecPolicyCreateSSL(true, host)
     SecTrustSetPolicies(trust, policy)
     SecTrustSetAnchorCertificates(trust, [pinnedCert] as CFArray)
     SecTrustSetAnchorCertificatesOnly(trust, true)
-  if SecTrustEvaluateWithError(trust, nil) {
-      completionHandler(.useCredential, URLCredential(trust: trust))
-    } else {
+    var evaluateError: CFError?
+    guard SecTrustEvaluateWithError(trust, &evaluateError) else {
       completionHandler(.cancelAuthenticationChallenge, nil)
+      return
     }
+    completionHandler(.useCredential, URLCredential(trust: trust))
+  }
+
+  private static func wireLeafCertificate(from trust: SecTrust) -> SecCertificate? {
+    if let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first {
+      return leaf
+    }
+    if SecTrustGetCertificateCount(trust) > 0 {
+      return SecTrustGetCertificateAtIndex(trust, 0)
+    }
+    return nil
   }
 
   /// Accepts PEM-wrapped or raw DER certificate material for lab pinning.

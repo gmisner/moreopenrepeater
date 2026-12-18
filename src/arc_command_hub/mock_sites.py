@@ -53,8 +53,8 @@ class MockSiteDirectory:
         if site_id in self._last_update_monotonic_s:
             self._disconnected.add(site_id)
 
-    def channel_state(self, channel_id: str, hub_monotonic_now_s: float) -> ChannelState:
-        site_id = site_id_from_channel(channel_id)
+    def site_state(self, site_id: str, hub_monotonic_now_s: float) -> ChannelState:
+        """Mock site-session state keyed by exact configured site ID."""
         if site_id not in self._last_update_monotonic_s:
             return ChannelState.UNKNOWN
         age_s = site_session_age_s(self._last_update_monotonic_s[site_id], hub_monotonic_now_s)
@@ -63,6 +63,10 @@ class MockSiteDirectory:
             policy=self._policy,
             disconnected=site_id in self._disconnected,
         )
+
+    def channel_state(self, channel_id: str, hub_monotonic_now_s: float) -> ChannelState:
+        site_id = site_id_from_channel(channel_id)
+        return self.site_state(site_id, hub_monotonic_now_s)
 
     def site_last_seen_at(
         self,

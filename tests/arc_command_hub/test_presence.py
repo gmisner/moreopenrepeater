@@ -185,6 +185,26 @@ def test_presence_last_seen_from_monotonic_observation_age():
     assert batch.rows[0].state is ChannelState.STALE
 
 
+def test_presence_dotted_site_id_offline_without_catalog_channel():
+    dotted = "repeater.alpha"
+    sites = MockSiteDirectory((dotted,))
+    sites.touch_site(dotted, 100.0)
+    sites.mark_disconnected(dotted)
+    hub = CommandHub(
+        hub_id="hub_dispatch_1",
+        sites=sites,
+        _now=lambda: NOW,
+        _monotonic=lambda: 100.0,
+    )
+    _admit(hub, scopes=["monitor", "ptt.request"], sites=[dotted])
+    SessionLeaseGrant.model_validate(hub.terminate(_hello())[1])
+    batch = SitePresenceBatch.model_validate(hub.terminate(_presence())[0])
+    assert len(batch.rows) == 1
+    assert batch.rows[0].site_id == dotted
+    assert batch.rows[0].state is ChannelState.OFFLINE
+    assert batch.rows[0].last_seen_at == NOW
+
+
 def test_presence_polling_does_not_advance_last_seen():
     sites = MockSiteDirectory(("site_27175",))
     sites.touch_site("site_27175", 80.0)

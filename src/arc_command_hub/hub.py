@@ -409,8 +409,10 @@ class CommandHub:
                 for ref in catalog
                 if ref.site_id == site_id
             ]
-            if not channel_states:
-                channel_states = [self.sites.channel_state(f"{site_id}.main", mono)]
+            if channel_states:
+                row_state = aggregate_channel_states(channel_states)
+            else:
+                row_state = self.sites.site_state(site_id, mono)
             last_seen_at = self.sites.site_last_seen_at(site_id, mono, now)
             freshness = Freshness(
                 observed_at=last_seen_at,
@@ -419,7 +421,7 @@ class CommandHub:
             rows.append(
                 SitePresenceRow(
                     site_id=site_id,
-                    state=aggregate_channel_states(channel_states),
+                    state=row_state,
                     last_seen_at=last_seen_at,
                     freshness=freshness,
                     active_speaker=None,

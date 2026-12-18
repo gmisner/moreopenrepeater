@@ -117,7 +117,7 @@ class LabSignalingServer:
     # (no URL fetch on the socket event loop for this lab slice).
     jwks_json: dict[str, Any] | None = None
     jwks_path: str | None = None
-    _now: Callable[[], datetime] = field(default_factory=lambda: datetime.now(timezone.utc))
+    _now: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
     auth_state: HubAuthState = field(default_factory=HubAuthState)
     _gate: WSSAdmissionGate | None = field(default=None, init=False)
     _server: Any = field(default=None, init=False)

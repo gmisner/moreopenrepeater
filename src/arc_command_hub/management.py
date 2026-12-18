@@ -105,10 +105,13 @@ class ManagementServer:
             using_tls=self._using_tls,
         ):
             return 404, "application/json", b'{"error":"not_found"}'
-        doc = build_discovery_document(
-            self._settings,
-            bound_signaling_port=self._signaling_bound_port(),
-        )
+        try:
+            doc = build_discovery_document(
+                self._settings,
+                bound_signaling_port=self._signaling_bound_port(),
+            )
+        except (ValueError, UnicodeError):
+            return 404, "application/json", b'{"error":"not_found"}'
         if doc is None:
             return 404, "application/json", b'{"error":"not_found"}'
         body = doc.model_dump_json().encode("utf-8")

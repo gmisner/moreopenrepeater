@@ -1,17 +1,20 @@
 """Hub HTTPS discovery document (#603)."""
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
+from websockets.asyncio.client import connect
 
 from arc_command_hub.config import HubSettings
 from arc_command_hub.discovery import (
@@ -21,7 +24,13 @@ from arc_command_hub.discovery import (
     resolve_signaling_url,
 )
 from arc_command_hub.hub import CommandHub
-from arc_command_hub.lab_tokens import LAB_AUDIENCE, LAB_ISSUER, write_lab_issuer_files
+from arc_command_hub.lab_tokens import (
+    LAB_AUDIENCE,
+    LAB_ISSUER,
+    load_lab_signing_pem,
+    mint_access_token,
+    write_lab_issuer_files,
+)
 from arc_command_hub.management import ManagementServer
 from arc_command_hub.mock_sites import MockSiteDirectory
 from arc_command_hub.signaling_wss import (
@@ -30,7 +39,9 @@ from arc_command_hub.signaling_wss import (
     run_signaling_thread,
     stop_signaling_thread,
 )
-from contracts.arc_command_client import HubDiscoveryDocument
+from contracts.arc_command_client import HubDiscoveryDocument, HubWelcome, SessionLeaseGrant
+
+FIXTURES = Path(__file__).resolve().parents[1] / "contracts" / "fixtures"
 
 
 def _settings_merged(**overrides) -> HubSettings:
@@ -53,6 +64,16 @@ def _settings_merged(**overrides) -> HubSettings:
     )
     base.update(overrides)
     return HubSettings(**base)
+
+
+def _load(name: str) -> dict:
+    return json.loads((FIXTURES / name).read_text())
+
+
+def _hello(**overrides) -> dict:
+    payload = _load("arc_command_client_hello.json")
+    payload.update(overrides)
+    return payload
 
 
 def _make_localhost_tls(tmpdir):
@@ -124,6 +145,25 @@ def test_resolve_signaling_url_rejects_credentials_and_query():
     ) is None
 
 
+def test_resolve_signaling_url_rejects_invalid_port_and_wildcard_hosts():
+    assert resolve_signaling_url(
+        _settings_merged(signaling_public_url="wss://hub.lab.example:99999/signaling"),
+        bound_port=9281,
+    ) is None
+    assert resolve_signaling_url(
+        _settings_merged(signaling_public_url="wss://*.hub.lab.example/signaling"),
+        bound_port=9281,
+    ) is None
+
+
+def test_resolve_signaling_url_supports_ipv6_loopback_composition():
+    url = resolve_signaling_url(
+        _settings_merged(signaling_public_host="::1", signaling_transport="ws", signaling_clear_ws_opt_in=True),
+        bound_port=9281,
+    )
+    assert url == "ws://[::1]:9281/signaling"
+
+
 def test_discovery_json_omits_secrets_and_jwks_paths():
     settings = _settings_merged(signaling_jwks_path="/secret/jwks.json")
     doc = build_discovery_document(settings, bound_signaling_port=9281)
@@ -137,7 +177,7 @@ def test_discovery_json_omits_secrets_and_jwks_paths():
 
 
 def _start_signaling(tmp_path, **settings_overrides):
-    jwks_path, _ = write_lab_issuer_files(tmp_path / "issuer")
+    jwks_path, pem_path = write_lab_issuer_files(tmp_path / "issuer")
     settings = _settings_merged(signaling_jwks_path=str(jwks_path), **settings_overrides)
     if settings.signaling_transport == "wss":
         cert_path, key_path = _make_localhost_tls(tmp_path / "sig-tls")
@@ -151,7 +191,7 @@ def _start_signaling(tmp_path, **settings_overrides):
             clear_ws_opt_in=False,
             ssl_context=ssl_ctx,
         )
-        return settings, server, handle, cert_path
+        return settings, server, handle, cert_path, pem_path
     server, handle = run_signaling_thread(
         settings,
         host=settings.signaling_host,
@@ -160,11 +200,11 @@ def _start_signaling(tmp_path, **settings_overrides):
         transport="ws",
         clear_ws_opt_in=True,
     )
-    return settings, server, handle, None
+    return settings, server, handle, None, pem_path
 
 
 def test_loopback_http_serves_well_known_with_live_clear_ws(tmp_path):
-    settings, signaling, handle, _ = _start_signaling(
+    settings, signaling, handle, _, _pem = _start_signaling(
         tmp_path,
         signaling_transport="ws",
         signaling_clear_ws_opt_in=True,
@@ -192,17 +232,19 @@ def test_loopback_http_serves_well_known_with_live_clear_ws(tmp_path):
         stop_signaling_thread(signaling, handle)
 
 
-def test_https_serves_well_known_with_live_wss(tmp_path):
-    settings, signaling, handle, _cert_path = _start_signaling(
+def test_https_discovery_dials_localhost_wss_and_completes_hello(tmp_path):
+    settings, signaling, handle, sig_cert_path, pem_path = _start_signaling(
         tmp_path,
-        signaling_public_url="wss://hub.lab.example/signaling",
+        signaling_public_host="localhost",
+        signaling_public_url=None,
     )
     bound = signaling.bound_port
     mgmt_cert, mgmt_key = _make_localhost_tls(tmp_path / "mgmt-tls")
     settings = _settings_merged(
         signaling_enabled=True,
         signaling_jwks_path=settings.signaling_jwks_path,
-        signaling_public_url="wss://hub.lab.example/signaling",
+        signaling_public_host="localhost",
+        signaling_public_url=None,
         management_tls_certfile=str(mgmt_cert),
         management_tls_keyfile=str(mgmt_key),
         management_clear_http_opt_in=False,
@@ -215,14 +257,100 @@ def test_https_serves_well_known_with_live_wss(tmp_path):
         signaling_bound_port=lambda: bound,
     )
     mgmt.start()
-    try:
-        port = mgmt.bound_port
-        ctx = client_wss_ssl_context(ca_certs=str(mgmt_cert))
-        url = f"https://127.0.0.1:{port}{HUB_DISCOVERY_WELL_KNOWN_PATH}"
-        with urllib.request.urlopen(url, context=ctx, timeout=5) as resp:
+    token = mint_access_token(
+        scopes=["monitor", "directory.read", "ptt.request"],
+        sites=["site_27175"],
+        now=datetime.now(timezone.utc),
+        private_pem=load_lab_signing_pem(pem_path),
+    )
+    ssl_client = client_wss_ssl_context(ca_certs=str(sig_cert_path))
+
+    async def _evidence() -> None:
+        mgmt_ctx = client_wss_ssl_context(ca_certs=str(mgmt_cert))
+        mgmt_port = mgmt.bound_port
+        discovery_url = f"https://127.0.0.1:{mgmt_port}{HUB_DISCOVERY_WELL_KNOWN_PATH}"
+        with urllib.request.urlopen(discovery_url, context=mgmt_ctx, timeout=5) as resp:
             payload = json.loads(resp.read().decode())
         doc = HubDiscoveryDocument.model_validate(payload)
-        assert doc.signaling_url == "wss://hub.lab.example/signaling"
+        assert doc.signaling_url == f"wss://localhost:{bound}/signaling"
+        async with connect(
+            doc.signaling_url,
+            additional_headers={"Authorization": f"Bearer {token}"},
+            ssl=ssl_client,
+        ) as ws:
+            await ws.send(json.dumps(_hello()))
+            welcome = HubWelcome.model_validate(json.loads(await asyncio.wait_for(ws.recv(), timeout=2)))
+            grant = SessionLeaseGrant.model_validate(json.loads(await asyncio.wait_for(ws.recv(), timeout=2)))
+            assert welcome.hub_id == "hub_dispatch_1"
+            assert grant.lease_token
+
+    try:
+        asyncio.run(_evidence())
+    finally:
+        mgmt.stop()
+        stop_signaling_thread(signaling, handle)
+
+
+def test_discovery_explicit_public_url_override(tmp_path):
+    settings, signaling, handle, _, _pem = _start_signaling(
+        tmp_path,
+        signaling_public_url="wss://edge.proxy.example/signaling",
+        signaling_public_host=None,
+    )
+    bound = signaling.bound_port
+    settings = _settings_merged(
+        signaling_enabled=True,
+        signaling_jwks_path=settings.signaling_jwks_path,
+        signaling_public_url="wss://edge.proxy.example/signaling",
+        management_clear_http_opt_in=True,
+    )
+    mgmt = ManagementServer(
+        host="127.0.0.1",
+        port=0,
+        hub_id=settings.hub_id,
+        settings=settings,
+        signaling_bound_port=lambda: bound,
+    )
+    mgmt.start()
+    try:
+        port = mgmt.bound_port
+        url = f"http://127.0.0.1:{port}{HUB_DISCOVERY_WELL_KNOWN_PATH}"
+        with urllib.request.urlopen(url, timeout=5) as resp:
+            payload = json.loads(resp.read().decode())
+        doc = HubDiscoveryDocument.model_validate(payload)
+        assert doc.signaling_url == "wss://edge.proxy.example/signaling"
+        assert f":{bound}" not in doc.signaling_url
+    finally:
+        mgmt.stop()
+        stop_signaling_thread(signaling, handle)
+
+
+def test_discovery_404_on_invalid_published_url(tmp_path):
+    settings, signaling, handle, _, _pem = _start_signaling(
+        tmp_path,
+        signaling_public_url="wss://*.invalid.example/signaling",
+    )
+    bound = signaling.bound_port
+    settings = _settings_merged(
+        signaling_enabled=True,
+        signaling_jwks_path=settings.signaling_jwks_path,
+        signaling_public_url="wss://*.invalid.example/signaling",
+        management_clear_http_opt_in=True,
+    )
+    mgmt = ManagementServer(
+        host="127.0.0.1",
+        port=0,
+        hub_id=settings.hub_id,
+        settings=settings,
+        signaling_bound_port=lambda: bound,
+    )
+    mgmt.start()
+    try:
+        port = mgmt.bound_port
+        url = f"http://127.0.0.1:{port}{HUB_DISCOVERY_WELL_KNOWN_PATH}"
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(url, timeout=5)
+        assert exc_info.value.code == 404
     finally:
         mgmt.stop()
         stop_signaling_thread(signaling, handle)

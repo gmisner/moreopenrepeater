@@ -111,6 +111,7 @@ def main() -> None:
     if signaling is not None:
         from .signaling_wss import stop_signaling_thread
 
+        signaling_port_holder[0] = None
         stop_signaling_thread(signaling[0], signaling[1])
     mgmt.stop()
     sys.exit(0)

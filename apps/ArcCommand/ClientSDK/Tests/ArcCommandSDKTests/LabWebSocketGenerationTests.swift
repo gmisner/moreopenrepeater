@@ -37,6 +37,10 @@ private final class RemoteClosingBufferedTransport: ArcSignalingBufferedTranspor
         return queued.removeFirst()
     }
 
+    func readerStoppedForActiveGeneration() async -> Bool {
+        closed
+    }
+
     func simulateRemoteClose() {
         closed = true
     }
@@ -87,6 +91,12 @@ func remoteSignalingClosureSurfacesAfterGrantInsteadOfSilentTimeout() async thro
         try await coordinator.ingestInbound()
         Issue.record("expected readerStopped after remote close")
     } catch ArcSignalingTransportError.readerStopped {
-        #expect(Bool(true))
+        #expect(await store.snapshot.ptt == .idle)
+    }
+    do {
+        try await coordinator.drainAvailableInbound()
+        Issue.record("expected readerStopped on drain after remote close")
+    } catch ArcSignalingTransportError.readerStopped {
+        #expect(await store.snapshot.ptt == .idle)
     }
 }

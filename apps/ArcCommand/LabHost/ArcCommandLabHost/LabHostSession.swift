@@ -45,7 +45,11 @@ enum LabHostMockHub {
         Task {
             while !Task.isCancelled {
                 while (try? await hub.runOnceIfPending(now: Date())) == true {}
-                try? await coordinator.drainAvailableInbound()
+                do {
+                    try await coordinator.drainAvailableInbound()
+                } catch ArcSignalingTransportError.readerStopped {
+                    // Coordinator fail-safes TX on current-generation reader stop.
+                }
                 if let monitorController, monitorController.scanStateLabel == "scanning" {
                     await monitorController.tickScan()
                 }

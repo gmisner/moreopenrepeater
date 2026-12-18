@@ -100,7 +100,11 @@ public final class OperatorDashboardViewModel {
             guard let self, let hub = self.hub else { return }
             while !Task.isCancelled {
                 try? await hub.runOnce(now: self.now())
-                try? await self.coordinator?.ingestInbound()
+                do {
+                    try await self.coordinator?.ingestInbound()
+                } catch ArcSignalingTransportError.readerStopped {
+                    // Coordinator fail-safes TX on current-generation reader stop.
+                }
                 if self.monitorController.scanStateLabel == "scanning" {
                     await self.monitorController.tickScan()
                 }

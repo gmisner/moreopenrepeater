@@ -28,19 +28,7 @@ func labHubPttDeniedStaysIdleOnRestrictedLabToken() async throws {
         idempotencyKey: "ptt-deny-smoke-597",
         wireNonce: "nonce_deny_597"
     )
-    for _ in 0..<32 {
-        try await coordinator.drainAvailableInbound()
-        let ptt = await store.snapshot.ptt
-        if case .denied = ptt {
-            await coordinator.disconnect()
-            return
-        }
-        if ptt == .idle {
-            try await Task.sleep(for: .milliseconds(25))
-            continue
-        }
-    }
-    #expect(await store.snapshot.ptt == .idle)
+    try await pumpUntilPTTDenied(coordinator: coordinator, store: store)
     await coordinator.disconnect()
 }
 

@@ -147,3 +147,36 @@ func pumpUntilPTTSettled(
         try await coordinator.ingestInbound()
     }
 }
+
+/// Waits until Hub returns `tx.decision` denied; fails if granted or still requesting at deadline.
+func pumpUntilPTTDenied(
+    coordinator: ArcSessionCoordinator,
+    store: ArcSessionStateStore,
+    maxSteps: Int = 48
+) async throws {
+    for _ in 0..<maxSteps {
+        try await coordinator.drainAvailableInbound()
+        switch await store.snapshot.ptt {
+        case .denied:
+            return
+        case .granted:
+            Issue.record("expected Hub PTT deny, got grant")
+            return
+        case .requesting:
+            try await coordinator.ingestInbound()
+        default:
+            try await coordinator.ingestInbound()
+        }
+    }
+    let final = await store.snapshot.ptt
+    switch final {
+    case .denied:
+        return
+    case .granted:
+        Issue.record("expected Hub PTT deny, got grant")
+    case .requesting:
+        Issue.record("timed out waiting for Hub PTT deny while still requesting")
+    default:
+        Issue.record("timed out waiting for Hub PTT deny (ptt=\(final))")
+    }
+}

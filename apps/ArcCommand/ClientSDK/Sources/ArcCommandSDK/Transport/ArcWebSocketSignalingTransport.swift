@@ -69,12 +69,21 @@ public final class ArcWebSocketSignalingTransport: ArcSignalingTransport, @unche
     await socket.receiveNonblocking()
   }
 
+  public func readerStoppedForActiveGeneration() async -> Bool {
+    await socket.readerStoppedForActiveGeneration()
+  }
+
 }
 
 extension ArcWebSocketSignalingTransport: ArcSignalingBufferedTransport {}
 
 public protocol ArcSignalingBufferedTransport: ArcSignalingTransport {
   func receiveNonblocking() async -> Data?
+  func readerStoppedForActiveGeneration() async -> Bool
+}
+
+public extension ArcSignalingBufferedTransport {
+  func readerStoppedForActiveGeneration() async -> Bool { false }
 }
 
 private actor SocketBox {

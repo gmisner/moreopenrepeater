@@ -390,8 +390,13 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
 
     public func ingestInbound() async throws {
         if signalingHandshakeIngressActive { return }
-        let data = try await signaling.receive()
-        try await ingestData(data)
+        do {
+            let data = try await signaling.receive()
+            try await ingestData(data)
+        } catch ArcSignalingTransportError.readerStopped {
+            await applySignalingReaderStoppedFailSafe()
+            throw ArcSignalingTransportError.readerStopped
+        }
     }
 
     /// Processes every message already queued on the signaling transport (no blocking wait).
@@ -401,6 +406,24 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
             try await ingestData(data)
         }
         await evaluateLeaseExpiryIfDue()
+        try await throwIfSignalingReaderStopped()
+    }
+
+    private func signalingReaderStoppedForActiveConnection() async -> Bool {
+        if let buffered = signaling as? ArcSignalingBufferedTransport {
+            return await buffered.readerStoppedForActiveGeneration()
+        }
+        return false
+    }
+
+    private func applySignalingReaderStoppedFailSafe() async {
+        await fenceTransmitSession()
+    }
+
+    private func throwIfSignalingReaderStopped() async throws {
+        guard await signalingReaderStoppedForActiveConnection() else { return }
+        await applySignalingReaderStoppedFailSafe()
+        throw ArcSignalingTransportError.readerStopped
     }
 
     private func ingestData(_ data: Data) async throws {

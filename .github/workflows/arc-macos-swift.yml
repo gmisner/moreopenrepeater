@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "apps/ArcCommand/**"
+      - "tests/arc_command_hub/**"
+      - "pyproject.toml"
       - "scripts/check-arc-*.sh"
       - "scripts/ci/run-arc-macos-swift-checks.sh"
       - ".github/workflows/arc-macos-swift.yml"
@@ -11,6 +13,8 @@ on:
     branches: [main]
     paths:
       - "apps/ArcCommand/**"
+      - "tests/arc_command_hub/**"
+      - "pyproject.toml"
       - "scripts/check-arc-*.sh"
       - "scripts/ci/run-arc-macos-swift-checks.sh"
       - ".github/workflows/arc-macos-swift.yml"

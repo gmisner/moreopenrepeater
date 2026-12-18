@@ -169,6 +169,8 @@ signaling with `MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING=0` (default).
 
 ## Risks / follow-ups
 
-- WebRTC / Opus media path still stubbed (#529).
+- ClientSDK still uses in-memory mock Hub; lab WSS client is [#597](https://github.com/gmisner/moreopenrepeater/issues/597).
+- Presence, `media.negotiate` stub, HTTPS discovery, and mock site freshness: [#599](https://github.com/gmisner/moreopenrepeater/issues/599)–[#604](https://github.com/gmisner/moreopenrepeater/issues/604).
+- WebRTC / Opus media path still stubbed (production gates in ADR 0018; `#529` lab RX engine already merged).
 - Mock sites do not speak Arc or site API yet.
 - Production Hub↔site mTLS and OIDC hardening (#525) remain open.

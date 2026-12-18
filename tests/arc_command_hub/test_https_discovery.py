@@ -156,6 +156,25 @@ def test_resolve_signaling_url_rejects_invalid_port_and_wildcard_hosts():
     ) is None
 
 
+def test_resolve_signaling_url_rejects_unspecified_bind_addresses():
+    assert resolve_signaling_url(
+        _settings_merged(signaling_public_url="wss://0.0.0.0:9281/signaling"),
+        bound_port=9281,
+    ) is None
+    assert resolve_signaling_url(
+        _settings_merged(signaling_public_url="wss://[::]:9281/signaling"),
+        bound_port=9281,
+    ) is None
+    assert resolve_signaling_url(
+        _settings_merged(signaling_public_host="0.0.0.0"),
+        bound_port=9281,
+    ) is None
+    assert resolve_signaling_url(
+        _settings_merged(signaling_public_host="::"),
+        bound_port=9281,
+    ) is None
+
+
 def test_resolve_signaling_url_supports_ipv6_loopback_composition():
     url = resolve_signaling_url(
         _settings_merged(signaling_public_host="::1", signaling_transport="ws", signaling_clear_ws_opt_in=True),
@@ -320,6 +339,48 @@ def test_discovery_explicit_public_url_override(tmp_path):
         doc = HubDiscoveryDocument.model_validate(payload)
         assert doc.signaling_url == "wss://edge.proxy.example/signaling"
         assert f":{bound}" not in doc.signaling_url
+    finally:
+        mgmt.stop()
+        stop_signaling_thread(signaling, handle)
+
+
+@pytest.mark.parametrize(
+    ("public_url", "public_host"),
+    [
+        ("wss://0.0.0.0:9281/signaling", None),
+        ("wss://[::]:9281/signaling", None),
+        (None, "0.0.0.0"),
+        (None, "::"),
+    ],
+)
+def test_discovery_404_on_unspecified_publish_hosts(tmp_path, public_url, public_host):
+    overrides: dict = {}
+    if public_url is not None:
+        overrides["signaling_public_url"] = public_url
+    if public_host is not None:
+        overrides["signaling_public_host"] = public_host
+    settings, signaling, handle, _, _pem = _start_signaling(tmp_path, **overrides)
+    bound = signaling.bound_port
+    settings = _settings_merged(
+        signaling_enabled=True,
+        signaling_jwks_path=settings.signaling_jwks_path,
+        management_clear_http_opt_in=True,
+        **overrides,
+    )
+    mgmt = ManagementServer(
+        host="127.0.0.1",
+        port=0,
+        hub_id=settings.hub_id,
+        settings=settings,
+        signaling_bound_port=lambda: bound,
+    )
+    mgmt.start()
+    try:
+        port = mgmt.bound_port
+        url = f"http://127.0.0.1:{port}{HUB_DISCOVERY_WELL_KNOWN_PATH}"
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(url, timeout=5)
+        assert exc_info.value.code == 404
     finally:
         mgmt.stop()
         stop_signaling_thread(signaling, handle)

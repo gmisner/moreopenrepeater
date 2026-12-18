@@ -34,12 +34,15 @@ def hub_auth_policy_from_settings(settings: HubSettings) -> HubAuthPolicy:
     )
 
 
+def _ip_is_publishable(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return not addr.is_unspecified
+
+
 def _hostname_is_publishable(host: str) -> bool:
     if not host or "*" in host:
         return False
     try:
-        ipaddress.ip_address(host)
-        return True
+        return _ip_is_publishable(ipaddress.ip_address(host))
     except ValueError:
         pass
     if len(host) > 253:

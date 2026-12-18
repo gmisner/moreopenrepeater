@@ -161,6 +161,13 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         guard doc.oidcIssuer == configuration.oidc.issuer else {
             throw ArcSessionError.authFailed
         }
+        guard ArcSignalingConnectionPolicy.redirectURIApproved(configuration.oidc.redirectURI) else {
+            throw ArcSessionError.authFailed
+        }
+        let profileAuthorized = Self.discoveryMatchesConfiguredTrust(doc: doc, configuration: configuration)
+        guard profileAuthorized else {
+            throw ArcSessionError.authFailed
+        }
         await store.apply { $0.phase = .authenticating }
         await diagnosticsCollector?.recordPhase(.authenticating, at: now())
         let profileID = configuration.profileID ?? configuration.clientInstallID
@@ -194,7 +201,10 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         await diagnosticsCollector?.recordPhase(.connectingSignaling, at: now())
         try await signaling.connect(
             url: doc.signalingURL,
-            options: ArcSignalingConnectOptions(bearerAuthorization: bearer)
+            options: ArcSignalingConnectOptions(
+                bearerAuthorization: bearer,
+                profileAuthorized: profileAuthorized
+            )
         )
         guard signalingHandshakeEpoch == handshakeAttemptID else {
             throw ArcSessionError.signalingHandshakeFailed(code: "handshake.superseded")
@@ -405,7 +415,17 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         if let instrumented = signaling as? LabInstrumentedSignalingTransport {
             return await instrumented.receiveNonblockingFromInner()
         }
+        if let buffered = signaling as? ArcSignalingBufferedTransport {
+            return await buffered.receiveNonblocking()
+        }
         return nil
+    }
+
+    private static func discoveryMatchesConfiguredTrust(
+        doc: HubDiscoveryDocument,
+        configuration: ArcSessionConfiguration
+    ) -> Bool {
+        doc.hubID == configuration.selectedHubID && doc.oidcIssuer == configuration.oidc.issuer
     }
 
     private func beginSignalingHandshakeAttempt() -> UInt64 {

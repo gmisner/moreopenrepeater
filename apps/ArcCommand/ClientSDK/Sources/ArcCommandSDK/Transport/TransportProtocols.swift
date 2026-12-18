@@ -18,9 +18,12 @@ public protocol HTTPSDiscoveryClient: Sendable {
 
 public struct ArcSignalingConnectOptions: Sendable, Hashable {
     public var bearerAuthorization: String?
+    /// Selected profile + discovery trust checks completed before Bearer is attached (#597).
+    public var profileAuthorized: Bool
 
-    public init(bearerAuthorization: String? = nil) {
+    public init(bearerAuthorization: String? = nil, profileAuthorized: Bool = true) {
         self.bearerAuthorization = bearerAuthorization
+        self.profileAuthorized = profileAuthorized
     }
 }
 

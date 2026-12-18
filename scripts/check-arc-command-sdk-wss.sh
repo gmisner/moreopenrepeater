@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PKG="$ROOT/apps/ArcCommand/ClientSDK"
+HARNESS_OUT="$(mktemp)"
+export MOR_ARC_HARNESS_OUT="$HARNESS_OUT"
+
+cleanup() {
+  if [[ -n "${HARNESS_PID:-}" ]]; then
+    kill "$HARNESS_PID" 2>/dev/null || true
+    wait "$HARNESS_PID" 2>/dev/null || true
+  fi
+  rm -f "$HARNESS_OUT"
+}
+trap cleanup EXIT
+
+cd "$ROOT"
+uv run python tests/arc_command_hub/sdk_wss_swift_harness.py &
+HARNESS_PID=$!
+
+for _ in $(seq 1 50); do
+  if [[ -s "$HARNESS_OUT" ]]; then
+    break
+  fi
+  sleep 0.1
+done
+
+if [[ ! -s "$HARNESS_OUT" ]]; then
+  echo "lab Hub harness did not publish config"
+  exit 1
+fi
+
+export MOR_ARC_LAB_SOCKET_HARNESS="$(cat "$HARNESS_OUT")"
+export MOR_ARC_LAB_HARNESS_ACTIVE=1
+echo "==> ArcCommandSDK lab WSS transport smoke"
+(cd "$PKG" && swift test --filter LabHubWebSocketSignaling)
+echo "OK"

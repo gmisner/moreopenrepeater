@@ -100,3 +100,26 @@ def channel_row_state(channel_id: str, sites: MockSiteDirectory, hub_monotonic_s
 
 def site_id_from_channel_id(channel_id: str) -> str:
     return site_id_from_channel(channel_id)
+
+
+def site_visible_for_principal(principal: AuthenticatedPrincipal, site_id: str) -> bool:
+    if not site_id.startswith("site_"):
+        return principal.allowed_sites is not None and bool(principal.allowed_sites)
+    if principal.allowed_sites is None:
+        return True
+    return site_id in principal.allowed_sites
+
+
+def aggregate_channel_states(states: list[ChannelState]) -> ChannelState:
+    """Hub lab aggregate — offline wins, then unknown, stale, degraded, online."""
+    if ChannelState.OFFLINE in states:
+        return ChannelState.OFFLINE
+    if ChannelState.UNKNOWN in states:
+        return ChannelState.UNKNOWN
+    if ChannelState.STALE in states:
+        return ChannelState.STALE
+    if ChannelState.DEGRADED in states:
+        return ChannelState.DEGRADED
+    if ChannelState.ONLINE in states:
+        return ChannelState.ONLINE
+    return ChannelState.UNKNOWN

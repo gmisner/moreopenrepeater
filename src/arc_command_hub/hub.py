@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable
 
-from contracts import Header, Source, StructuredError, new_id, utc_now
+from contracts import Freshness, Header, Source, StructuredError, new_id, utc_now
 from contracts.arc_command_client import (
     ACTIVE_TX_LEASE_RENEWAL_S,
     ARC_COMMAND_SCHEMA_VERSION,
@@ -16,6 +16,7 @@ from contracts.arc_command_client import (
     ClientAuthMethod,
     ClientCodec,
     ClientHello,
+    ClientPresence,
     DirectorySnapshot,
     DirectorySubscribe,
     HubAuthPolicy,
@@ -29,6 +30,8 @@ from contracts.arc_command_client import (
     SessionHeartbeat,
     SessionLeaseDenied,
     SessionLeaseGrant,
+    SitePresenceBatch,
+    SitePresenceRow,
     TxDecision,
     TxLeaseRenew,
     TxRelease,
@@ -43,7 +46,13 @@ from contracts.arc_command_client import (
 from contracts.transmit import IdempotencyLedger
 
 from .auth import AuthenticatedPrincipal, HubAuthState, principal_allows_ptt_on_channel
-from .directory_catalog import channel_row_state, filter_directory_for_principal, lab_channel_catalog
+from .directory_catalog import (
+    aggregate_channel_states,
+    channel_row_state,
+    filter_directory_for_principal,
+    lab_channel_catalog,
+    site_visible_for_principal,
+)
 from .mock_sites import MockSiteDirectory
 
 HUB_VERSION = "0.0.1-scaffold"
@@ -82,6 +91,7 @@ class CommandHub:
     _tx_leases: ActiveTxLeaseRegistry = field(default_factory=ActiveTxLeaseRegistry, init=False)
     _admitted: AuthenticatedPrincipal | None = field(default=None, init=False)
     _require_admission: bool = field(default=True, init=False)
+    _client_presence: ClientPresence | None = field(default=None, init=False)
 
     def admit_principal(self, principal: AuthenticatedPrincipal) -> None:
         """Bind verified JWT principal before `client.hello` (WSS Bearer path)."""
@@ -93,6 +103,7 @@ class CommandHub:
         self._tx_leases = ActiveTxLeaseRegistry()
         self._admitted = None
         self._lease_token = None
+        self._client_presence = None
 
     def revoke_operator(self, issuer: str, subject: str) -> None:
         self.auth_state.revoke_principal(issuer, subject)
@@ -190,6 +201,9 @@ class CommandHub:
         if isinstance(msg, DirectorySubscribe):
             snap = self._handle_directory_subscribe(msg)
             return [snap.model_dump(mode="json")]
+        if isinstance(msg, ClientPresence):
+            batch = self._handle_client_presence(msg)
+            return [batch.model_dump(mode="json")]
         raise ValueError(f"unsupported inbound kind for hub scaffold: {msg.kind}")
 
     def _handle_hello(self, hello: ClientHello) -> list[HubWelcome | SessionLeaseGrant | SessionLeaseDenied]:
@@ -366,6 +380,61 @@ class CommandHub:
             generated_at=self._now(),
             freshness_policy=self.freshness_policy,
         )
+
+    def _handle_client_presence(self, presence: ClientPresence) -> SitePresenceBatch:
+        """Terminate handset monitor selection; emit scoped site presence (lab mock sites only)."""
+        principal = self._admitted
+        if principal is None:
+            raise ValueError("presence.client requires admission")
+        if LeaseScope.MONITOR not in principal.scopes:
+            raise ValueError("monitor scope required")
+        token = self._lease_token
+        if token is None or not self._leases.validate(token, LeaseScope.MONITOR, self._now()):
+            raise ValueError("active session lease with monitor scope required")
+        visible_channels = {
+            ref.channel_id
+            for ref in filter_directory_for_principal(self._directory_catalog_rows(), principal)
+        }
+        monitoring = [cid for cid in presence.monitoring_channel_ids if cid in visible_channels]
+        self._client_presence = presence.model_copy(update={"monitoring_channel_ids": monitoring})
+        now = self._now()
+        rows: list[SitePresenceRow] = []
+        freshness = Freshness(observed_at=now, max_age_s=self.freshness_policy.stale_after_s)
+        catalog = filter_directory_for_principal(self._directory_catalog_rows(), principal)
+        states_by_site: dict[str, list[ChannelState]] = {}
+        for ref in catalog:
+            if not ref.site_id.startswith("site_"):
+                continue
+            if not site_visible_for_principal(principal, ref.site_id):
+                continue
+            state = channel_row_state(ref.channel_id, self.sites, self._monotonic())
+            states_by_site.setdefault(ref.site_id, []).append(state)
+        for site_id in self.sites.site_ids:
+            if not site_visible_for_principal(principal, site_id):
+                continue
+            channel_states = states_by_site.get(site_id)
+            if not channel_states:
+                channel_states = [
+                    self.sites.channel_state(f"{site_id}.main", self._monotonic()),
+                ]
+            rows.append(
+                SitePresenceRow(
+                    site_id=site_id,
+                    state=aggregate_channel_states(channel_states),
+                    last_seen_at=now,
+                    freshness=freshness,
+                    active_speaker=None,
+                )
+            )
+        rows.sort(key=lambda r: r.site_id)
+        return SitePresenceBatch(
+            header=self._header(request_id=presence.header.message_id),
+            rows=rows,
+        )
+
+    def client_presence_snapshot(self) -> ClientPresence | None:
+        """Latest terminated client presence for this connection (lab introspection)."""
+        return self._client_presence
 
     def _handle_tx_request(self, request: TxRequest) -> TxDecision:
         header = self._header(request_id=request.header.message_id)

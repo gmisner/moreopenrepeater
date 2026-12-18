@@ -32,7 +32,7 @@ from arc_command_hub.signaling_wss import (
     load_wss_ssl_context,
     validate_signaling_bind,
 )
-from contracts.arc_command_client import HubWelcome, SessionLeaseGrant, TxDecision, TxStatus
+from contracts.arc_command_client import HubWelcome, SessionLeaseGrant, SitePresenceBatch, TxDecision, TxStatus
 
 FIXTURES = Path(__file__).resolve().parents[1] / "contracts" / "fixtures"
 NOW = datetime(2026, 12, 14, 20, 1, 0, tzinfo=timezone.utc)
@@ -92,6 +92,12 @@ def _hello(**overrides) -> dict:
 def _tx(lease_token: str, **overrides) -> dict:
     payload = _load("arc_command_tx_request.json")
     payload["lease_token"] = lease_token
+    payload.update(overrides)
+    return payload
+
+
+def _presence(**overrides) -> dict:
+    payload = _load("arc_command_presence_client.json")
     payload.update(overrides)
     return payload
 
@@ -491,6 +497,31 @@ def test_token_expiry_while_idle_closes_without_followup_frame():
                 assert "expired" in (ei.value.rcvd.reason or "")
                 await asyncio.sleep(0.05)
                 assert sid not in server.active_session_ids()
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_presence_round_trip_over_socket():
+    async def _run() -> None:
+        server = await _start_ws_server(now_fn=lambda: NOW)
+        uri = f"ws://127.0.0.1:{server.bound_port}/signaling"
+        headers = {"Authorization": f"Bearer {_token()}"}
+        try:
+            async with connect(uri, additional_headers=headers) as ws:
+                await ws.send(json.dumps(_hello()))
+                _ = await ws.recv()
+                _ = await ws.recv()
+                await ws.send(json.dumps(_presence()))
+                batch = SitePresenceBatch.model_validate(
+                    json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+                )
+                assert batch.header.request_id == _presence()["header"]["message_id"]
+                site_ids = {row.site_id for row in batch.rows}
+                assert "site_27175" in site_ids
+                assert "site_1999" in site_ids
+                assert all(row.active_speaker is None for row in batch.rows)
         finally:
             await server.stop()
 

@@ -213,6 +213,27 @@ def test_write_lab_issuer_files_owner_only(tmp_path: Path):
     assert stat.S_IMODE(jwks_path.stat().st_mode) == 0o644
 
 
+def test_write_lab_issuer_files_regenerates_existing_loose_mode(tmp_path: Path):
+    """Regeneration must not preserve a previously world-readable PEM mode."""
+    import os
+    import stat
+
+    harness = tmp_path / "existing-harness"
+    harness.mkdir(mode=0o755)
+    pem = harness / "lab_issuer.pem"
+    pem.write_bytes(b"-----BEGIN PLACEHOLDER-----\nold\n")
+    os.chmod(pem, 0o644)
+    assert (pem.stat().st_mode & 0o777) == 0o644
+
+    jwks_path, pem_path = write_lab_issuer_files(harness)
+    assert jwks_path.parent == harness
+    assert (harness.stat().st_mode & 0o777) == 0o700
+    assert (pem_path.stat().st_mode & 0o777) == 0o600
+    assert b"BEGIN PRIVATE KEY" in pem_path.read_bytes()
+    assert b"PLACEHOLDER" not in pem_path.read_bytes()
+    assert stat.S_IMODE(jwks_path.stat().st_mode) == 0o644
+
+
 def test_rejected_admission_without_bearer():
     async def _run() -> None:
         server = await _start_ws_server(now_fn=lambda: NOW)

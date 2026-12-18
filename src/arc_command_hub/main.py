@@ -73,7 +73,18 @@ def _maybe_start_signaling(settings: Any) -> tuple[Any, Any] | None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     settings = settings_from_env()
-    mgmt = ManagementServer(host=settings.management_host, port=settings.management_port, hub_id=settings.hub_id)
+    signaling_port_holder: list[int | None] = [None]
+
+    def _signaling_port() -> int | None:
+        return signaling_port_holder[0]
+
+    mgmt = ManagementServer(
+        host=settings.management_host,
+        port=settings.management_port,
+        hub_id=settings.hub_id,
+        settings=settings,
+        signaling_bound_port=_signaling_port,
+    )
     mgmt.start()
     _logger.info(
         "ARC Command Hub listening on %s:%s hub_id=%s sites=%s",
@@ -84,6 +95,8 @@ def main() -> None:
     )
     MockSiteDirectory(settings.site_ids)
     signaling = _maybe_start_signaling(settings)
+    if signaling is not None:
+        signaling_port_holder[0] = signaling[0].bound_port
     shutdown: Optional[signal.Signals] = None
 
     def _on_signal(signum: int, _frame: object) -> None:
@@ -98,6 +111,7 @@ def main() -> None:
     if signaling is not None:
         from .signaling_wss import stop_signaling_thread
 
+        signaling_port_holder[0] = None
         stop_signaling_thread(signaling[0], signaling[1])
     mgmt.stop()
     sys.exit(0)

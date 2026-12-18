@@ -80,6 +80,8 @@ central MOR cloud. Future multi-hub selection uses `selected_hub_id` on
 | `src/arc_command_hub/signaling_wss.py` | Lab WSS/WS adapter + admission-before-upgrade (#591) |
 | `src/arc_command_hub/admission.py` | WSS Bearer gate helpers |
 | `src/arc_command_hub/mock_sites.py` | Site-session freshness on Hub monotonic clock |
+| `src/arc_command_hub/site_session_control.py` | Lab file/socket control for mock site-session ages (#604) |
+| `src/arc_command_hub/runtime.py` | Process-wide shared `MockSiteDirectory` + control thread |
 | `src/arc_command_hub/management.py` | Management HTTP only |
 | `src/arc_command_hub/main.py` | Optional process entry (`python -m arc_command_hub`) |
 | `tests/arc_command_hub/` | Sim + socket tests (no RF / no media) |
@@ -112,6 +114,22 @@ Reference verifier: `arc_command_hub.auth.LabJWTVerifier`. Signed fixtures +
 the same issuer/audience/claims — **no embedded IdP** in this repo.
 
 Hub↔site machine credentials and **mTLS** remain deferred; mock sites only.
+
+### Mock site-session freshness (#604)
+
+TX screening ages the **latest valid current-site-session update** on the Hub
+**monotonic** clock (defaults **5s stale**, **15s offline** per ADR 0018).
+Handset signaling (`session.heartbeat`, `directory.subscribe`, etc.) does **not**
+assert site liveness. Lab harnesses drive freshness via in-process fixtures or:
+
+| Env | Purpose |
+| --- | --- |
+| `MOREOPENREPEATER_ARC_COMMAND_HUB_SITE_SESSION_FILE` | Revisioned JSON `{"revision": N, "commands": [{"op":"touch","site_id":"…"}, {"op":"disconnect","site_id":"…"}]}` |
+| `MOREOPENREPEATER_ARC_COMMAND_HUB_SITE_SESSION_SOCKET` | Loopback Unix stream; one NDJSON command (or `{"commands":[…]}`) per line |
+
+All WSS connections share one `MockSiteDirectory` so control updates affect TX
+deny consistently. Explicit **disconnect** → **offline immediately**. Valid
+`tx.lease.renew` stops when the destination becomes stale/offline (mid-hold).
 
 ## Pi / production gates (placeholders)
 

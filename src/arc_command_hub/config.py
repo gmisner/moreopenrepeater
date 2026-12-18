@@ -1,9 +1,11 @@
-"""Environment-backed hub settings (management plane only)."""
+"""Environment-backed hub settings (management + lab signaling)."""
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Literal, Mapping
+
+Transport = Literal["wss", "ws"]
 
 
 @dataclass(frozen=True)
@@ -14,6 +16,16 @@ class HubSettings:
     site_ids: tuple[str, ...]
     oidc_issuer: str | None
     local_auth_enabled: bool
+    signaling_enabled: bool = False
+    signaling_host: str = "127.0.0.1"
+    signaling_port: int = 9281
+    signaling_path: str = "/signaling"
+    # Networked lab default is WSS; clear WS requires opt-in + loopback (Architect #591).
+    signaling_transport: Transport = "wss"
+    signaling_clear_ws_opt_in: bool = False
+    signaling_tls_certfile: str | None = None
+    signaling_tls_keyfile: str | None = None
+    signaling_tls_ca_certs: str | None = None
 
 
 def _split_sites(raw: str) -> tuple[str, ...]:
@@ -21,21 +33,51 @@ def _split_sites(raw: str) -> tuple[str, ...]:
     return tuple(parts)
 
 
+def _port(env: Mapping[str, str], key: str, default: int) -> int:
+    raw = (env.get(key) or str(default)).strip()
+    try:
+        port = int(raw)
+    except ValueError:
+        return default
+    if not 1 <= port <= 65535:
+        return default
+    return port
+
+
+def _truthy(env: Mapping[str, str], key: str, default: str = "0") -> bool:
+    return (env.get(key) or default).strip().lower() in ("1", "true", "yes")
+
+
 def settings_from_env(env: Mapping[str, str] | None = None) -> HubSettings:
     env = env or os.environ
-    port_raw = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_PORT") or "9280").strip()
-    try:
-        port = int(port_raw)
-    except ValueError:
-        port = 9280
-    if not 1 <= port <= 65535:
-        port = 9280
     sites_raw = env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SITES") or "site_27175,site_1999"
+    path = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_PATH") or "/signaling").strip() or "/signaling"
+    if not path.startswith("/"):
+        path = "/" + path
+    clear_ws = _truthy(env, "MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_CLEAR_WS", "0")
+    transport_raw = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TRANSPORT") or "").strip().lower()
+    if transport_raw in ("wss", "ws"):
+        transport: Transport = transport_raw  # type: ignore[assignment]
+    else:
+        # Prefer clear WS only when explicitly opted in; otherwise WSS.
+        transport = "ws" if clear_ws else "wss"
+    cert = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TLS_CERT") or "").strip() or None
+    key = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TLS_KEY") or "").strip() or None
+    ca = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TLS_CA") or "").strip() or None
     return HubSettings(
         hub_id=(env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_ID") or "hub_dispatch_1").strip(),
         management_host=(env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_HOST") or "0.0.0.0").strip(),
-        management_port=port,
+        management_port=_port(env, "MOREOPENREPEATER_ARC_COMMAND_HUB_PORT", 9280),
         site_ids=_split_sites(sites_raw),
         oidc_issuer=(env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_OIDC_ISSUER") or "").strip() or None,
-        local_auth_enabled=(env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_LOCAL_AUTH") or "1").strip() in ("1", "true", "yes"),
+        local_auth_enabled=_truthy(env, "MOREOPENREPEATER_ARC_COMMAND_HUB_LOCAL_AUTH", "1"),
+        signaling_enabled=_truthy(env, "MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING", "0"),
+        signaling_host=(env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_HOST") or "127.0.0.1").strip(),
+        signaling_port=_port(env, "MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_PORT", 9281),
+        signaling_path=path,
+        signaling_transport=transport,
+        signaling_clear_ws_opt_in=clear_ws,
+        signaling_tls_certfile=cert,
+        signaling_tls_keyfile=key,
+        signaling_tls_ca_certs=ca,
     )

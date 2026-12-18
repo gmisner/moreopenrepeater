@@ -22,6 +22,7 @@ dependencies = [
     # Plain PyJWT (no [crypto] extra): pin test only allows uvicorn[standard] extras;
     # cryptography is already pulled in for noiseprotocol / API and enables RS256.
     "PyJWT>=2.15",  # ARC Command Hub lab JWT admission (#525); not imported by core
+    "websockets>=12",  # ARC Command Hub lab signaling adapter (#591); also via uvicorn[standard]
 ]
 
 [project.optional-dependencies]

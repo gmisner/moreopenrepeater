@@ -122,17 +122,19 @@ class CommandHub:
             dashboard_token_permitted=False,
         )
 
-    def terminate(self, payload: dict[str, Any], *, require_admission: bool | None = None) -> list[dict[str, Any]]:
-        """Parse, validate, and handle one inbound client message."""
-        need_auth = self._require_admission if require_admission is None else require_admission
-        if need_auth and self._admitted is None:
-            req_id = None
-            if isinstance(payload.get("header"), dict):
-                raw_id = payload["header"].get("message_id")
-                if isinstance(raw_id, str):
-                    req_id = raw_id
+    def _request_id_from_payload(self, payload: dict[str, Any]) -> str | None:
+        if isinstance(payload.get("header"), dict):
+            raw_id = payload["header"].get("message_id")
+            if isinstance(raw_id, str):
+                return raw_id
+        return None
+
+    def _admission_guard(self, payload: dict[str, Any]) -> list[dict[str, Any]] | None:
+        """Keep auth enforcement on for every inbound frame (ADR 0019 / #591)."""
+        principal = self._admitted
+        if principal is None:
             denied = SessionLeaseDenied(
-                header=self._header(request_id=req_id),
+                header=self._header(request_id=self._request_id_from_payload(payload)),
                 error=StructuredError(
                     code="auth.admission_required",
                     message="Authenticate with Bearer access token before signaling.",
@@ -140,6 +142,36 @@ class CommandHub:
                 ),
             )
             return [denied.model_dump(mode="json")]
+        now = self._now()
+        if principal.expires_at <= now:
+            denied = SessionLeaseDenied(
+                header=self._header(request_id=self._request_id_from_payload(payload)),
+                error=StructuredError(
+                    code="auth.token_expired",
+                    message="Access token expired.",
+                    retryable=True,
+                ),
+            )
+            return [denied.model_dump(mode="json")]
+        if self.auth_state.is_revoked(principal):
+            denied = SessionLeaseDenied(
+                header=self._header(request_id=self._request_id_from_payload(payload)),
+                error=StructuredError(
+                    code="auth.revoked",
+                    message="Operator credentials revoked.",
+                    retryable=False,
+                ),
+            )
+            return [denied.model_dump(mode="json")]
+        return None
+
+    def terminate(self, payload: dict[str, Any], *, require_admission: bool | None = None) -> list[dict[str, Any]]:
+        """Parse, validate, and handle one inbound client message."""
+        need_auth = self._require_admission if require_admission is None else require_admission
+        if need_auth:
+            guarded = self._admission_guard(payload)
+            if guarded is not None:
+                return guarded
         msg = parse_arc_command_message(payload)
         if isinstance(msg, ClientHello):
             return [out.model_dump(mode="json") for out in self._handle_hello(msg)]

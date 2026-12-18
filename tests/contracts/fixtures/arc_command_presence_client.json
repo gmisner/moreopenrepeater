@@ -1,0 +1,13 @@
+{
+  "kind": "presence.client",
+  "header": {
+    "schema_version": 1,
+    "message_id": "prescli00000000000000000001",
+    "emitted_at": "2026-12-14T20:01:00Z",
+    "boot_id": "boot000000000000000000000001",
+    "seq": 2,
+    "source": { "module": "arc-cmd-client", "version": "0.0.0-test" }
+  },
+  "foreground": true,
+  "monitoring_channel_ids": ["site_27175.main", "site_27175.ip"]
+}

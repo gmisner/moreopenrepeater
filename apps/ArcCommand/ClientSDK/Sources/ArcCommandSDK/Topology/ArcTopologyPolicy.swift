@@ -37,6 +37,9 @@ public enum ArcTopologyPolicy {
         now: Date,
         policy: ChannelFreshnessPolicy
     ) -> ChannelState {
+        if row.state == .offline {
+            return .offline
+        }
         return ArcCommandPolicy.channelStateFromLastSeen(
             lastSeenAt: row.lastSeenAt,
             now: now,

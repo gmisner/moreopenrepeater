@@ -81,6 +81,32 @@ private let topoNow = ArcCommandDates.parse("2026-12-16T16:00:00Z")!
     #expect(!controller.snapshot.rows.contains(where: { $0.kind == .peer }))
 }
 
+@Test @MainActor func topologyExplicitOfflineDespiteFreshLastSeen() {
+    let directory = ArcDirectoryStore()
+    let controller = ArcTopologyController()
+    controller.now = { topoNow }
+    controller.bind(directoryStore: directory)
+    directory.applySnapshot(labDirectorySnapshot(now: topoNow), now: topoNow)
+    controller.applySitePresence(
+        SitePresenceBatch(
+            kind: SitePresenceBatch.kind,
+            header: sampleHeader(id: "pres-disc"),
+            rows: [
+                SitePresenceRow(
+                    siteID: "site_27175",
+                    state: .offline,
+                    lastSeenAt: topoNow,
+                    freshness: Freshness(observedAt: topoNow, maxAgeSeconds: 5),
+                    activeSpeaker: nil
+                ),
+            ]
+        )
+    )
+    let siteRow = controller.snapshot.rows.first(where: { $0.kind == .site && $0.siteID == "site_27175" })
+    #expect(siteRow?.freshness.state == .offline)
+    #expect(siteRow?.freshness.statusLabel == "Offline")
+}
+
 @Test @MainActor func topologyStaleOfflineTransitions() {
     let policy = ChannelFreshnessPolicy(staleAfterSeconds: 5, offlineAfterSeconds: 15)
     let directory = ArcDirectoryStore()

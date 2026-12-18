@@ -33,7 +33,7 @@ handset lab client
   → Bearer admission before upgrade (LabJWTVerifier + configured JWKS)
   → ARC Command v0.1 JSON frames
   → connection-scoped CommandHub.terminate()
-  ← welcome / session.lease / tx.decision / …
+  ← welcome / session.lease / tx.decision / directory.snapshot / presence.sites / …
 ```
 
 - **WSS** is the networked lab default (`MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING=1` plus TLS cert/key env vars).
@@ -76,7 +76,7 @@ central MOR cloud. Future multi-hub selection uses `selected_hub_id` on
 
 | Path | Purpose |
 | --- | --- |
-| `src/arc_command_hub/hub.py` | Parse/validate messages; session + TX lease screening |
+| `src/arc_command_hub/hub.py` | Parse/validate messages; session + TX lease screening; `presence.client` → scoped `presence.sites` |
 | `src/arc_command_hub/signaling_wss.py` | Lab WSS/WS adapter + admission-before-upgrade (#591) |
 | `src/arc_command_hub/admission.py` | WSS Bearer gate helpers |
 | `src/arc_command_hub/mock_sites.py` | Site-session freshness on Hub monotonic clock |

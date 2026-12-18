@@ -15,10 +15,12 @@ cleanup() {
 trap cleanup EXIT
 
 cd "$ROOT"
+pkill -f sdk_wss_swift_harness.py 2>/dev/null || true
+sleep 0.2
 uv run python tests/arc_command_hub/sdk_wss_swift_harness.py &
 HARNESS_PID=$!
 
-for _ in $(seq 1 50); do
+for _ in $(seq 1 80); do
   if [[ -s "$HARNESS_OUT" ]]; then
     break
   fi
@@ -32,6 +34,7 @@ fi
 
 export MOR_ARC_LAB_SOCKET_HARNESS="$(cat "$HARNESS_OUT")"
 export MOR_ARC_LAB_HARNESS_ACTIVE=1
-echo "==> ArcCommandSDK lab WSS transport smoke"
-(cd "$PKG" && swift test --filter LabHubWebSocketSignaling)
+export MOR_ARC_LAB_HARNESS_REQUIRED=1
+echo "==> ArcCommandSDK lab Hub socket harness (clear WS + verified WSS)"
+(cd "$PKG" && swift test --filter ArcCommandSDKLabHarnessTests)
 echo "OK"

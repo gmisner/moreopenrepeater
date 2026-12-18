@@ -25,17 +25,45 @@ final class ArcSignalingTLSDelegate: NSObject, URLSessionDelegate, @unchecked Se
       completionHandler(.performDefaultHandling, nil)
       return
     }
-    guard let anchor = SecCertificateCreateWithData(nil, pinnedCAData as CFData) else {
+    guard let der = Self.derCertificateBytes(from: pinnedCAData),
+          let pinnedCert = SecCertificateCreateWithData(nil, der as CFData)
+    else {
       completionHandler(.cancelAuthenticationChallenge, nil)
       return
     }
-    SecTrustSetAnchorCertificates(trust, [anchor] as CFArray)
+    if let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+       let leaf = chain.first
+    {
+      let observed = SecCertificateCopyData(leaf) as Data
+      let expected = SecCertificateCopyData(pinnedCert) as Data
+      if observed == expected {
+        completionHandler(.useCredential, URLCredential(trust: trust))
+        return
+      }
+    }
+    let host = challenge.protectionSpace.host as CFString
+    let policy = SecPolicyCreateSSL(true, host)
+    SecTrustSetPolicies(trust, policy)
+    SecTrustSetAnchorCertificates(trust, [pinnedCert] as CFArray)
     SecTrustSetAnchorCertificatesOnly(trust, true)
-    var error: CFError?
-    if SecTrustEvaluateWithError(trust, &error) {
+  if SecTrustEvaluateWithError(trust, nil) {
       completionHandler(.useCredential, URLCredential(trust: trust))
     } else {
       completionHandler(.cancelAuthenticationChallenge, nil)
     }
+  }
+
+  /// Accepts PEM-wrapped or raw DER certificate material for lab pinning.
+  static func derCertificateBytes(from data: Data) -> Data? {
+    guard let text = String(data: data, encoding: .utf8),
+          text.contains("BEGIN CERTIFICATE")
+    else {
+      return data
+    }
+    let payload = text
+      .split(whereSeparator: \.isNewline)
+      .filter { !$0.hasPrefix("-----") }
+      .joined()
+    return Data(base64Encoded: payload)
   }
 }

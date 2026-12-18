@@ -3,6 +3,7 @@ import Foundation
 /// Single-reader WSS/loopback-WS signaling transport for lab Hub (#597).
 public final class ArcWebSocketSignalingTransport: ArcSignalingTransport, @unchecked Sendable {
   private let policy: ArcSignalingConnectionPolicy
+  private let tlsDelegate: ArcSignalingTLSDelegate?
   private let session: URLSession
   private let socket = SocketBox()
 
@@ -13,8 +14,10 @@ public final class ArcWebSocketSignalingTransport: ArcSignalingTransport, @unche
     config.waitsForConnectivity = false
     if let pinned = policy.pinnedCAData {
       let delegate = ArcSignalingTLSDelegate(pinnedCAData: pinned)
+      self.tlsDelegate = delegate
       self.session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
     } else {
+      self.tlsDelegate = nil
       self.session = URLSession(configuration: config)
     }
   }

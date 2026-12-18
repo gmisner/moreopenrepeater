@@ -21,7 +21,7 @@ public struct ArcSignalingConnectOptions: Sendable, Hashable {
     /// Selected profile + discovery trust checks completed before Bearer is attached (#597).
     public var profileAuthorized: Bool
 
-    public init(bearerAuthorization: String? = nil, profileAuthorized: Bool = true) {
+    public init(bearerAuthorization: String? = nil, profileAuthorized: Bool = false) {
         self.bearerAuthorization = bearerAuthorization
         self.profileAuthorized = profileAuthorized
     }

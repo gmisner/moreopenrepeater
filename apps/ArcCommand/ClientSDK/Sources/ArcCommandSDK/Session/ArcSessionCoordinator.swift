@@ -195,34 +195,39 @@ public final class ArcSessionCoordinator: @unchecked Sendable {
         let handshakeAttemptID = beginSignalingHandshakeAttempt()
         defer { endSignalingHandshakeAttempt(handshakeAttemptID) }
 
-        try await recycleSignalingTransportBeforeHandshakeConnect(attemptID: handshakeAttemptID)
+        do {
+            try await recycleSignalingTransportBeforeHandshakeConnect(attemptID: handshakeAttemptID)
 
-        await store.apply { $0.phase = .connectingSignaling }
-        await diagnosticsCollector?.recordPhase(.connectingSignaling, at: now())
-        try await signaling.connect(
-            url: doc.signalingURL,
-            options: ArcSignalingConnectOptions(
-                bearerAuthorization: bearer,
-                profileAuthorized: profileAuthorized
+            await store.apply { $0.phase = .connectingSignaling }
+            await diagnosticsCollector?.recordPhase(.connectingSignaling, at: now())
+            try await signaling.connect(
+                url: doc.signalingURL,
+                options: ArcSignalingConnectOptions(
+                    bearerAuthorization: bearer,
+                    profileAuthorized: profileAuthorized
+                )
             )
-        )
-        guard signalingHandshakeEpoch == handshakeAttemptID else {
-            throw ArcSessionError.signalingHandshakeFailed(code: "handshake.superseded")
-        }
-        if let labTransport = signaling as? InMemorySignalingTransport {
-            await labTransport.resetLink()
-        }
+            guard signalingHandshakeEpoch == handshakeAttemptID else {
+                throw ArcSessionError.signalingHandshakeFailed(code: "handshake.superseded")
+            }
+            if let labTransport = signaling as? InMemorySignalingTransport {
+                await labTransport.resetLink()
+            }
 
-        let hello = makeClientHello()
-        awaitedWelcomeRequestID = hello.header.messageID
-        try await signaling.send(try ArcCommandMessageCodec.encode(.clientHello(hello)))
-        guard signalingHandshakeEpoch == handshakeAttemptID else {
-            throw ArcSessionError.signalingHandshakeFailed(code: "handshake.superseded")
-        }
+            let hello = makeClientHello()
+            awaitedWelcomeRequestID = hello.header.messageID
+            try await signaling.send(try ArcCommandMessageCodec.encode(.clientHello(hello)))
+            guard signalingHandshakeEpoch == handshakeAttemptID else {
+                throw ArcSessionError.signalingHandshakeFailed(code: "handshake.superseded")
+            }
 
-        await store.apply { $0.phase = .awaitingWelcome }
-        await diagnosticsCollector?.recordPhase(.awaitingWelcome, at: now())
-        try await runSignalingHandshakeIngressLoop(attemptID: handshakeAttemptID)
+            await store.apply { $0.phase = .awaitingWelcome }
+            await diagnosticsCollector?.recordPhase(.awaitingWelcome, at: now())
+            try await runSignalingHandshakeIngressLoop(attemptID: handshakeAttemptID)
+        } catch {
+            await signaling.disconnect()
+            throw error
+        }
     }
 
     public func disconnect() async {

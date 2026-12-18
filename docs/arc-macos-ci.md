@@ -8,7 +8,7 @@ GitHub-hosted **macOS arm64** runners are scarce. A single path change under `ap
 
 | Workflow | Trigger | macOS job | Purpose |
 | --- | --- | --- | --- |
-| `arc-macos-swift` | `pull_request` / `push` to `main` when Arc paths or `scripts/check-arc-*.sh` change | `swift-tests` | One runner runs every `scripts/check-arc-*.sh` (and LabHost xcodebuild) **sequentially** via `scripts/ci/run-arc-macos-swift-checks.sh`. |
+| `arc-macos-swift` | `pull_request` / `push` to `main` when Arc paths or `scripts/check-arc-*.sh` change | `swift-tests` | One runner runs every `scripts/check-arc-*.sh` (including `check-arc-command-sdk-wss.sh` lab Hub socket harness) **sequentially** via `scripts/ci/run-arc-macos-swift-checks.sh`. |
 | `arc-ci-retry-cancelled` | `workflow_run` after `arc-macos-swift` completes | none (Ubuntu) | Auto-**rerun** only when the run was **cancelled** before substantive steps (hosted runner not acquired). At most **two** automatic reruns (`run_attempt` 1→3). Never reruns `failure`. |
 | `arc-swift-hang-detection` | Nightly (`09:00` UTC) + `workflow_dispatch` | `hang-detection` | Runs `check-arc-command-sdk.sh` **20** times (configurable) with a **600s** per-iteration timeout; uploads `hang-logs/` on failure. Not required on PRs. |
 
@@ -50,7 +50,7 @@ As of branch protection API read during #574: required contexts are Linux `pytes
 
 | Former workflow | Job name | Path filters (summary) | Scripts |
 | --- | --- | --- | --- |
-| `arc-command-sdk` | `swift-tests` | ClientSDK, LabHost, several check scripts | `check-arc-command-sdk.sh`, history, topology, diagnostics, workspaces, lab-host, background-audio |
+| `arc-command-sdk` | `swift-tests` | ClientSDK, LabHost, several check scripts | `check-arc-command-sdk.sh`, `check-arc-command-sdk-wss.sh` (lab Hub harness), history, topology, diagnostics, workspaces, lab-host, background-audio |
 | `arc-ipad-dispatch` | `swift-tests` | iPadDispatch, DesignSystem, ClientSDK | `check-arc-ipad-dispatch.sh` |
 | `arc-operator-shell` | `swift-test` | OperatorShell, DesignSystem, ClientSDK | `check-arc-operator-shell.sh` |
 | `arc-watch-companion` | `swift-tests` | WatchCompanion, ClientSDK | `check-arc-watch.sh` |

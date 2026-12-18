@@ -135,11 +135,12 @@ actor SocketBox {
       await self.readLoop(task: task, generation: generation)
     }
   }
+  #endif
 
+  /// Test probe: read loop generation currently installed for `generation`.
   func lab_readerAttachedToCurrentGeneration() -> Bool {
     attachedReaderGeneration == generation
   }
-  #endif
 
   func readerStoppedForActiveGeneration() -> Bool {
     readerStoppedGeneration == generation

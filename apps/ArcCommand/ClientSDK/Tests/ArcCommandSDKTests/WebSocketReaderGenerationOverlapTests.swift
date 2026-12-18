@@ -67,15 +67,6 @@ private actor TwoStepSocketBox {
   #expect(await box.currentGeneration() == second)
 }
 
-@Test func atomicReplaceStartOverlapKeepsReaderForCurrentGeneration() async {
-  let box = TwoStepSocketBox()
-  _ = await box.replaceAndStartReaderAtomic()
-  let second = await box.replaceAndStartReaderAtomic()
-  try? await Task.sleep(for: .milliseconds(15))
-  #expect(await box.readerAttachedToCurrentGeneration() == true)
-  #expect(await box.currentGeneration() == second)
-}
-
 #if DEBUG
 @Test func productionSocketBoxSplitCallsLoseCurrentGenerationReader() async {
   let session = URLSession(configuration: .ephemeral)

@@ -204,6 +204,26 @@ func labHubDisconnectFailSafeClearsGrantWithoutRestore() async throws {
 }
 
 @Test(.timeLimit(.minutes(1)))
+func productionSocketBoxAtomicDoubleReplaceKeepsReaderAttachedOnLiveLoopback() async throws {
+    let harness = try loadRequiredLabHarness()
+    let signalingURL = try #require(URL(string: harness.clearLoopback.signalingURL))
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.invalidateAndCancel() }
+    func loopbackTask() -> URLSessionWebSocketTask {
+        var request = URLRequest(url: signalingURL)
+        request.setValue("Bearer \(harness.accessToken)", forHTTPHeaderField: "Authorization")
+        return session.webSocketTask(with: request)
+    }
+    let socket = SocketBox()
+    let firstGeneration = await socket.replaceAndStartReader(task: loopbackTask())
+    let secondGeneration = await socket.replaceAndStartReader(task: loopbackTask())
+    #expect(secondGeneration == firstGeneration + 1)
+    try await Task.sleep(for: .milliseconds(75))
+    #expect(await socket.lab_readerAttachedToCurrentGeneration())
+    await socket.shutdown()
+}
+
+@Test(.timeLimit(.minutes(1)))
 func labHubClearLoopbackRapidReplaceStillReceives() async throws {
     let harness = try loadRequiredLabHarness()
     let lane = harness.clearLoopback

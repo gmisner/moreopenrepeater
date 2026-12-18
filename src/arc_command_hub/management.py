@@ -1,4 +1,4 @@
-"""Management HTTP for the Hub (#543) — health/metrics/manifest only.
+"""Management HTTP for the Hub (#543) — health/metrics/manifest + HTTPS discovery.
 
 Uses the stdlib ``ModuleHttpServer`` helper (no FastAPI). Real-time handset
 signaling and WebRTC media belong in a separate WSS/WebRTC adapter later; they
@@ -7,7 +7,15 @@ must not run on this management port.
 from __future__ import annotations
 
 import time
-from typing import Optional
+from typing import Callable, Optional
+
+from .config import HubSettings
+from .discovery import (
+    HUB_DISCOVERY_WELL_KNOWN_PATH,
+    build_discovery_document,
+    discovery_http_permitted,
+)
+from .signaling_wss import load_wss_ssl_context
 
 from contracts import (
     CONTRACT_VERSION,
@@ -52,8 +60,18 @@ def build_manifest(*, health_port: int) -> ModuleManifest:
 
 
 class ManagementServer:
-    def __init__(self, *, host: str, port: int, hub_id: str) -> None:
+    def __init__(
+        self,
+        *,
+        host: str,
+        port: int,
+        hub_id: str,
+        settings: HubSettings | None = None,
+        signaling_bound_port: Callable[[], int | None] | None = None,
+    ) -> None:
         self.hub_id = hub_id
+        self._settings = settings
+        self._signaling_bound_port = signaling_bound_port or (lambda: None)
         self._started_at = time.monotonic()
         self.metrics = Metrics()
         self.emitter = Emitter(
@@ -63,10 +81,38 @@ class ManagementServer:
             capacity=64,
             metrics=self.metrics,
         )
-        self.manifest = build_manifest(health_port=port)
+        self.manifest = build_manifest(health_port=port if port >= 1024 else 9280)
         self._http: Optional[ModuleHttpServer] = None
         self._host = host
         self._port = port
+        self._using_tls = False
+
+    def _management_ssl_context(self) -> object | None:
+        if self._settings is None:
+            return None
+        cert = self._settings.management_tls_certfile
+        key = self._settings.management_tls_keyfile
+        if not cert or not key:
+            return None
+        return load_wss_ssl_context(certfile=cert, keyfile=key)
+
+    def _discovery_get(self, path: str) -> tuple[int, str, bytes] | None:
+        if path != HUB_DISCOVERY_WELL_KNOWN_PATH or self._settings is None:
+            return None
+        if not discovery_http_permitted(
+            settings=self._settings,
+            bind_host=self._host,
+            using_tls=self._using_tls,
+        ):
+            return 404, "application/json", b'{"error":"not_found"}'
+        doc = build_discovery_document(
+            self._settings,
+            bound_signaling_port=self._signaling_bound_port(),
+        )
+        if doc is None:
+            return 404, "application/json", b'{"error":"not_found"}'
+        body = doc.model_dump_json().encode("utf-8")
+        return 200, "application/json", body
 
     def _header(self) -> Header:
         return Header(
@@ -122,6 +168,8 @@ class ManagementServer:
     def start(self) -> None:
         self.emitter.start()
         self.emitter.emit(Severity.INFO, "arc.command.hub.starting", hub_id=self.hub_id)
+        ssl_ctx = self._management_ssl_context()
+        self._using_tls = ssl_ctx is not None
         self._http = ModuleHttpServer(
             host=self._host,
             port=self._port,
@@ -129,6 +177,8 @@ class ManagementServer:
             metrics=self.metrics,
             announce=self._announce,
             status=self._status,
+            on_get=self._discovery_get,
+            ssl_context=ssl_ctx,
         )
         self._http.start()
 

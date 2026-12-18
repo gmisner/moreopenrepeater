@@ -29,6 +29,12 @@ class HubSettings:
     # Separate-process lab: file-backed public JWKS + issuer/audience (signing key stays with harness).
     signaling_audience: str | None = None
     signaling_jwks_path: str | None = None
+    signaling_public_url: str | None = None
+    signaling_public_host: str | None = None
+    management_tls_certfile: str | None = None
+    management_tls_keyfile: str | None = None
+    management_clear_http_opt_in: bool = False
+    watch_read_snapshot_path: str | None = None
 
 
 def _split_sites(raw: str) -> tuple[str, ...]:
@@ -69,6 +75,15 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> HubSettings:
     ca = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TLS_CA") or "").strip() or None
     audience = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_AUDIENCE") or "").strip() or None
     jwks_path = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH") or "").strip() or None
+    signaling_public_url = (
+        env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_PUBLIC_URL") or ""
+    ).strip() or None
+    signaling_public_host = (
+        env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_PUBLIC_HOST") or ""
+    ).strip() or None
+    mgmt_cert = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_MANAGEMENT_TLS_CERT") or "").strip() or None
+    mgmt_key = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_MANAGEMENT_TLS_KEY") or "").strip() or None
+    watch_read = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_WATCH_READ_SNAPSHOT_PATH") or "").strip() or None
     return HubSettings(
         hub_id=(env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_ID") or "hub_dispatch_1").strip(),
         management_host=(env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_HOST") or "0.0.0.0").strip(),
@@ -87,4 +102,10 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> HubSettings:
         signaling_tls_ca_certs=ca,
         signaling_audience=audience,
         signaling_jwks_path=jwks_path,
+        signaling_public_url=signaling_public_url,
+        signaling_public_host=signaling_public_host,
+        management_tls_certfile=mgmt_cert,
+        management_tls_keyfile=mgmt_key,
+        management_clear_http_opt_in=_truthy(env, "MOREOPENREPEATER_ARC_COMMAND_HUB_MANAGEMENT_CLEAR_HTTP", "0"),
+        watch_read_snapshot_path=watch_read,
     )

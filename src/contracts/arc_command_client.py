@@ -167,6 +167,25 @@ class HubAuthPolicy(BaseModel):
     dashboard_token_permitted: Literal[False] = False
 
 
+HUB_DISCOVERY_WELL_KNOWN_PATH = "/.well-known/arc-command-hub.json"
+
+
+class HubDiscoveryDocument(BaseModel):
+    """Read-only HTTPS discovery metadata (ADR 0018/0019; #603).
+
+    Nonsensitive fields only — no JWKS paths, secrets, or IdP emulation.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    hub_id: str = Field(pattern=HUB_REF_PATTERN)
+    signaling_url: str = Field(max_length=512)
+    oidc_issuer: str = Field(max_length=256)
+    resource_audience: str = Field(max_length=256)
+    auth_policy: HubAuthPolicy
+    watch_read_snapshot_path: Optional[str] = Field(default=None, max_length=256)
+
+
 class MediaProfile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 

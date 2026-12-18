@@ -1,22 +1,28 @@
 """Mock site-session freshness + lab control (#604 / ADR 0018)."""
 from __future__ import annotations
 
+import asyncio
 import json
-import os
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+from websockets.asyncio.client import connect
+
 from arc_command_hub.auth import LabJWTVerifier, admit_bearer
+from arc_command_hub.config import HubSettings
 from arc_command_hub.hub import CommandHub
 from arc_command_hub.lab_tokens import LAB_AUDIENCE, LAB_ISSUER, lab_jwks, mint_access_token
 from arc_command_hub.mock_sites import MockSiteDirectory
+from arc_command_hub.signaling_wss import LabSignalingServer
 from arc_command_hub.site_session_control import (
+    ControlBatchError,
     SiteSessionControlService,
     SiteSessionControlSettings,
-    apply_site_session_commands,
+    apply_external_site_session_commands,
     parse_control_document,
-    send_socket_command,
+    validate_external_commands,
 )
 from contracts.arc_command_client import (
     ChannelState,
@@ -90,6 +96,10 @@ def _tx(**overrides) -> dict:
 
 def _load(name: str) -> dict:
     return json.loads((FIX / name).read_text())
+
+
+def _write_control(path: Path, revision: int, commands: list[dict]) -> None:
+    path.write_text(json.dumps({"revision": revision, "commands": commands}), encoding="utf-8")
 
 
 def test_fresh_site_grants_tx():
@@ -184,6 +194,35 @@ def test_renew_stops_when_site_goes_stale_mid_hold():
     assert not hub.tx_grant_valid(gid)
 
 
+def test_grant_not_renewable_after_disconnect_and_site_recovery():
+    clock = _Clock(NOW)
+    hub = _hub(clock)
+    grant = SessionLeaseGrant.model_validate(hub.terminate(_hello())[1])
+    decision = TxDecision.model_validate(hub.terminate(_tx(lease_token=grant.lease_token))[0])
+    gid = decision.grant_id
+    assert gid
+    hub.sites.mark_disconnected("site_27175")
+    hub.sites.touch_site("site_27175", clock.mono())
+    hub.terminate(
+        {
+            "kind": "tx.lease.renew",
+            "header": {
+                "schema_version": 1,
+                "message_id": "renewmsg00112233445566778899ccdd",
+                "emitted_at": clock.now().isoformat().replace("+00:00", "Z"),
+                "boot_id": "sessboot0000000000000000000001",
+                "seq": 22,
+                "source": {"module": "arc-cmd-client", "version": "0.0.0-draft"},
+            },
+            "lease_token": grant.lease_token,
+            "grant_id": gid,
+            "wire_nonce": "nonce_renew_recovered_01",
+        }
+    )
+    clock.advance(0.6)
+    assert not hub.tx_grant_valid(gid)
+
+
 def test_handset_signaling_does_not_touch_site_session():
     clock = _Clock(NOW)
     sites = MockSiteDirectory(("site_27175",))
@@ -213,7 +252,7 @@ def test_control_file_drives_touch(tmp_path):
     mono = [100.0]
     sites = MockSiteDirectory(("site_27175",))
     path = tmp_path / "site_session.json"
-    path.write_text(json.dumps({"revision": 1, "commands": [{"op": "touch", "site_id": "site_27175"}]}))
+    _write_control(path, 1, [{"op": "touch", "site_id": "site_27175"}])
     svc = SiteSessionControlService(
         sites=sites,
         settings=SiteSessionControlSettings(control_file=str(path), poll_interval_s=0.05),
@@ -233,33 +272,164 @@ def test_control_file_drives_touch(tmp_path):
         svc.stop()
 
 
-def test_control_socket_disconnect():
-    mono = [50.0]
+def test_control_file_requires_strictly_increasing_revision(tmp_path):
+    mono = [10.0]
     sites = MockSiteDirectory(("site_27175",))
-    sites.touch_all(mono[0])
-    sock = f"/tmp/mor604-{os.getpid()}.sock"
+    path = tmp_path / "site_session.json"
     svc = SiteSessionControlService(
         sites=sites,
-        settings=SiteSessionControlSettings(control_socket=sock, poll_interval_s=0.1),
+        settings=SiteSessionControlSettings(control_file=str(path), poll_interval_s=0.05),
         _monotonic=lambda: mono[0],
     )
+    svc.apply_revision(1, [{"op": "touch", "site_id": "site_27175"}], monotonic_now=mono[0])
+    sites.mark_disconnected("site_27175")
+    _write_control(path, 1, [{"op": "touch", "site_id": "site_27175"}])
     svc.start()
     try:
-        time.sleep(0.1)
-        resp = send_socket_command(sock, {"op": "disconnect", "site_id": "site_27175"})
-        assert resp["ok"] is True
+        time.sleep(0.2)
         assert sites.channel_state("site_27175.main", mono[0]) is ChannelState.OFFLINE
     finally:
         svc.stop()
-        Path(sock).unlink(missing_ok=True)
+
+
+def test_control_rejects_invalid_batch_without_state_change():
+    sites = MockSiteDirectory(("site_27175",))
+    sites.touch_all(1.0)
+    assert sites.channel_state("site_27175.main", 1.0) is ChannelState.ONLINE
+    svc = SiteSessionControlService(
+        sites=sites,
+        settings=SiteSessionControlSettings(control_file="/dev/null"),
+        _monotonic=lambda: 1.0,
+    )
+    with pytest.raises(ControlBatchError, match="monotonic_s"):
+        svc.apply_revision(1, [{"op": "touch", "site_id": "site_27175", "monotonic_s": 0.0}])
+    assert sites.channel_state("site_27175.main", 1.0) is ChannelState.ONLINE
+
+
+def test_unversioned_control_document_rejected():
+    with pytest.raises(ValueError, match="revision is required"):
+        parse_control_document('{"commands": [{"op": "touch_all"}]}')
 
 
 def test_parse_control_document_batch():
-    rev, cmds = parse_control_document(
-        '{"revision": 2, "batch": [{"op": "touch_all"}]}'
-    )
+    rev, cmds = parse_control_document('{"revision": 2, "batch": [{"op": "touch_all"}]}')
     assert rev == 2
     assert cmds == [{"op": "touch_all"}]
     sites = MockSiteDirectory(("site_a",))
-    apply_site_session_commands(sites, cmds, monotonic_now=1.0)
+    apply_external_site_session_commands(sites, validate_external_commands(cmds), monotonic_now=1.0)
     assert sites.channel_state("site_a", 1.0) is ChannelState.ONLINE
+
+
+def test_shared_control_file_two_clients_disconnect_and_old_grant(tmp_path):
+    async def _run() -> None:
+        mono = [0.0]
+        sites = MockSiteDirectory(("site_27175",))
+        sites.touch_all(mono[0])
+        control_path = tmp_path / "site_session.json"
+        control = SiteSessionControlService(
+            sites=sites,
+            settings=SiteSessionControlSettings(control_file=str(control_path), poll_interval_s=0.05),
+            _monotonic=lambda: mono[0],
+        )
+        control.start()
+        settings = HubSettings(
+            hub_id="hub_dispatch_1",
+            management_host="127.0.0.1",
+            management_port=9280,
+            site_ids=("site_27175",),
+            oidc_issuer=LAB_ISSUER,
+            local_auth_enabled=True,
+            signaling_enabled=True,
+            signaling_host="127.0.0.1",
+            signaling_port=0,
+            signaling_path="/signaling",
+            signaling_transport="ws",
+            signaling_clear_ws_opt_in=True,
+            signaling_audience=LAB_AUDIENCE,
+        )
+        server = LabSignalingServer(
+            settings=settings,
+            host="127.0.0.1",
+            port=0,
+            transport="ws",
+            clear_ws_opt_in=True,
+            jwks_json=lab_jwks(),
+            sites=sites,
+            _monotonic=lambda: mono[0],
+            _now=lambda: NOW,
+        )
+        await server.start()
+        uri = f"ws://127.0.0.1:{server.bound_port}/signaling"
+        token = mint_access_token(
+            scopes=["monitor", "directory.read", "ptt.request"],
+            sites=["site_27175"],
+            now=NOW,
+        )
+        headers = {"Authorization": f"Bearer {token}"}
+        try:
+            async with connect(uri, additional_headers=headers) as ws_a:
+                await ws_a.send(json.dumps(_hello()))
+                _ = await ws_a.recv()
+                grant_a = SessionLeaseGrant.model_validate(json.loads(await ws_a.recv()))
+                await ws_a.send(json.dumps(_tx(lease_token=grant_a.lease_token, wire_nonce="nonce_wss_a_01")))
+                dec_a = TxDecision.model_validate(json.loads(await ws_a.recv()))
+                gid_a = dec_a.grant_id
+                assert gid_a and dec_a.status is TxStatus.GRANTED
+                hub_a = server.hub_for_session(server.active_session_ids()[0])
+                assert hub_a is not None
+
+                async with connect(uri, additional_headers=headers) as ws_b:
+                    await ws_b.send(
+                        json.dumps(
+                            _hello(header={**_hello()["header"], "message_id": "hello_client_b_site_fresh"})
+                        )
+                    )
+                    _ = await ws_b.recv()
+                    grant_b = SessionLeaseGrant.model_validate(json.loads(await ws_b.recv()))
+
+                    _write_control(control_path, 1, [{"op": "disconnect", "site_id": "site_27175"}])
+                    deadline = time.time() + 2.0
+                    while time.time() < deadline:
+                        if sites.channel_state("site_27175.main", mono[0]) is ChannelState.OFFLINE:
+                            break
+                        await asyncio.sleep(0.05)
+                    assert sites.channel_state("site_27175.main", mono[0]) is ChannelState.OFFLINE
+
+                    await ws_b.send(json.dumps(_tx(lease_token=grant_b.lease_token, wire_nonce="nonce_wss_b_off")))
+                    dec_b = TxDecision.model_validate(json.loads(await ws_b.recv()))
+                    assert dec_b.status is TxStatus.DENIED
+                    assert dec_b.error is not None and dec_b.error.code == "tx.destination_offline"
+
+                    _write_control(control_path, 2, [{"op": "touch", "site_id": "site_27175"}])
+                    deadline = time.time() + 2.0
+                    while time.time() < deadline:
+                        if sites.channel_state("site_27175.main", mono[0]) is ChannelState.ONLINE:
+                            break
+                        await asyncio.sleep(0.05)
+                    assert sites.channel_state("site_27175.main", mono[0]) is ChannelState.ONLINE
+
+                    await ws_a.send(
+                        json.dumps(
+                            {
+                                "kind": "tx.lease.renew",
+                                "header": {
+                                    "schema_version": 1,
+                                    "message_id": "renew_wss_old_grant_0011223344",
+                                    "emitted_at": NOW.isoformat().replace("+00:00", "Z"),
+                                    "boot_id": "sessboot0000000000000000000001",
+                                    "seq": 30,
+                                    "source": {"module": "arc-cmd-client", "version": "0.0.0-draft"},
+                                },
+                                "lease_token": grant_a.lease_token,
+                                "grant_id": gid_a,
+                                "wire_nonce": "nonce_renew_old_session",
+                            }
+                        )
+                    )
+                    await asyncio.sleep(0.05)
+                    assert hub_a is not None and not hub_a.tx_grant_valid(gid_a)
+        finally:
+            await server.stop()
+            control.stop()
+
+    asyncio.run(_run())

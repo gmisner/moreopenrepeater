@@ -32,10 +32,14 @@ class MockSiteDirectory:
         self._policy = policy or ChannelFreshnessPolicy()
         self._last_update_monotonic_s: dict[str, float] = dict.fromkeys(site_ids, 0.0)
         self._disconnected: set[str] = set()
+        self._session_generation: dict[str, int] = dict.fromkeys(site_ids, 0)
 
     @property
     def site_ids(self) -> tuple[str, ...]:
         return tuple(self._last_update_monotonic_s.keys())
+
+    def site_session_generation(self, site_id: str) -> int:
+        return self._session_generation.get(site_id, 0)
 
     def touch_site(self, site_id: str, monotonic_s: float) -> None:
         if site_id not in self._last_update_monotonic_s:
@@ -48,8 +52,11 @@ class MockSiteDirectory:
             self.touch_site(site_id, monotonic_s)
 
     def mark_disconnected(self, site_id: str) -> None:
-        if site_id in self._last_update_monotonic_s:
-            self._disconnected.add(site_id)
+        if site_id not in self._last_update_monotonic_s:
+            return
+        if site_id not in self._disconnected:
+            self._session_generation[site_id] += 1
+        self._disconnected.add(site_id)
 
     def channel_state(self, channel_id: str, hub_monotonic_now_s: float) -> ChannelState:
         site_id = site_id_from_channel(channel_id)

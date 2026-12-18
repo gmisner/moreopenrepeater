@@ -28,11 +28,8 @@ class HubProcessRuntime:
         mono = time.monotonic
         sites.touch_all(mono())
         runtime = cls(settings=settings, sites=sites, _monotonic=mono)
-        control_settings = SiteSessionControlSettings(
-            control_file=settings.site_session_control_file,
-            control_socket=settings.site_session_control_socket,
-        )
-        if control_settings.control_file or control_settings.control_socket:
+        control_settings = SiteSessionControlSettings(control_file=settings.site_session_control_file)
+        if control_settings.control_file:
             runtime._control = SiteSessionControlService(
                 sites=sites,
                 settings=control_settings,

@@ -120,12 +120,12 @@ Hub↔site machine credentials and **mTLS** remain deferred; mock sites only.
 TX screening ages the **latest valid current-site-session update** on the Hub
 **monotonic** clock (defaults **5s stale**, **15s offline** per ADR 0018).
 Handset signaling (`session.heartbeat`, `directory.subscribe`, etc.) does **not**
-assert site liveness. Lab harnesses drive freshness via in-process fixtures or:
+assert site liveness. Lab harnesses drive freshness via in-process fixture helpers
+(injectable monotonic clock) or:
 
 | Env | Purpose |
 | --- | --- |
-| `MOREOPENREPEATER_ARC_COMMAND_HUB_SITE_SESSION_FILE` | Revisioned JSON `{"revision": N, "commands": [{"op":"touch","site_id":"…"}, {"op":"disconnect","site_id":"…"}]}` |
-| `MOREOPENREPEATER_ARC_COMMAND_HUB_SITE_SESSION_SOCKET` | Loopback Unix stream; one NDJSON command (or `{"commands":[…]}`) per line |
+| `MOREOPENREPEATER_ARC_COMMAND_HUB_SITE_SESSION_FILE` | Revisioned JSON only: `{"revision": N, "commands": [{"op":"touch","site_id":"…"}, {"op":"disconnect","site_id":"…"}]}` — strictly increasing `revision`; invalid batches are rejected without mutating state |
 
 All WSS connections share one `MockSiteDirectory` so control updates affect TX
 deny consistently. Explicit **disconnect** → **offline immediately**. Valid

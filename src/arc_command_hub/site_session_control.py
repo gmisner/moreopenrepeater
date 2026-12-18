@@ -1,16 +1,13 @@
-"""Lab control plane for mock site-session freshness (#604).
+"""Lab file control for mock site-session freshness (#604).
 
 Applies touch/disconnect updates to a shared ``MockSiteDirectory`` from a
-revisioned JSON file and/or a loopback Unix stream socket. Handset signaling
-must not drive site liveness — only this control surface and in-process
-fixtures may call ``MockSiteDirectory.touch_site`` / ``mark_disconnected``.
+revisioned JSON file. Handset signaling must not drive site liveness — only
+this control surface and in-process fixtures may update mock site sessions.
 """
 from __future__ import annotations
 
 import json
 import logging
-import os
-import socket
 import threading
 import time
 from dataclasses import dataclass, field
@@ -22,33 +19,53 @@ from .mock_sites import MockSiteDirectory
 _logger = logging.getLogger("moreopenrepeater.arc_command_hub.site_session")
 
 _CONTROL_OPS = frozenset({"touch", "touch_all", "disconnect"})
+_FORBIDDEN_COMMAND_KEYS = frozenset({"monotonic_s"})
 
 
-def apply_site_session_commands(
+class ControlBatchError(ValueError):
+    """Invalid external control batch — state must not change."""
+
+
+def validate_external_commands(commands: list[Any]) -> list[dict[str, Any]]:
+    """Validate a control batch; raises before any site state mutation."""
+    if not isinstance(commands, list) or not commands:
+        raise ControlBatchError("commands must be a non-empty list")
+    normalized: list[dict[str, Any]] = []
+    for index, raw in enumerate(commands):
+        if not isinstance(raw, dict):
+            raise ControlBatchError(f"commands[{index}] must be an object")
+        forbidden = _FORBIDDEN_COMMAND_KEYS & raw.keys()
+        if forbidden:
+            raise ControlBatchError(f"commands[{index}] forbids external keys: {sorted(forbidden)}")
+        op = raw.get("op")
+        if op not in _CONTROL_OPS:
+            raise ControlBatchError(f"commands[{index}] has unknown op {op!r}")
+        if op in ("touch", "disconnect"):
+            site_id = raw.get("site_id")
+            if not isinstance(site_id, str) or not site_id.strip():
+                raise ControlBatchError(f"commands[{index}] {op} requires site_id")
+        normalized.append(raw)
+    return normalized
+
+
+def apply_external_site_session_commands(
     sites: MockSiteDirectory,
     commands: list[dict[str, Any]],
     *,
     monotonic_now: float,
 ) -> list[str]:
-    """Apply a batch of lab commands; returns human-readable outcomes."""
+    """Apply a validated external batch using the Hub monotonic clock only."""
+    validated = validate_external_commands(commands)
     outcomes: list[str] = []
-    for raw in commands:
-        op = raw.get("op")
-        if op not in _CONTROL_OPS:
-            outcomes.append(f"skip unknown op {op!r}")
-            continue
+    for raw in validated:
+        op = raw["op"]
         if op == "touch_all":
             sites.touch_all(monotonic_now)
             outcomes.append("touch_all")
             continue
-        site_id = raw.get("site_id")
-        if not isinstance(site_id, str) or not site_id:
-            outcomes.append(f"skip {op} without site_id")
-            continue
+        site_id = raw["site_id"]
         if op == "touch":
-            mono = raw.get("monotonic_s")
-            touch_at = float(mono) if mono is not None else monotonic_now
-            sites.touch_site(site_id, touch_at)
+            sites.touch_site(site_id, monotonic_now)
             outcomes.append(f"touch {site_id}")
         elif op == "disconnect":
             sites.mark_disconnected(site_id)
@@ -56,23 +73,30 @@ def apply_site_session_commands(
     return outcomes
 
 
-def parse_control_document(text: str) -> tuple[int | None, list[dict[str, Any]]]:
-    """Parse a lab control file body. Returns (revision, commands)."""
+def parse_control_document(text: str) -> tuple[int, list[dict[str, Any]]]:
+    """Parse a lab control file body. ``revision`` is required and must be an int."""
     data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError("control document must be a JSON object")
-    revision = data.get("revision")
-    rev: int | None = int(revision) if revision is not None else None
-    batch = data.get("commands") or data.get("batch") or []
+    if "revision" not in data:
+        raise ValueError("revision is required")
+    try:
+        revision = int(data["revision"])
+    except (TypeError, ValueError) as exc:
+        raise ValueError("revision must be an integer") from exc
+    if revision < 1:
+        raise ValueError("revision must be >= 1")
+    batch = data.get("commands") or data.get("batch")
+    if batch is None:
+        raise ValueError("commands is required")
     if not isinstance(batch, list):
         raise ValueError("commands must be a list")
-    return rev, batch
+    return revision, batch
 
 
 @dataclass
 class SiteSessionControlSettings:
     control_file: str | None = None
-    control_socket: str | None = None
     poll_interval_s: float = 0.25
 
 
@@ -83,57 +107,37 @@ class SiteSessionControlService:
     _monotonic: Callable[[], float] = field(default_factory=time.monotonic)
     _stop: threading.Event = field(default_factory=threading.Event, init=False)
     _thread: threading.Thread | None = field(default=None, init=False)
-    _last_revision: int | None = field(default=None, init=False)
-    _socket_server: socket.socket | None = field(default=None, init=False)
+    _last_revision: int = field(default=0, init=False)
 
     def start(self) -> None:
-        if not self.settings.control_file and not self.settings.control_socket:
+        if not self.settings.control_file:
             return
-        if self.settings.control_socket:
-            self._start_socket_listener()
         self._thread = threading.Thread(target=self._run, name="arc-hub-site-session", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
-        if self._socket_server is not None:
-            try:
-                self._socket_server.close()
-            except OSError:
-                pass
         if self._thread is not None:
             self._thread.join(timeout=2.0)
 
-    def _start_socket_listener(self) -> None:
-        path = self.settings.control_socket
-        if not path:
-            return
-        sock_path = Path(path)
-        sock_path.parent.mkdir(parents=True, exist_ok=True)
-        if sock_path.exists():
-            sock_path.unlink()
-        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        server.bind(str(sock_path))
-        os.chmod(sock_path, 0o600)
-        server.listen(8)
-        server.settimeout(0.5)
-        self._socket_server = server
-        _logger.info("site-session lab control socket %s", sock_path)
+    def apply_revision(self, revision: int, commands: list[Any], *, monotonic_now: float | None = None) -> list[str]:
+        """Apply one control revision if strictly newer than the last accepted revision."""
+        if revision <= self._last_revision:
+            raise ControlBatchError(
+                f"revision {revision} is not newer than last applied {self._last_revision}"
+            )
+        validated = validate_external_commands(commands)
+        mono = monotonic_now if monotonic_now is not None else self._monotonic()
+        outcomes = apply_external_site_session_commands(self.sites, validated, monotonic_now=mono)
+        self._last_revision = revision
+        return outcomes
 
     def _run(self) -> None:
         while not self._stop.is_set():
             if self.settings.control_file:
                 self._poll_file()
-            if self._socket_server is not None:
-                self._accept_one()
             else:
                 self._stop.wait(self.settings.poll_interval_s)
-
-        if self.settings.control_socket:
-            try:
-                Path(self.settings.control_socket).unlink(missing_ok=True)
-            except OSError:
-                pass
 
     def _poll_file(self) -> None:
         path = Path(self.settings.control_file or "")
@@ -147,70 +151,15 @@ class SiteSessionControlService:
             _logger.warning("site-session control file ignored: %s", exc)
             self._stop.wait(self.settings.poll_interval_s)
             return
-        if revision is not None and revision == self._last_revision:
+        if revision <= self._last_revision:
             self._stop.wait(self.settings.poll_interval_s)
             return
-        mono = self._monotonic()
-        outcomes = apply_site_session_commands(self.sites, commands, monotonic_now=mono)
-        if revision is not None:
-            self._last_revision = revision
+        try:
+            outcomes = self.apply_revision(revision, commands)
+        except ControlBatchError as exc:
+            _logger.warning("site-session control batch rejected: %s", exc)
+            self._stop.wait(self.settings.poll_interval_s)
+            return
         if outcomes:
             _logger.info("site-session file applied revision=%s %s", revision, "; ".join(outcomes))
         self._stop.wait(self.settings.poll_interval_s)
-
-    def _accept_one(self) -> None:
-        assert self._socket_server is not None
-        try:
-            conn, _addr = self._socket_server.accept()
-        except (TimeoutError, InterruptedError):
-            return
-        except OSError:
-            if not self._stop.is_set():
-                _logger.exception("site-session control socket accept failed")
-            return
-        with conn:
-            conn.settimeout(2.0)
-            try:
-                buf = b""
-                while b"\n" not in buf and len(buf) < 65536:
-                    chunk = conn.recv(4096)
-                    if not chunk:
-                        break
-                    buf += chunk
-                line = buf.split(b"\n", 1)[0].decode("utf-8", errors="replace").strip()
-                if not line:
-                    conn.sendall(b'{"ok":false,"error":"empty"}\n')
-                    return
-                payload = json.loads(line)
-                if not isinstance(payload, dict):
-                    raise ValueError("command must be a JSON object")
-                commands = payload.get("commands")
-                if commands is None:
-                    commands = [payload]
-                if not isinstance(commands, list):
-                    raise ValueError("commands must be a list")
-                mono = self._monotonic()
-                outcomes = apply_site_session_commands(self.sites, commands, monotonic_now=mono)
-                conn.sendall(
-                    json.dumps({"ok": True, "outcomes": outcomes}, separators=(",", ":")).encode("utf-8") + b"\n"
-                )
-            except (json.JSONDecodeError, ValueError) as exc:
-                conn.sendall(json.dumps({"ok": False, "error": str(exc)}).encode("utf-8") + b"\n")
-            except OSError:
-                pass
-
-
-def send_socket_command(socket_path: str, command: dict[str, Any], *, timeout_s: float = 2.0) -> dict[str, Any]:
-    """Test/harness helper: one NDJSON command to the lab control socket."""
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-        sock.settimeout(timeout_s)
-        sock.connect(socket_path)
-        sock.sendall((json.dumps(command, separators=(",", ":")) + "\n").encode("utf-8"))
-        buf = b""
-        while b"\n" not in buf:
-            chunk = sock.recv(4096)
-            if not chunk:
-                break
-            buf += chunk
-        line = buf.split(b"\n", 1)[0].decode("utf-8")
-        return json.loads(line)

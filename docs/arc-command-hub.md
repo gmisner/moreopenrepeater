@@ -30,7 +30,7 @@ must keep autonomous repeating.
 handset lab client
   → WSS (networked lab, cert verification)
      or opt-in clear WS on loopback only (automated tests + synthetic JWTs)
-  → Bearer admission before upgrade (LabJWTVerifier)
+  → Bearer admission before upgrade (LabJWTVerifier + configured JWKS)
   → ARC Command v0.1 JSON frames
   → connection-scoped CommandHub.terminate()
   ← welcome / session.lease / tx.decision / …
@@ -39,7 +39,25 @@ handset lab client
 - **WSS** is the networked lab default (`MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING=1` plus TLS cert/key env vars).
 - **Clear WS** requires `MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_CLEAR_WS=1` and a loopback bind host.
 - Each socket owns its own `CommandHub` (leases/principal). Close clears that connection; reconnect needs fresh admission + hello (no restored TX).
+- **Idle auth teardown (ADR 0019 §8):** revocation and token expiry close the affected socket and clear admission/session/TX leases without waiting for a follow-up frame. Unrelated principals stay connected.
+- Malformed / unsupported frames get a stable WebSocket close (`1003`); replies and logs must not echo client secrets.
 - Media and live site/core integration stay under separate gates.
+
+### Bind, JWKS, and client trust (separate-process lab)
+
+The process listener does **not** use the import-time ephemeral key from
+`lab_tokens`. Configure issuer, audience, and **public** JWKS explicitly; keep
+the signing PEM with the lab issuer / test harness only.
+
+| Concern | Guidance |
+| --- | --- |
+| Bind | Networked lab: WSS + cert/key. Clear WS: loopback + `SIGNALING_CLEAR_WS=1` only. |
+| Issuer / audience | `MOREOPENREPEATER_ARC_COMMAND_HUB_OIDC_ISSUER`, `…_SIGNALING_AUDIENCE` (e.g. `hub://hub_dispatch_1`) |
+| Public JWKS | `MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH` (or `…_JWKS_URL`) — Hub verifies Bearer only |
+| Signing key | Persist via `write_lab_issuer_files()` in the harness; never ship private PEM into the Hub process |
+| Client trust | Clients verify the Hub cert (hostname + CA / pinned lab CA). Synthetic RF-free only |
+
+In-process pytest injects `jwks_json=lab_jwks()` so fixtures stay self-contained.
 
 **FastAPI** remains dashboard/management for the repeater API. Do not put
 real-time signaling or media on FastAPI routes.
@@ -117,20 +135,28 @@ python -m arc_command_hub
 Management port defaults to **9280**. Enable **WSS** signaling (networked lab):
 
 ```bash
+# One-shot lab issuer material (public JWKS for Hub; PEM stays with harness):
+#   python -c "from arc_command_hub.lab_tokens import write_lab_issuer_files; write_lab_issuer_files('/tmp/lab-issuer')"
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING=1 \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TRANSPORT=wss \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TLS_CERT=/path/hub.crt \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TLS_KEY=/path/hub.key \
+MOREOPENREPEATER_ARC_COMMAND_HUB_OIDC_ISSUER=https://auth.lab.mor/realms/arc \
+MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_AUDIENCE=hub://hub_dispatch_1 \
+MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH=/tmp/lab-issuer/jwks.json \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_PORT=9281 \
 python -m arc_command_hub
 ```
 
-Opt-in **clear WS** (tests / loopback only):
+Opt-in **clear WS** (tests / loopback only) — still requires configured JWKS:
 
 ```bash
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING=1 \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_CLEAR_WS=1 \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_HOST=127.0.0.1 \
+MOREOPENREPEATER_ARC_COMMAND_HUB_OIDC_ISSUER=https://auth.lab.mor/realms/arc \
+MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_AUDIENCE=hub://hub_dispatch_1 \
+MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH=/tmp/lab-issuer/jwks.json \
 python -m arc_command_hub
 ```
 

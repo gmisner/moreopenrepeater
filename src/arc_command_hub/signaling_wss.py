@@ -1,13 +1,14 @@
 """Lab WebSocket signaling adapter for ARC Command Hub (#591).
 
-Architect READY (2026-12-17): ADR 0018 WSS JSON + ADR 0019 Bearer at upgrade.
-No new transport ADR. Networked lab uses **WSS with certificate verification**.
-Clear **WS** is opt-in, **loopback-only**, for automated tests with synthetic JWTs.
+Architect READY + HOLD fixes (2026-12-17): ADR 0018 WSS JSON + ADR 0019 Bearer
+at upgrade / idle revocation teardown. No new transport ADR.
 
-Wire payloads are **ARC Command protocol v0.1 JSON** (not site-to-site ARC1 framing).
-Each connection owns a dedicated ``CommandHub`` (connection-scoped leases/principal).
-Admission runs in ``process_request`` before the upgrade; ``terminate()`` keeps auth on.
-Close clears that connection's leases; reconnect requires fresh admission + hello (no TX restore).
+- Networked lab: **WSS with certificate verification** + configured issuer/audience/JWKS.
+- Clear **WS**: opt-in, loopback-only, synthetic JWTs (tests).
+- Wire: **ARC Command protocol v0.1 JSON** (not site-to-site ARC1).
+- Per-connection ``CommandHub``; close clears leases; reconnect = fresh admission.
+- Idle revoke/expiry closes the socket and clears leases without waiting for traffic.
+- Malformed frames: stable WebSocket close; logs are sanitized (no client secrets).
 """
 from __future__ import annotations
 
@@ -20,21 +21,27 @@ import secrets
 import ssl
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Literal
 
 from websockets.asyncio.server import ServerConnection, serve
 
 from .admission import WSSAdmissionGate
-from .auth import AuthenticatedPrincipal, HubAuthState, LabJWTVerifier
+from .auth import AuthenticatedPrincipal, HubAuthState, LabJWTVerifier, redact_bearer_for_log
 from .config import HubSettings
 from .hub import CommandHub
-from .lab_tokens import LAB_AUDIENCE, LAB_ISSUER, lab_jwks
+from .lab_tokens import LAB_AUDIENCE, LAB_ISSUER
 from .mock_sites import MockSiteDirectory
 
 _logger = logging.getLogger("moreopenrepeater.arc_command_hub.signaling")
 
 DEFAULT_SIGNALING_PATH = "/signaling"
 Transport = Literal["wss", "ws"]
+# Policy violation / auth loss — independent of inbound traffic (ADR 0019 §8).
+_CLOSE_AUTH = 1008
+# Unsupported / malformed payload — do not echo input.
+_CLOSE_BAD_DATA = 1003
+_IDLE_AUTH_POLL_S = 0.05
 
 
 def is_loopback_host(host: str) -> bool:
@@ -56,11 +63,22 @@ def validate_signaling_bind(*, host: str, transport: Transport, clear_ws_opt_in:
             raise ValueError("clear WS is loopback-only (127.0.0.1 / ::1 / localhost)")
 
 
+def load_lab_jwks_json(*, jwks_path: str | None = None, jwks_json: dict[str, Any] | None = None) -> dict[str, Any]:
+    if jwks_json is not None:
+        return jwks_json
+    if not jwks_path:
+        raise ValueError("lab signaling requires jwks_json (tests) or configured JWKS path/URL")
+    path = Path(jwks_path)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 @dataclass
 class _ConnectionBundle:
     session_id: str
     principal: AuthenticatedPrincipal
     hub: CommandHub
+    websocket: ServerConnection | None = None
+    close_task: asyncio.Task[None] | None = None
 
 
 @dataclass
@@ -76,12 +94,16 @@ class LabSignalingServer:
     ssl_context: ssl.SSLContext | None = None
     hub_audience: str = LAB_AUDIENCE
     issuer: str | None = None
+    # Tests may inject in-process JWKS; process listeners must configure path/URL.
+    jwks_json: dict[str, Any] | None = None
+    jwks_path: str | None = None
+    jwks_url: str | None = None
     _now: Callable[[], datetime] = field(default_factory=lambda: datetime.now(timezone.utc))
-    # Shared revoke list across connections (principal/jti); leases stay per-hub.
     auth_state: HubAuthState = field(default_factory=HubAuthState)
     _gate: WSSAdmissionGate | None = field(default=None, init=False)
     _server: Any = field(default=None, init=False)
     _active: dict[str, _ConnectionBundle] = field(default_factory=dict, init=False)
+    _loop: asyncio.AbstractEventLoop | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         validate_signaling_bind(
@@ -94,11 +116,27 @@ class LabSignalingServer:
         if self.transport == "ws" and self.ssl_context is not None:
             raise ValueError("clear WS must not set ssl_context")
         issuer = self.issuer or self.settings.oidc_issuer or LAB_ISSUER
-        verifier = LabJWTVerifier(
-            hub_audience=self.hub_audience,
-            issuer=issuer,
-            jwks_json=lab_jwks(),
-        )
+        audience = self.hub_audience or self.settings.signaling_audience or LAB_AUDIENCE
+        self.hub_audience = audience
+        self.issuer = issuer
+        jwks_path = self.jwks_path or self.settings.signaling_jwks_path
+        jwks_url = self.jwks_url or self.settings.signaling_jwks_url
+        if self.jwks_json is None and not jwks_path and not jwks_url:
+            raise ValueError(
+                "lab signaling needs MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH "
+                "(or JWKS_URL), or an in-process jwks_json for tests"
+            )
+        verifier_kwargs: dict[str, Any] = {
+            "hub_audience": audience,
+            "issuer": issuer,
+        }
+        if self.jwks_json is not None:
+            verifier_kwargs["jwks_json"] = self.jwks_json
+        elif jwks_path:
+            verifier_kwargs["jwks_json"] = load_lab_jwks_json(jwks_path=jwks_path)
+        else:
+            verifier_kwargs["jwks_url"] = jwks_url
+        verifier = LabJWTVerifier(**verifier_kwargs)
         self._gate = WSSAdmissionGate(
             verifier=verifier,
             auth_state=self.auth_state,
@@ -127,7 +165,7 @@ class LabSignalingServer:
         return CommandHub(
             hub_id=self.settings.hub_id,
             sites=sites,
-            oidc_issuer=self.issuer or self.settings.oidc_issuer or LAB_ISSUER,
+            oidc_issuer=self.issuer,
             hub_audience=self.hub_audience,
             local_auth_enabled=self.settings.local_auth_enabled,
             auth_state=self.auth_state,
@@ -135,14 +173,76 @@ class LabSignalingServer:
             _monotonic=lambda: 0.0,
         )
 
+    def _auth_loss_code(self, principal: AuthenticatedPrincipal) -> str | None:
+        now = self._now()
+        if principal.expires_at <= now:
+            return "auth.token_expired"
+        if self.auth_state.is_revoked(principal):
+            return "auth.revoked"
+        return None
+
+    def _clear_bundle(self, session_id: str) -> None:
+        bundle = self._active.pop(session_id, None)
+        if bundle is None:
+            return
+        bundle.hub.clear_admission()
+        if self._gate is not None:
+            self._gate.disconnect(session_id)
+
+    async def _close_bundle(self, session_id: str, *, code: int, reason: str) -> None:
+        bundle = self._active.get(session_id)
+        if bundle is None:
+            return
+        ws = bundle.websocket
+        self._clear_bundle(session_id)
+        if ws is not None:
+            try:
+                await ws.close(code=code, reason=reason[:120])
+            except Exception:  # noqa: BLE001 — already tearing down
+                _logger.info("signaling close after auth loss session_id=%s", session_id[:8])
+
+    def revoke_principal_and_teardown(self, issuer: str, subject: str) -> None:
+        """ADR 0019 §8: revoke then close matching idle sockets without waiting for frames."""
+        self.auth_state.revoke_principal(issuer, subject)
+        if self._loop is None:
+            return
+        coro = self._teardown_matching(issuer, subject, reason="auth.revoked")
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is self._loop:
+            self._loop.create_task(coro)
+        else:
+            asyncio.run_coroutine_threadsafe(coro, self._loop)
+
+    async def revoke_principal_and_teardown_async(self, issuer: str, subject: str) -> None:
+        self.auth_state.revoke_principal(issuer, subject)
+        await self._teardown_matching(issuer, subject, reason="auth.revoked")
+
+    async def _teardown_matching(self, issuer: str, subject: str, *, reason: str) -> None:
+        targets = [
+            sid
+            for sid, bundle in list(self._active.items())
+            if bundle.principal.issuer == issuer and bundle.principal.subject == subject
+        ]
+        for sid in targets:
+            await self._close_bundle(sid, code=_CLOSE_AUTH, reason=reason)
+
     def _process_request(self, connection: ServerConnection, request: Any) -> Any:
         """ADR 0019: Bearer admission must succeed before the WebSocket upgrade."""
         assert self._gate is not None
         if request.path.split("?", 1)[0] != self.path:
             return connection.respond(http.HTTPStatus.NOT_FOUND, "not found\n")
+        auth_header = request.headers.get("Authorization")
+        _logger.info(
+            "signaling upgrade path=%s auth=%s",
+            self.path,
+            redact_bearer_for_log(auth_header),
+        )
         session_id = secrets.token_hex(16)
         principal, err = self._gate.admit_connection(
-            request.headers.get("Authorization"),
+            auth_header,
             session_id=session_id,
             now=self._now(),
         )
@@ -158,61 +258,67 @@ class LabSignalingServer:
         session_id = getattr(websocket, "lab_session_id", None)
         principal = getattr(websocket, "lab_principal", None)
         if not isinstance(session_id, str) or principal is None:
-            await websocket.close(code=1008, reason="admission required")
+            await websocket.close(code=_CLOSE_AUTH, reason="admission required")
             return
         hub = self._make_hub()
         hub.admit_principal(principal)
-        self._active[session_id] = _ConnectionBundle(session_id=session_id, principal=principal, hub=hub)
+        bundle = _ConnectionBundle(
+            session_id=session_id,
+            principal=principal,
+            hub=hub,
+            websocket=websocket,
+        )
+        self._active[session_id] = bundle
         _logger.info("signaling session admitted session_id=%s", session_id[:8])
         try:
-            async for raw in websocket:
+            while True:
+                loss = self._auth_loss_code(principal)
+                if loss is not None:
+                    await self._close_bundle(session_id, code=_CLOSE_AUTH, reason=loss)
+                    return
+                try:
+                    raw = await asyncio.wait_for(websocket.recv(), timeout=_IDLE_AUTH_POLL_S)
+                except asyncio.TimeoutError:
+                    continue
+                except Exception:  # noqa: BLE001 — peer closed
+                    return
                 if isinstance(raw, bytes):
-                    raw = raw.decode("utf-8")
+                    try:
+                        raw = raw.decode("utf-8")
+                    except UnicodeDecodeError:
+                        _logger.info("signaling bad frame encoding session_id=%s", session_id[:8])
+                        await self._close_bundle(session_id, code=_CLOSE_BAD_DATA, reason="invalid frame")
+                        return
                 try:
                     payload = json.loads(raw)
                 except json.JSONDecodeError:
-                    await websocket.send(
-                        json.dumps(
-                            {
-                                "kind": "error",
-                                "error": {
-                                    "code": "signaling.invalid_json",
-                                    "message": "Inbound frame must be ARC Command v0.1 JSON.",
-                                    "retryable": False,
-                                },
-                            }
-                        )
-                    )
-                    continue
+                    _logger.info("signaling malformed JSON session_id=%s", session_id[:8])
+                    await self._close_bundle(session_id, code=_CLOSE_BAD_DATA, reason="invalid json")
+                    return
                 if not isinstance(payload, dict):
-                    continue
+                    _logger.info("signaling non-object frame session_id=%s", session_id[:8])
+                    await self._close_bundle(session_id, code=_CLOSE_BAD_DATA, reason="invalid frame")
+                    return
+                kind = payload.get("kind")
                 try:
-                    # Auth stays enforced inside terminate() (admission + expiry/revoke).
                     replies = hub.terminate(payload)
-                except Exception as exc:  # noqa: BLE001 — lab surface
-                    _logger.warning("terminate failed: %s", exc)
-                    await websocket.send(
-                        json.dumps(
-                            {
-                                "kind": "error",
-                                "error": {
-                                    "code": "signaling.terminate_failed",
-                                    "message": str(exc),
-                                    "retryable": False,
-                                },
-                            }
-                        )
+                except Exception:  # noqa: BLE001 — never echo client input / secrets
+                    _logger.info(
+                        "signaling terminate rejected session_id=%s kind=%s",
+                        session_id[:8],
+                        kind if isinstance(kind, str) else "unknown",
                     )
-                    continue
+                    await self._close_bundle(session_id, code=_CLOSE_BAD_DATA, reason="unsupported message")
+                    return
                 for reply in replies:
                     await websocket.send(json.dumps(reply))
         finally:
-            hub.clear_admission()
-            self._active.pop(session_id, None)
-            self._gate.disconnect(session_id)
+            if session_id in self._active:
+                self._clear_bundle(session_id)
             _logger.info("signaling session closed session_id=%s", session_id[:8])
 
     async def start(self) -> None:
+        self._loop = asyncio.get_running_loop()
         self._server = await serve(
             self._handler,
             self.host,
@@ -221,26 +327,24 @@ class LabSignalingServer:
             ssl=self.ssl_context if self.transport == "wss" else None,
         )
         _logger.info(
-            "lab signaling listening on %s://%s:%s%s (ARC Command v0.1 JSON)",
+            "lab signaling listening on %s://%s:%s%s issuer=%s audience=%s",
             self.transport,
             self.host,
             self.bound_port,
             self.path,
+            self.issuer,
+            self.hub_audience,
         )
 
     async def stop(self) -> None:
-        # Close drops each handler's finally → clear_admission per connection.
         if self._server is None:
             return
+        for session_id in list(self._active.keys()):
+            await self._close_bundle(session_id, code=1001, reason="hub shutdown")
         self._server.close()
         await self._server.wait_closed()
         self._server = None
-        # Defensive: if any handler was mid-flight, ensure registry empty.
-        for session_id, bundle in list(self._active.items()):
-            bundle.hub.clear_admission()
-            if self._gate is not None:
-                self._gate.disconnect(session_id)
-            self._active.pop(session_id, None)
+        self._loop = None
 
 
 def load_wss_ssl_context(*, certfile: str, keyfile: str, ca_certs: str | None = None) -> ssl.SSLContext:
@@ -253,6 +357,15 @@ def load_wss_ssl_context(*, certfile: str, keyfile: str, ca_certs: str | None = 
     return ctx
 
 
+def client_wss_ssl_context(*, ca_certs: str) -> ssl.SSLContext:
+    """Client context that verifies the lab Hub certificate (hostname check on)."""
+    ctx = ssl.create_default_context(cafile=ca_certs)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.check_hostname = True
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    return ctx
+
+
 def run_signaling_thread(
     settings: HubSettings,
     *,
@@ -262,6 +375,7 @@ def run_signaling_thread(
     transport: Transport,
     clear_ws_opt_in: bool,
     ssl_context: ssl.SSLContext | None = None,
+    jwks_json: dict[str, Any] | None = None,
 ) -> tuple[LabSignalingServer, Any]:
     """Start signaling on a background thread; returns (server, handle)."""
     import threading
@@ -274,6 +388,11 @@ def run_signaling_thread(
         transport=transport,
         clear_ws_opt_in=clear_ws_opt_in,
         ssl_context=ssl_context,
+        hub_audience=settings.signaling_audience or LAB_AUDIENCE,
+        issuer=settings.oidc_issuer or LAB_ISSUER,
+        jwks_json=jwks_json,
+        jwks_path=settings.signaling_jwks_path,
+        jwks_url=settings.signaling_jwks_url,
     )
     loop = asyncio.new_event_loop()
     ready = threading.Event()

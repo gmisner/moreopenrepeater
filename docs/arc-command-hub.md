@@ -1,9 +1,11 @@
-# ARC Command Hub sidecar (scaffold, #543)
+# ARC Command Hub sidecar (scaffold #543 + lab signaling #591)
 
-Status: **lab scaffolding** — parent epic [#521](https://github.com/gmisner/moreopenrepeater/issues/521),
-issue [#543](https://github.com/gmisner/moreopenrepeater/issues/543). Product ADR
+Status: **lab** — parent epic [#521](https://github.com/gmisner/moreopenrepeater/issues/521),
+scaffold [#543](https://github.com/gmisner/moreopenrepeater/issues/543)/[#546](https://github.com/gmisner/moreopenrepeater/pull/546),
+signaling adapter [#591](https://github.com/gmisner/moreopenrepeater/issues/591). Product ADR
 [0017](adr/0017-arc-command-mobile-clients.md); protocol ADR
-[0018](adr/0018-arc-command-handset-hub-protocol.md); wire shapes in
+[0018](adr/0018-arc-command-handset-hub-protocol.md); auth ADR
+[0019](adr/0019-arc-command-authentication-and-network-profiles.md); wire shapes in
 [arc-command-client.md](contracts/arc-command-client.md) and
 `contracts.arc_command_client` (**import that module only**).
 
@@ -14,13 +16,48 @@ protocol, aggregates multiple MOR sites, and forwards **PTT intent** toward site
 cores. It does **not** own RF, GPIO, or TOT/ID. If the Hub stops, each site
 must keep autonomous repeating.
 
-| Plane | Transport | This scaffold |
+| Plane | Transport | This lab build |
 | --- | --- | --- |
 | Discovery / OIDC | HTTPS | Documented; `#525` owns credential lifecycle; no IdP wiring here |
-| Signaling | WSS JSON (`ARC1` client messages) | In-process `CommandHub.terminate()`; WSS adapter later |
+| Signaling | **WSS** JSON (**ARC Command protocol v0.1**) | `LabSignalingServer` → per-connection `CommandHub.terminate()`; Bearer at upgrade (ADR 0019) |
 | Handset media | WebRTC DTLS-SRTP Opus | Stub capability only; Pi benchmarks `#529` before production |
 | Hub ↔ site | Site API TLS (± mTLS) | Mock site-session ages only; no live site sockets |
 | Management | HTTP `/health`, `/metrics`, `/manifest` | Stdlib `ModuleHttpServer` — **not** FastAPI |
+
+### Lab signaling (#591)
+
+```text
+handset lab client
+  → WSS (networked lab, cert verification)
+     or opt-in clear WS on loopback only (automated tests + synthetic JWTs)
+  → Bearer admission before upgrade (LabJWTVerifier + configured JWKS)
+  → ARC Command v0.1 JSON frames
+  → connection-scoped CommandHub.terminate()
+  ← welcome / session.lease / tx.decision / …
+```
+
+- **WSS** is the networked lab default (`MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING=1` plus TLS cert/key env vars).
+- **Clear WS** requires `MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_CLEAR_WS=1` and a loopback bind host.
+- Each socket owns its own `CommandHub` (leases/principal). Close clears that connection; reconnect needs fresh admission + hello (no restored TX).
+- **Idle auth teardown (ADR 0019 §8):** revocation and token expiry close the affected socket and clear admission/session/TX leases without waiting for a follow-up frame. Unrelated principals stay connected.
+- Malformed / unsupported frames get a stable WebSocket close (`1003`); replies and logs must not echo client secrets.
+- Media and live site/core integration stay under separate gates.
+
+### Bind, JWKS, and client trust (separate-process lab)
+
+The process listener does **not** use the import-time ephemeral key from
+`lab_tokens`. Configure issuer, audience, and **public** JWKS explicitly; keep
+the signing PEM with the lab issuer / test harness only.
+
+| Concern | Guidance |
+| --- | --- |
+| Bind | Networked lab: WSS + cert/key. Clear WS: loopback + `SIGNALING_CLEAR_WS=1` only. |
+| Issuer / audience | `MOREOPENREPEATER_ARC_COMMAND_HUB_OIDC_ISSUER`, `…_SIGNALING_AUDIENCE` (e.g. `hub://hub_dispatch_1`) |
+| Public JWKS | **File-backed only** for this lab slice: `MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH`. No remote JWKS fetch on the signaling event loop. |
+| Signing key | `write_lab_issuer_files(private_harness_dir)` creates mode `0700` / PEM `0600`. Point Hub at `jwks.json` only; keep PEM in the harness. |
+| Client trust | Clients verify the Hub cert (hostname + CA / pinned lab CA). Synthetic RF-free only |
+
+In-process pytest injects `jwks_json=lab_jwks()` so fixtures stay self-contained.
 
 **FastAPI** remains dashboard/management for the repeater API. Do not put
 real-time signaling or media on FastAPI routes.
@@ -40,10 +77,12 @@ central MOR cloud. Future multi-hub selection uses `selected_hub_id` on
 | Path | Purpose |
 | --- | --- |
 | `src/arc_command_hub/hub.py` | Parse/validate messages; session + TX lease screening |
+| `src/arc_command_hub/signaling_wss.py` | Lab WSS/WS adapter + admission-before-upgrade (#591) |
+| `src/arc_command_hub/admission.py` | WSS Bearer gate helpers |
 | `src/arc_command_hub/mock_sites.py` | Site-session freshness on Hub monotonic clock |
 | `src/arc_command_hub/management.py` | Management HTTP only |
 | `src/arc_command_hub/main.py` | Optional process entry (`python -m arc_command_hub`) |
-| `tests/arc_command_hub/test_hub_sim.py` | Simulation tests (no RF, no WSS) |
+| `tests/arc_command_hub/` | Sim + socket tests (no RF / no media) |
 
 ## Leases (ADR 0018)
 
@@ -85,21 +124,51 @@ Hub↔site machine credentials and **mTLS** remain deferred; mock sites only.
 
 ## Run (lab)
 
+Management only:
+
 ```bash
 MOREOPENREPEATER_ARC_COMMAND_HUB_ID=hub_dispatch_1 \
 MOREOPENREPEATER_ARC_COMMAND_HUB_SITES=site_27175,site_1999 \
 python -m arc_command_hub
 ```
 
-Management port defaults to **9280** (`MOREOPENREPEATER_ARC_COMMAND_HUB_PORT`).
+Management port defaults to **9280**. Enable **WSS** signaling (networked lab):
+
+```bash
+# Private harness dir (0700) with owner-only PEM (0600); Hub loads public jwks.json only:
+#   python -c "from pathlib import Path; from arc_command_hub.lab_tokens import write_lab_issuer_files; \
+#     print(write_lab_issuer_files(Path.home()/'.cache/mor-lab-issuer')[0])"
+MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING=1 \
+MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TRANSPORT=wss \
+MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TLS_CERT=/path/hub.crt \
+MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_TLS_KEY=/path/hub.key \
+MOREOPENREPEATER_ARC_COMMAND_HUB_OIDC_ISSUER=https://auth.lab.mor/realms/arc \
+MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_AUDIENCE=hub://hub_dispatch_1 \
+MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH=$HOME/.cache/mor-lab-issuer/jwks.json \
+MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_PORT=9281 \
+python -m arc_command_hub
+```
+
+Opt-in **clear WS** (tests / loopback only) — still requires file-backed JWKS:
+
+```bash
+MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING=1 \
+MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_CLEAR_WS=1 \
+MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_HOST=127.0.0.1 \
+MOREOPENREPEATER_ARC_COMMAND_HUB_OIDC_ISSUER=https://auth.lab.mor/realms/arc \
+MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_AUDIENCE=hub://hub_dispatch_1 \
+MOREOPENREPEATER_ARC_COMMAND_HUB_JWKS_PATH=$HOME/.cache/mor-lab-issuer/jwks.json \
+python -m arc_command_hub
+```
 
 ## Rollback
 
 Stop the Hub process or omit it from Compose/supervision. Core, FastAPI, and PWA
-paths are unchanged. No GPIO or PTT controller changes in this scaffold.
+paths are unchanged. No GPIO or PTT controller changes in this slice. Disable
+signaling with `MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING=0` (default).
 
 ## Risks / follow-ups
 
-- WSS and WebRTC adapters are not wired; contract conformance is via sim tests.
+- WebRTC / Opus media path still stubbed (#529).
 - Mock sites do not speak Arc or site API yet.
-- Production Hub↔site mTLS and OIDC (#525) remain open.
+- Production Hub↔site mTLS and OIDC hardening (#525) remain open.

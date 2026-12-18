@@ -81,6 +81,12 @@ The v0.1 wire continues to use the directory and presence messages above.
 Handset offers should list **Opus** codecs; PCM in offers is for lab/diagnostic profiles only.
 Reject `quic.reserved` when negotiating v1 interop.
 
+**Lab Hub stub (#602):** After `lease.granted`, clients may send `media.negotiate` on
+authenticated WSS when `hub.welcome` advertises `webrtc.media.stub`. The Hub returns
+`media.negotiate.answer` with a contract-shaped **stub** `media_profile` only — no WebRTC
+peer connection, SDP, ICE, or live audio. A stub answer does **not** report media ready
+and does **not** confer PTT eligibility.
+
 ## Session lease and TX
 
 | Lease | Role |

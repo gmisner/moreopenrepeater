@@ -11,8 +11,10 @@ from arc_command_hub.mock_sites import MockSiteDirectory
 from arc_command_hub.lab_tokens import LAB_AUDIENCE, LAB_ISSUER, lab_jwks, mint_access_token
 from contracts.arc_command_client import (
     ACTIVE_TX_LEASE_TTL_S,
+    ClientCodec,
     HubWelcome,
     LeaseScope,
+    MediaNegotiateAnswer,
     SessionLeaseDenied,
     SessionLeaseGrant,
     TxDecision,
@@ -90,6 +92,27 @@ def _tx(**overrides) -> dict:
     return payload
 
 
+def _media_negotiate(lease_token: str, **overrides) -> dict:
+    return {
+        "kind": "media.negotiate",
+        "header": {
+            "schema_version": 1,
+            "message_id": "medianeg00112233445566778899ab",
+            "emitted_at": "2026-12-14T20:01:00Z",
+            "boot_id": "sessboot0000000000000000000001",
+            "seq": 14,
+            "source": {"module": "arc-cmd-client", "version": "0.0.0-draft"},
+        },
+        "lease_token": lease_token,
+        "offer": {
+            "codecs": [ClientCodec.OPUS_WB.value, ClientCodec.OPUS_NB.value],
+            "frame_ms": 20,
+            "media_transport": "webrtc.rtp.srtp.opus",
+        },
+        **overrides,
+    }
+
+
 def test_hub_sim_hello_welcome_and_session_lease():
     hub = _hub()
     out = hub.terminate(_hello())
@@ -102,6 +125,39 @@ def test_hub_sim_hello_welcome_and_session_lease():
     assert "site_27175" in welcome.sites
     assert grant.lease_token
     assert LeaseScope.PTT_REQUEST in grant.scopes
+
+
+def test_hub_sim_media_negotiate_stub_after_lease():
+    hub = _hub()
+    hello_out = hub.terminate(_hello())
+    welcome = HubWelcome.model_validate(hello_out[0])
+    assert "webrtc.media.stub" in welcome.capabilities
+    grant = SessionLeaseGrant.model_validate(hello_out[1])
+    out = hub.terminate(_media_negotiate(grant.lease_token))
+    assert len(out) == 1
+    answer = MediaNegotiateAnswer.model_validate(out[0])
+    assert answer.header.request_id == "medianeg00112233445566778899ab"
+    assert answer.profile.codec is ClientCodec.OPUS_WB
+
+
+def test_hub_sim_media_negotiate_requires_matching_lease():
+    hub = _hub()
+    hub.terminate(_hello())
+    denied = SessionLeaseDenied.model_validate(
+        hub.terminate(_media_negotiate("lease_token_abc123def456ghi789"))[0]
+    )
+    assert denied.error.code == "lease.invalid"
+
+
+def test_hub_sim_media_negotiate_rejects_quic_reserved():
+    hub = _hub()
+    grant = SessionLeaseGrant.model_validate(hub.terminate(_hello())[1])
+    payload = _media_negotiate(
+        grant.lease_token,
+        offer={"codecs": [ClientCodec.OPUS_NB.value], "media_transport": "quic.reserved"},
+    )
+    denied = SessionLeaseDenied.model_validate(hub.terminate(payload)[0])
+    assert denied.error.code == "media.transport_rejected"
 
 
 def test_hub_sim_tx_screen_granted_when_site_fresh():

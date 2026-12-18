@@ -45,7 +45,7 @@ from contracts.transmit import IdempotencyLedger
 
 from .auth import AuthenticatedPrincipal, HubAuthState, principal_allows_ptt_on_channel
 from .directory_catalog import channel_row_state, filter_directory_for_principal, lab_channel_catalog
-from .mock_sites import MockSiteDirectory, site_id_from_channel
+from .mock_sites import MockSiteDirectory
 
 HUB_VERSION = "0.0.1-scaffold"
 HUB_MODULE_SOURCE = "arc-command-hub"
@@ -121,18 +121,21 @@ class CommandHub:
         now = self._now()
         expired = [gid for gid in self._tx_grant_bindings if not self._tx_leases.is_valid(gid, now)]
         for gid in expired:
-            self._tx_grant_bindings.pop(gid, None)
+            self._drop_tx_grant(gid)
 
     def _drop_tx_grant(self, grant_id: str) -> None:
         self._tx_leases.release(grant_id)
         self._tx_grant_bindings.pop(grant_id, None)
 
-    def _tx_grant_site_session_matches(self, grant_id: str) -> bool:
+    def _tx_grant_binding_live(self, grant_id: str, *, at: datetime | None = None) -> bool:
         binding = self._tx_grant_bindings.get(grant_id)
         if binding is None:
             return False
-        _channel_id, site_id, generation = binding
-        return self.sites.site_session_generation(site_id) == generation
+        if not self._tx_leases.is_valid(grant_id, at or self._now()):
+            return False
+        channel_id, _site_id, bound_generation = binding
+        snap = self.sites.site_channel_snapshot(channel_id, self._monotonic())
+        return snap.session_generation == bound_generation
 
     def _auth_policy(self) -> HubAuthPolicy:
         return HubAuthPolicy(
@@ -402,22 +405,24 @@ class CommandHub:
                     retryable=False,
                 ),
             )
-        channel_state = self.sites.channel_state(request.channel_id, self._monotonic())
+        destination = self.sites.site_channel_snapshot(request.channel_id, self._monotonic())
         status, err = screen_tx_request(
             request,
             self._now(),
             self._idempotency,
             self._replay,
             self._leases,
-            channel_state=channel_state,
+            channel_state=destination.channel_state,
         )
         if status is TxStatus.GRANTED:
             self._prune_tx_grant_bindings()
             grant_id = new_id()
             expires = self._tx_leases.issue(grant_id, self._now())
-            site_id = site_id_from_channel(request.channel_id)
-            generation = self.sites.site_session_generation(site_id)
-            self._tx_grant_bindings[grant_id] = (request.channel_id, site_id, generation)
+            self._tx_grant_bindings[grant_id] = (
+                destination.channel_id,
+                destination.site_id,
+                destination.session_generation,
+            )
             return TxDecision(
                 header=header,
                 status=TxStatus.GRANTED,
@@ -436,12 +441,11 @@ class CommandHub:
         binding = self._tx_grant_bindings.get(renew.grant_id)
         if binding is None:
             return
-        channel_id, _site_id, _generation = binding
-        if not self._tx_grant_site_session_matches(renew.grant_id):
-            self._drop_tx_grant(renew.grant_id)
-            return
-        state = self.sites.channel_state(channel_id, self._monotonic())
-        if not channel_allows_tx_grant(state):
+        channel_id, _site_id, bound_generation = binding
+        destination = self.sites.site_channel_snapshot(channel_id, self._monotonic())
+        if destination.session_generation != bound_generation or not channel_allows_tx_grant(
+            destination.channel_state
+        ):
             self._drop_tx_grant(renew.grant_id)
             return
         self._tx_leases.renew(renew.grant_id, self._now())
@@ -453,7 +457,8 @@ class CommandHub:
         self._drop_tx_grant(release.grant_id)
 
     def tx_grant_valid(self, grant_id: str, at: datetime | None = None) -> bool:
-        return self._tx_leases.is_valid(grant_id, at or self._now())
+        self._prune_tx_grant_bindings()
+        return self._tx_grant_binding_live(grant_id, at=at)
 
     def session_lease_valid(self, token: str | None = None, at: datetime | None = None) -> bool:
         tok = token or self._lease_token

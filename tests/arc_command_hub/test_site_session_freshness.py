@@ -25,11 +25,22 @@ from arc_command_hub.site_session_control import (
     validate_external_commands,
 )
 from contracts.arc_command_client import (
+    ACTIVE_TX_LEASE_TTL_S,
     ChannelState,
     SessionLeaseGrant,
     TxDecision,
     TxStatus,
 )
+
+
+class _SnapshotFencingSites(MockSiteDirectory):
+    """Simulate control interleave after eligibility observe, before generation bind."""
+
+    def site_channel_snapshot(self, channel_id: str, hub_monotonic_now_s: float):
+        snap = super().site_channel_snapshot(channel_id, hub_monotonic_now_s)
+        self.mark_disconnected(snap.site_id)
+        self.touch_site(snap.site_id, hub_monotonic_now_s)
+        return snap
 
 FIX = Path(__file__).resolve().parents[1] / "contracts" / "fixtures"
 NOW = datetime(2026, 12, 14, 20, 1, 0, tzinfo=timezone.utc)
@@ -194,6 +205,53 @@ def test_renew_stops_when_site_goes_stale_mid_hold():
     assert not hub.tx_grant_valid(gid)
 
 
+def test_grant_binds_atomic_snapshot_generation_under_control_race():
+    clock = _Clock(NOW)
+    sites = _SnapshotFencingSites(("site_27175",))
+    sites.touch_all(clock.mono())
+    hub = CommandHub(
+        hub_id="hub_dispatch_1",
+        sites=sites,
+        oidc_issuer=LAB_ISSUER,
+        hub_audience=LAB_AUDIENCE,
+        _now=clock.now,
+        _monotonic=clock.mono,
+    )
+    _admit_hub(hub, clock.now())
+    grant = SessionLeaseGrant.model_validate(hub.terminate(_hello())[1])
+    decision = TxDecision.model_validate(
+        hub.terminate(_tx(lease_token=grant.lease_token, wire_nonce="nonce_snap_fence_01"))[0]
+    )
+    gid = decision.grant_id
+    assert decision.status is TxStatus.GRANTED and gid
+    assert not hub.tx_grant_valid(gid)
+
+
+def test_tx_grant_invalid_immediately_when_session_generation_changes():
+    clock = _Clock(NOW)
+    hub = _hub(clock)
+    grant = SessionLeaseGrant.model_validate(hub.terminate(_hello())[1])
+    decision = TxDecision.model_validate(hub.terminate(_tx(lease_token=grant.lease_token))[0])
+    gid = decision.grant_id
+    assert gid and hub.tx_grant_valid(gid)
+    hub.sites.mark_disconnected("site_27175")
+    assert not hub.tx_grant_valid(gid)
+
+
+def test_prune_expired_grant_drops_binding_and_lease_registry():
+    clock = _Clock(NOW)
+    hub = _hub(clock)
+    grant = SessionLeaseGrant.model_validate(hub.terminate(_hello())[1])
+    decision = TxDecision.model_validate(hub.terminate(_tx(lease_token=grant.lease_token))[0])
+    gid = decision.grant_id
+    assert gid
+    assert hub._tx_leases.is_valid(gid, clock.now())
+    clock.advance(ACTIVE_TX_LEASE_TTL_S + 0.01)
+    hub._prune_tx_grant_bindings()
+    assert gid not in hub._tx_grant_bindings
+    assert not hub._tx_leases.is_valid(gid, clock.now())
+
+
 def test_grant_not_renewable_after_disconnect_and_site_recovery():
     clock = _Clock(NOW)
     hub = _hub(clock)
@@ -309,6 +367,44 @@ def test_control_rejects_invalid_batch_without_state_change():
 def test_unversioned_control_document_rejected():
     with pytest.raises(ValueError, match="revision is required"):
         parse_control_document('{"commands": [{"op": "touch_all"}]}')
+
+
+def test_control_revision_must_be_true_int_not_bool():
+    with pytest.raises(ValueError, match="positive integer"):
+        parse_control_document('{"revision": true, "commands": [{"op": "touch_all"}]}')
+
+
+def test_control_rejects_non_string_op():
+    with pytest.raises(ControlBatchError, match="unknown op"):
+        validate_external_commands([{"op": 1, "site_id": "site_27175"}])
+
+
+def test_malformed_control_file_then_valid_revision(tmp_path):
+    mono = [1.0]
+    sites = MockSiteDirectory(("site_27175",))
+    path = tmp_path / "site_session.json"
+    path.write_text('{"revision": 1, "commands": [{"op": 1}]}', encoding="utf-8")
+    svc = SiteSessionControlService(
+        sites=sites,
+        settings=SiteSessionControlSettings(control_file=str(path), poll_interval_s=0.05),
+        _monotonic=lambda: mono[0],
+    )
+    svc.start()
+    try:
+        time.sleep(0.25)
+        assert svc._last_revision == 0
+        assert sites.site_session_generation("site_27175") == 0
+        _write_control(path, 2, [{"op": "touch", "site_id": "site_27175"}])
+        deadline = time.time() + 2.0
+        while time.time() < deadline:
+            if svc._last_revision == 2:
+                break
+            time.sleep(0.05)
+        assert svc._last_revision == 2
+        assert sites.channel_state("site_27175.main", mono[0]) is ChannelState.ONLINE
+        assert svc._thread is not None and svc._thread.is_alive()
+    finally:
+        svc.stop()
 
 
 def test_parse_control_document_batch():

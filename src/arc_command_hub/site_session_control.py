@@ -26,6 +26,14 @@ class ControlBatchError(ValueError):
     """Invalid external control batch — state must not change."""
 
 
+def _require_positive_int_revision(value: object) -> int:
+    if type(value) is not int:
+        raise ValueError("revision must be a positive integer")
+    if value < 1:
+        raise ValueError("revision must be >= 1")
+    return value
+
+
 def validate_external_commands(commands: list[Any]) -> list[dict[str, Any]]:
     """Validate a control batch; raises before any site state mutation."""
     if not isinstance(commands, list) or not commands:
@@ -38,7 +46,7 @@ def validate_external_commands(commands: list[Any]) -> list[dict[str, Any]]:
         if forbidden:
             raise ControlBatchError(f"commands[{index}] forbids external keys: {sorted(forbidden)}")
         op = raw.get("op")
-        if op not in _CONTROL_OPS:
+        if not isinstance(op, str) or op not in _CONTROL_OPS:
             raise ControlBatchError(f"commands[{index}] has unknown op {op!r}")
         if op in ("touch", "disconnect"):
             site_id = raw.get("site_id")
@@ -74,18 +82,13 @@ def apply_external_site_session_commands(
 
 
 def parse_control_document(text: str) -> tuple[int, list[dict[str, Any]]]:
-    """Parse a lab control file body. ``revision`` is required and must be an int."""
+    """Parse a lab control file body. ``revision`` is required and must be a positive int."""
     data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError("control document must be a JSON object")
     if "revision" not in data:
         raise ValueError("revision is required")
-    try:
-        revision = int(data["revision"])
-    except (TypeError, ValueError) as exc:
-        raise ValueError("revision must be an integer") from exc
-    if revision < 1:
-        raise ValueError("revision must be >= 1")
+    revision = _require_positive_int_revision(data["revision"])
     batch = data.get("commands") or data.get("batch")
     if batch is None:
         raise ValueError("commands is required")
@@ -122,6 +125,8 @@ class SiteSessionControlService:
 
     def apply_revision(self, revision: int, commands: list[Any], *, monotonic_now: float | None = None) -> list[str]:
         """Apply one control revision if strictly newer than the last accepted revision."""
+        if type(revision) is not int or revision < 1:
+            raise ControlBatchError("revision must be a positive integer")
         if revision <= self._last_revision:
             raise ControlBatchError(
                 f"revision {revision} is not newer than last applied {self._last_revision}"
@@ -134,9 +139,13 @@ class SiteSessionControlService:
 
     def _run(self) -> None:
         while not self._stop.is_set():
-            if self.settings.control_file:
-                self._poll_file()
-            else:
+            try:
+                if self.settings.control_file:
+                    self._poll_file()
+                else:
+                    self._stop.wait(self.settings.poll_interval_s)
+            except Exception:  # noqa: BLE001 — control worker must survive bad files
+                _logger.exception("site-session control worker error; continuing")
                 self._stop.wait(self.settings.poll_interval_s)
 
     def _poll_file(self) -> None:

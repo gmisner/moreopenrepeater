@@ -37,7 +37,7 @@ public final class ArcWebSocketSignalingTransport: ArcSignalingTransport, @unche
     var request = URLRequest(url: url)
     request.setValue(bearer, forHTTPHeaderField: "Authorization")
     let task = session.webSocketTask(with: request)
-    await socket.replaceAndStartReader(task: task)
+    _ = await socket.replaceAndStartReader(task: task)
   }
 
   public func send(_ data: Data) async throws {
@@ -85,14 +85,16 @@ public extension ArcSignalingBufferedTransport {
   func readerStoppedForActiveGeneration() async -> Bool { false }
 }
 
-private actor SocketBox {
+actor SocketBox {
   private var task: URLSessionWebSocketTask?
   private var readerTask: Task<Void, Never>?
   private var generation: UInt64 = 0
   private var inbound = BoundedQueue<Data>(capacity: 128)
   private var readerStoppedGeneration: UInt64?
+  private var attachedReaderGeneration: UInt64?
 
-  func replaceAndStartReader(task: URLSessionWebSocketTask) {
+  @discardableResult
+  func replaceAndStartReader(task: URLSessionWebSocketTask) -> UInt64 {
     readerTask?.cancel()
     readerTask = nil
     self.task?.cancel(with: .goingAway, reason: nil)
@@ -101,17 +103,55 @@ private actor SocketBox {
     self.task = task
     inbound.removeAll()
     readerStoppedGeneration = nil
+    attachedReaderGeneration = nil
     task.resume()
     readerTask = Task.detached { [task, current] in
       await self.readLoop(task: task, generation: current)
     }
+    return current
   }
+
+  #if DEBUG
+  /// Regression-only surface mirroring the pre-atomic two-call install (tests).
+  @discardableResult
+  func lab_splitReplaceOnly(task: URLSessionWebSocketTask) -> UInt64 {
+    readerTask?.cancel()
+    readerTask = nil
+    self.task?.cancel(with: .goingAway, reason: nil)
+    generation &+= 1
+    let current = generation
+    self.task = task
+    inbound.removeAll()
+    readerStoppedGeneration = nil
+    attachedReaderGeneration = nil
+    task.resume()
+    return current
+  }
+
+  func lab_splitStartReader(generation: UInt64) {
+    readerTask?.cancel()
+    guard let task else { return }
+    readerTask = Task.detached { [task, generation] in
+      await self.readLoop(task: task, generation: generation)
+    }
+  }
+
+  func lab_readerAttachedToCurrentGeneration() -> Bool {
+    attachedReaderGeneration == generation
+  }
+  #endif
 
   func readerStoppedForActiveGeneration() -> Bool {
     readerStoppedGeneration == generation
   }
 
   private func readLoop(task: URLSessionWebSocketTask, generation: UInt64) async {
+    attachedReaderGeneration = generation
+    defer {
+      if attachedReaderGeneration == generation {
+        attachedReaderGeneration = nil
+      }
+    }
     while !Task.isCancelled {
       guard self.generation == generation else { return }
       do {

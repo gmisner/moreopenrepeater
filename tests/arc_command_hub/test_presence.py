@@ -14,7 +14,6 @@ from arc_command_hub.lab_tokens import LAB_AUDIENCE, LAB_ISSUER, lab_jwks, mint_
 from arc_command_hub.mock_sites import MockSiteDirectory
 from contracts.arc_command_client import (
     ChannelState,
-    LeaseScope,
     SessionLeaseGrant,
     SitePresenceBatch,
     TxDecision,

@@ -49,6 +49,9 @@ enum LabHostMockHub {
                     try await coordinator.drainAvailableInbound()
                 } catch ArcSignalingTransportError.readerStopped {
                     // Coordinator fail-safes TX on current-generation reader stop.
+                    break
+                } catch {
+                    // Transient signaling read errors; keep pumping until cancelled.
                 }
                 if let monitorController, monitorController.scanStateLabel == "scanning" {
                     await monitorController.tickScan()

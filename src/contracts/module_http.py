@@ -21,9 +21,30 @@ from .metrics import Metrics
 from .status import ModuleStatus
 
 MAX_BODY = 16 * 1024
+SSL_HANDSHAKE_TIMEOUT_S = 10.0
 
 
-class _ModuleHttpServer(socketserver.ThreadingMixIn, HTTPServer):
+class _TlsHandshakeThreadingMixIn:
+    """Perform TLS handshakes in the worker thread, not on the accept path."""
+
+    ssl_context: ssl.SSLContext | None = None
+    ssl_handshake_timeout_s: float = SSL_HANDSHAKE_TIMEOUT_S
+
+    def process_request_thread(self, request: socket.socket, client_address: tuple[str, int]) -> None:
+        if self.ssl_context is not None:
+            try:
+                request.settimeout(self.ssl_handshake_timeout_s)
+                request = self.ssl_context.wrap_socket(request, server_side=True)
+            except (TimeoutError, ssl.SSLError, OSError):
+                try:
+                    request.close()
+                except OSError:
+                    pass
+                return
+        super().process_request_thread(request, client_address)
+
+
+class _ModuleHttpServer(_TlsHandshakeThreadingMixIn, socketserver.ThreadingMixIn, HTTPServer):
     """Threading HTTP server that does not call ``getfqdn`` on bind.
 
     ``HTTPServer.server_bind`` resolves the listen host through DNS; that can
@@ -171,7 +192,7 @@ class ModuleHttpServer:
 
         self._httpd = _ModuleHttpServer((self.host, self.port), Handler)
         if self._ssl_context is not None:
-            self._httpd.socket = self._ssl_context.wrap_socket(self._httpd.socket, server_side=True)
+            self._httpd.ssl_context = self._ssl_context
         self._thread = threading.Thread(target=self._httpd.serve_forever, name="module-http", daemon=True)
         self._thread.start()
 

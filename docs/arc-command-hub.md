@@ -35,8 +35,11 @@ must keep autonomous repeating.
 | Networked lab | `MOREOPENREPEATER_ARC_COMMAND_HUB_MANAGEMENT_TLS_CERT` + `_KEY` |
 | Loopback tests | `MOREOPENREPEATER_ARC_COMMAND_HUB_MANAGEMENT_CLEAR_HTTP=1` on `127.0.0.1` |
 
-Configure issuer/audience and signaling URL via existing OIDC env vars and
-`MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_PUBLIC_URL` (or `…_PUBLIC_HOST`).
+Discovery is **fail-closed** unless lab signaling is running. Configure issuer,
+audience, and a validated signaling URL via OIDC env vars and either
+`MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_PUBLIC_URL` or `…_PUBLIC_HOST` plus
+the live listener port (no bind-address fallback). Clear `ws://` URLs only with
+loopback opt-in (`SIGNALING_CLEAR_WS=1`).
 
 ### Lab signaling (#591)
 

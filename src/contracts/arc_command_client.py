@@ -183,7 +183,6 @@ class HubDiscoveryDocument(BaseModel):
     oidc_issuer: str = Field(max_length=256)
     resource_audience: str = Field(max_length=256)
     auth_policy: HubAuthPolicy
-    watch_read_snapshot_path: Optional[str] = Field(default=None, max_length=256)
 
 
 class MediaProfile(BaseModel):

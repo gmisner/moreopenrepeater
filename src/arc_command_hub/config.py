@@ -34,7 +34,6 @@ class HubSettings:
     management_tls_certfile: str | None = None
     management_tls_keyfile: str | None = None
     management_clear_http_opt_in: bool = False
-    watch_read_snapshot_path: str | None = None
 
 
 def _split_sites(raw: str) -> tuple[str, ...]:
@@ -83,7 +82,6 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> HubSettings:
     ).strip() or None
     mgmt_cert = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_MANAGEMENT_TLS_CERT") or "").strip() or None
     mgmt_key = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_MANAGEMENT_TLS_KEY") or "").strip() or None
-    watch_read = (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_WATCH_READ_SNAPSHOT_PATH") or "").strip() or None
     return HubSettings(
         hub_id=(env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_ID") or "hub_dispatch_1").strip(),
         management_host=(env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_HOST") or "0.0.0.0").strip(),
@@ -107,5 +105,4 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> HubSettings:
         management_tls_certfile=mgmt_cert,
         management_tls_keyfile=mgmt_key,
         management_clear_http_opt_in=_truthy(env, "MOREOPENREPEATER_ARC_COMMAND_HUB_MANAGEMENT_CLEAR_HTTP", "0"),
-        watch_read_snapshot_path=watch_read,
     )

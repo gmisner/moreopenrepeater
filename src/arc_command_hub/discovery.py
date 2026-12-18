@@ -1,6 +1,8 @@
 """HTTPS discovery document for ARC Command Hub (#603)."""
 from __future__ import annotations
 
+from urllib.parse import urlparse
+
 from contracts.arc_command_client import (
     HUB_DISCOVERY_WELL_KNOWN_PATH,
     ClientAuthMethod,
@@ -17,6 +19,8 @@ __all__ = [
     "discovery_http_permitted",
     "hub_auth_policy_from_settings",
     "resolve_signaling_url",
+    "validate_oidc_issuer",
+    "validate_signaling_url",
 ]
 
 
@@ -29,16 +33,58 @@ def hub_auth_policy_from_settings(settings: HubSettings) -> HubAuthPolicy:
     )
 
 
-def resolve_signaling_url(settings: HubSettings, *, bound_port: int | None = None) -> str:
+def _validate_published_url(raw: str, *, allowed_schemes: frozenset[str]) -> str | None:
+    candidate = raw.strip()
+    if not candidate:
+        return None
+    parsed = urlparse(candidate)
+    if parsed.scheme not in allowed_schemes:
+        return None
+    if parsed.username or parsed.password:
+        return None
+    if parsed.query or parsed.fragment:
+        return None
+    if not parsed.hostname:
+        return None
+    return candidate
+
+
+def validate_oidc_issuer(issuer: str) -> str | None:
+    return _validate_published_url(issuer, allowed_schemes=frozenset({"https"}))
+
+
+def validate_signaling_url(url: str, *, settings: HubSettings) -> str | None:
+    allowed_schemes: frozenset[str]
+    if settings.signaling_transport == "ws" and settings.signaling_clear_ws_opt_in:
+        allowed_schemes = frozenset({"ws"})
+    else:
+        allowed_schemes = frozenset({"wss"})
+    validated = _validate_published_url(url, allowed_schemes=allowed_schemes)
+    if validated is None:
+        return None
+    parsed = urlparse(validated)
+    if parsed.scheme == "ws" and not is_loopback_host(parsed.hostname or ""):
+        return None
+    return validated
+
+
+def resolve_signaling_url(settings: HubSettings, *, bound_port: int) -> str | None:
     explicit = (settings.signaling_public_url or "").strip()
     if explicit:
-        return explicit
-    port = bound_port if bound_port is not None else settings.signaling_port
-    host = (settings.signaling_public_host or settings.signaling_host).strip()
+        return validate_signaling_url(explicit, settings=settings)
+    public_host = (settings.signaling_public_host or "").strip()
+    if not public_host:
+        return None
+    if settings.signaling_transport == "ws":
+        if not settings.signaling_clear_ws_opt_in or not is_loopback_host(public_host):
+            return None
+    elif settings.signaling_transport != "wss":
+        return None
     path = settings.signaling_path
     if not path.startswith("/"):
         path = "/" + path
-    return f"{settings.signaling_transport}://{host}:{port}{path}"
+    built = f"{settings.signaling_transport}://{public_host}:{bound_port}{path}"
+    return validate_signaling_url(built, settings=settings)
 
 
 def discovery_http_permitted(
@@ -58,18 +104,21 @@ def discovery_http_permitted(
 def build_discovery_document(
     settings: HubSettings,
     *,
-    bound_signaling_port: int | None = None,
+    bound_signaling_port: int | None,
 ) -> HubDiscoveryDocument | None:
-    issuer = (settings.oidc_issuer or "").strip()
+    if not settings.signaling_enabled or bound_signaling_port is None:
+        return None
+    issuer = validate_oidc_issuer((settings.oidc_issuer or "").strip())
     audience = (settings.signaling_audience or "").strip()
     if not issuer or not audience:
         return None
-    watch_path = (settings.watch_read_snapshot_path or "").strip().lstrip("/") or None
+    signaling_url = resolve_signaling_url(settings, bound_port=bound_signaling_port)
+    if not signaling_url:
+        return None
     return HubDiscoveryDocument(
         hub_id=settings.hub_id,
-        signaling_url=resolve_signaling_url(settings, bound_port=bound_signaling_port),
+        signaling_url=signaling_url,
         oidc_issuer=issuer,
         resource_audience=audience,
         auth_policy=hub_auth_policy_from_settings(settings),
-        watch_read_snapshot_path=watch_path,
     )

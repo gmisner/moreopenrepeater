@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://moreopenrepeater.local/contracts/logd_events_page.v1.json",
+  "title": "logd GET /events page",
+  "description": "Draft paged search result from the logd store (Stage 6 slice 1, #232).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["events", "next_before"],
+  "properties": {
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "time",
+          "severity",
+          "module",
+          "module_version",
+          "boot_id",
+          "seq",
+          "event",
+          "context"
+        ],
+        "properties": {
+          "id": { "type": "integer", "minimum": 1 },
+          "time": { "type": "string" },
+          "severity": { "type": "integer", "minimum": 10, "maximum": 50 },
+          "module": { "type": "string" },
+          "module_version": { "type": "string" },
+          "boot_id": { "type": "string" },
+          "seq": { "type": "integer", "minimum": 0 },
+          "event": { "type": "string" },
+          "message": { "type": ["string", "null"] },
+          "correlation_id": { "type": ["string", "null"] },
+          "error_code": { "type": ["string", "null"] },
+          "context": { "type": "object" }
+        }
+      }
+    },
+    "next_before": { "type": ["integer", "null"] }
+  }
+}

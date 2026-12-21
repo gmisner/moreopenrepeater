@@ -47,6 +47,11 @@ Draft specs and golden telemetry slices for collectors and incident timelines:
 [redaction.md](redaction.md), [event-catalog.md](event-catalog.md),
 [telemetry-fixtures.md](telemetry-fixtures.md) ([#228](https://github.com/gmisner/moreopenrepeater/issues/228)).
 
+Stage 6 ([#232](https://github.com/gmisner/moreopenrepeater/issues/232)) documents
+the **logd collector boundary** (intake datagrams, query HTTP-over-Unix, support
+bundle slice) in [logd-collector.md](logd-collector.md), with draft query
+response schemas under `schema/logd_*.v1.json`.
+
 ## Rules
 
 **Ordering.** Wall-clock time can jump (a Pi without a clock, an NTP step), so

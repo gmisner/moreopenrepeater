@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://moreopenrepeater.local/contracts/logd_health.v1.json",
+  "title": "logd GET /health",
+  "description": "Draft response body for the logd query socket health endpoint (Stage 6 slice 1, #232).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["state", "queue"],
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": ["ok", "degraded"]
+    },
+    "queue": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

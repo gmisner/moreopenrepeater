@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://moreopenrepeater.local/contracts/logd_gaps.v1.json",
+  "title": "logd GET /gaps",
+  "description": "Draft response body listing known holes in the event record (Stage 6 slice 1, #232).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["gaps"],
+  "properties": {
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["time", "kind", "module", "count"],
+        "properties": {
+          "time": { "type": "string" },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sequence_gap",
+              "restart",
+              "reported_drop",
+              "quota_pruned",
+              "collector_overflow"
+            ]
+          },
+          "module": { "type": "string" },
+          "boot_id": { "type": ["string", "null"] },
+          "count": { "type": "integer", "minimum": 1 },
+          "detail": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

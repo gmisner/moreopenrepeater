@@ -4,11 +4,13 @@ public struct HubDiscoveryDocument: Sendable, Hashable {
     public var hubID: String
     public var signalingURL: URL
     public var oidcIssuer: URL
+    public var resourceAudience: String?
 
-    public init(hubID: String, signalingURL: URL, oidcIssuer: URL) {
+    public init(hubID: String, signalingURL: URL, oidcIssuer: URL, resourceAudience: String? = nil) {
         self.hubID = hubID
         self.signalingURL = signalingURL
         self.oidcIssuer = oidcIssuer
+        self.resourceAudience = resourceAudience
     }
 }
 
@@ -18,9 +20,12 @@ public protocol HTTPSDiscoveryClient: Sendable {
 
 public struct ArcSignalingConnectOptions: Sendable, Hashable {
     public var bearerAuthorization: String?
+    /// Selected profile + discovery trust checks completed before Bearer is attached (#597).
+    public var profileAuthorized: Bool
 
-    public init(bearerAuthorization: String? = nil) {
+    public init(bearerAuthorization: String? = nil, profileAuthorized: Bool = false) {
         self.bearerAuthorization = bearerAuthorization
+        self.profileAuthorized = profileAuthorized
     }
 }
 

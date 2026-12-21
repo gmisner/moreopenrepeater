@@ -1,0 +1,25 @@
+{
+  "kind": "client.hello",
+  "header": {
+    "schema_version": 1,
+    "message_id": "c01a0000112233445566778899aabbcc",
+    "emitted_at": "2026-12-14T20:00:00Z",
+    "boot_id": "hubsideboot00000000000000000001",
+    "seq": 0,
+    "source": {"module": "arc-cmd-client", "version": "0.0.0-draft"}
+  },
+  "client_install_id": "d4e5f60718293a4b5c6d7e8f901234ab",
+  "device_model": "iPhone17,3",
+  "protocol": {"major": 0, "minor": 1},
+  "selected_hub_id": "hub_dispatch_1",
+  "signaling_transport": "wss",
+  "media_transport": "webrtc.rtp.srtp.opus",
+  "auth_method": "oidc.authorization_code.pkce",
+  "media_offer": {
+    "codecs": ["opus_wb", "opus_nb", "lpcm16_8k"],
+    "frame_ms": 20,
+    "media_transport": "webrtc.rtp.srtp.opus"
+  },
+  "operator_ref": "op.gear@example-club",
+  "session_boot_id": "sessboot0000000000000000000001"
+}

@@ -18,7 +18,7 @@ import Testing
     let discovery = StaticDiscoveryClient(
         document: HubDiscoveryDocument(
             hubID: template.hubID,
-            signalingURL: URL(string: "wss://mock.local/signaling")!,
+            signalingURL: URL(string: "wss://hub.example-club/signaling")!,
             oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
         )
     )
@@ -92,7 +92,7 @@ import Testing
     let discovery = StaticDiscoveryClient(
         document: HubDiscoveryDocument(
             hubID: template.hubID,
-            signalingURL: URL(string: "wss://mock.local/signaling")!,
+            signalingURL: URL(string: "wss://hub.example-club/signaling")!,
             oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
         )
     )
@@ -357,7 +357,7 @@ func genericScriptedTransportHandshakeConsumesMatchingReplies() async throws {
         directoryStore: ArcDirectoryStore(),
         discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
             hubID: template.hubID,
-            signalingURL: URL(string: "wss://generic.local/signaling")!,
+            signalingURL: URL(string: "wss://hub.example-club/signaling")!,
             oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
         )),
         signaling: transport,
@@ -398,7 +398,7 @@ func genericTransportReceiveNeverReturnsHitsHandshakeTimeout() async throws {
         directoryStore: ArcDirectoryStore(),
         discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
             hubID: template.hubID,
-            signalingURL: URL(string: "wss://blocking.local/signaling")!,
+            signalingURL: URL(string: "wss://hub.example-club/signaling")!,
             oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
         )),
         signaling: transport,
@@ -447,7 +447,7 @@ func uncancellableReceiveTransportHandshakeTimesOutWithinWallBudget() async thro
         directoryStore: ArcDirectoryStore(),
         discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
             hubID: template.hubID,
-            signalingURL: URL(string: "wss://uncancellable.local/signaling")!,
+            signalingURL: URL(string: "wss://hub.example-club/signaling")!,
             oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
         )),
         signaling: transport,
@@ -496,7 +496,7 @@ func lateParkedReceiveFromAbandonedReadIsStashedForSameHandshakeAttempt() async 
         directoryStore: ArcDirectoryStore(),
         discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
             hubID: template.hubID,
-            signalingURL: URL(string: "wss://late-parked.local/signaling")!,
+            signalingURL: URL(string: "wss://hub.example-club/signaling")!,
             oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
         )),
         signaling: transport,
@@ -545,7 +545,7 @@ func staleHandshakeAttemptDoesNotReleaseNewerIngressOwnership() async throws {
         directoryStore: ArcDirectoryStore(),
         discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
             hubID: template.hubID,
-            signalingURL: URL(string: "wss://mock.local/signaling")!,
+            signalingURL: URL(string: "wss://hub.example-club/signaling")!,
             oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
         )),
         signaling: transport
@@ -626,7 +626,7 @@ func freshConnectionUnaffectedByRetiredParkedReceive() async throws {
         directoryStore: ArcDirectoryStore(),
         discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
             hubID: template.hubID,
-            signalingURL: URL(string: "wss://generic.local/signaling")!,
+            signalingURL: URL(string: "wss://hub.example-club/signaling")!,
             oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
         )),
         signaling: transport,
@@ -677,7 +677,7 @@ func retiredLateReceiveErrorDoesNotPoisonActiveConnection() async throws {
         directoryStore: ArcDirectoryStore(),
         discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
             hubID: template.hubID,
-            signalingURL: URL(string: "wss://generic-retry.local/signaling")!,
+            signalingURL: URL(string: "wss://hub.example-club/signaling")!,
             oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
         )),
         signaling: transport,
@@ -765,7 +765,7 @@ func disconnectDuringRecycleDoesNotReconnect() async throws {
         directoryStore: ArcDirectoryStore(),
         discovery: StaticDiscoveryClient(document: HubDiscoveryDocument(
             hubID: template.hubID,
-            signalingURL: URL(string: "wss://generic.local/signaling")!,
+            signalingURL: URL(string: "wss://hub.example-club/signaling")!,
             oidcIssuer: URL(string: "https://auth.example-club/realms/mor")!
         )),
         signaling: transport,

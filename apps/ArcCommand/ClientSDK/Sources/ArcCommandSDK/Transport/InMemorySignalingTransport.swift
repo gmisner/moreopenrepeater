@@ -35,6 +35,7 @@ public final class InMemorySignalingTransport: ArcSignalingTransport, @unchecked
     private let link: InMemorySignalingLink
     private let role: Role
     public private(set) var lastBearerAuthorization: String?
+    private var connectionGeneration: UInt64 = 0
 
     public enum Role: Sendable {
         case client
@@ -57,8 +58,15 @@ public final class InMemorySignalingTransport: ArcSignalingTransport, @unchecked
     }
 
     public func receive() async throws -> Data {
+        let pinnedGeneration = connectionGeneration
         for _ in 0..<50 {
+            if connectionGeneration != pinnedGeneration {
+                throw ArcSignalingTransportError.signalingReceiveSuperseded(connectionGeneration: pinnedGeneration)
+            }
             if let data = await link.receive(role: role) {
+                guard connectionGeneration == pinnedGeneration else {
+                    throw ArcSignalingTransportError.signalingReceiveSuperseded(connectionGeneration: pinnedGeneration)
+                }
                 return data
             }
             try await Task.sleep(for: .milliseconds(5))
@@ -68,10 +76,29 @@ public final class InMemorySignalingTransport: ArcSignalingTransport, @unchecked
 
     /// Drains the role's inbound queue without waiting (lab/tests).
     public func receiveNonblocking() async -> Data? {
-        await link.receive(role: role)
+        await receiveNonblocking(forConnectionGeneration: connectionGeneration)
+    }
+
+    public func receiveNonblocking(forConnectionGeneration generation: UInt64) async -> Data? {
+        guard connectionGeneration == generation else { return nil }
+        return await link.receive(role: role)
+    }
+
+    public func connectionGeneration() async -> UInt64 {
+        connectionGeneration
+    }
+
+    public func readerStoppedForActiveGeneration() async -> Bool { false }
+
+    public func readerStopped(forConnectionGeneration generation: UInt64) async -> Bool { false }
+
+    public func disconnectConnection(generation: UInt64) async {
+        guard connectionGeneration == generation else { return }
+        await disconnect()
     }
 
     public func disconnect() async {
+        connectionGeneration &+= 1
         await link.reset()
     }
 
@@ -80,6 +107,8 @@ public final class InMemorySignalingTransport: ArcSignalingTransport, @unchecked
         await link.reset()
     }
 }
+
+extension InMemorySignalingTransport: ArcSignalingBufferedTransport {}
 
 public struct StaticDiscoveryClient: HTTPSDiscoveryClient {
     public var document: HubDiscoveryDocument

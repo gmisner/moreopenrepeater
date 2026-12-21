@@ -1,0 +1,11 @@
+{
+  "speaker_ref": "speaker:site27175:tx:9f3a2b1c0d8e7f6a",
+  "callsign": "K7GMR",
+  "display_name": "Net Control",
+  "source_site_id": "site_27175",
+  "source_type": "local.rf",
+  "verification": {
+    "level": "site.attested",
+    "verified_at": "2026-12-14T20:00:30Z"
+  }
+}

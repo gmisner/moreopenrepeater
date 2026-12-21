@@ -14,6 +14,7 @@ run_check() {
 # DesignSystem first (shared UI package), then ClientSDK cluster, then app packages.
 run_check check-arc-design-system.sh
 run_check check-arc-command-sdk.sh
+run_check check-arc-command-sdk-wss.sh
 run_check check-arc-history.sh
 run_check check-arc-topology.sh
 run_check check-arc-diagnostics.sh

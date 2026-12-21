@@ -203,13 +203,18 @@ class LiveAudio:
         run_mixer: Callable[[list[str]], subprocess.CompletedProcess] = run_amixer,
         capture_input: Callable[..., tuple[np.ndarray, int]] = capture_input,
         diagnostics_store: Optional[AudioDiagnosticsStore] = None,
+        *,
+        rx_cm108: Optional[CM108Interface] = None,
     ) -> None:
         self._service = service
         self._run_mixer = run_mixer
         self._capture_input = capture_input
         self._sampling = False
         self._renderer = renderer
+        # The legacy interface remains the TX/auxiliary owner. An explicitly
+        # injected RX interface supplies COS only; shared hardware is the default.
         self._cm108 = cm108
+        self._rx_cm108 = rx_cm108 if rx_cm108 is not None else cm108
         self._engine_factory = engine_factory
         self._open_pin = open_pin
         self._open_serial = open_serial
@@ -707,7 +712,7 @@ class LiveAudio:
 
     def _open_engine(self, config: RepeaterConfig, *, recovering: bool) -> None:
         cos_source = config.cos_source
-        if cos_source == "cm108" and self._cm108 is None:
+        if cos_source == "cm108" and self._rx_cm108 is None:
             self.error = "COS source is CM108, but no CM108 interface was found when the service started"
             return
         ptt_kind = config.ptt_output
@@ -721,9 +726,9 @@ class LiveAudio:
             self.error = "COS is set to a serial port, but no serial port is chosen"
             return
         ptt_output = self._cm108.set_ptt if self._cm108 and ptt_kind == "cm108" else None
-        cos_input = self._cm108.read_cos if self._cm108 and cos_source == "cm108" else None
-        if self._cm108 is not None:
-            self._cm108.cos_active_low = config.cos_polarity == "low"
+        cos_input = self._rx_cm108.read_cos if self._rx_cm108 and cos_source == "cm108" else None
+        if self._rx_cm108 is not None:
+            self._rx_cm108.cos_active_low = config.cos_polarity == "low"
         ptt_low, cos_low = config.ptt_polarity == "low", config.cos_polarity == "low"
         try:
             if ptt_kind == "gpio":

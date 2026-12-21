@@ -172,6 +172,31 @@ def _explicit_cm108_identity(path: str, find: Callable[[], list[dict]]) -> str:
     return identity
 
 
+def _open_explicit_cm108(path: str, identity: str, find: Callable[[], list[dict]]) -> CM108Interface:
+    def checked_open(candidate: str):
+        if _explicit_cm108_identity(candidate, find) != identity:
+            raise OSError("CM108/AIOC identity changed; refusing to open")
+        return LinuxHidrawDevice(candidate)
+
+    def role_find():
+        # Only reopen the explicitly mapped role, never another hidraw node.
+        try:
+            if _explicit_cm108_identity(path, find) == identity:
+                return [{"path": path, "stable_id": identity}]
+        except (OSError, ValueError):
+            pass
+        return []
+
+    def safe_open(candidate: str):
+        try:
+            return checked_open(candidate)
+        except ValueError as error:
+            raise OSError(str(error)) from error
+
+    return CM108Interface(safe_open(path), find=role_find, open_device=safe_open, stable_id=identity)
+
+
+
 def primary_cm108_from_env(
     env: dict, find: Callable[[], list[dict]] = find_interfaces,
 ) -> tuple[Optional[CM108Interface], Optional[CM108Interface]]:
@@ -193,33 +218,11 @@ def primary_cm108_from_env(
         if _explicit_cm108_identity(link_path, find) in (rx_id, tx_id):
             raise ValueError("link CM108 cannot share either primary repeater interface")
 
-    def open_role(path: str, identity: str) -> CM108Interface:
-        def checked_open(candidate: str):
-            if _explicit_cm108_identity(candidate, find) != identity:
-                raise OSError("CM108/AIOC identity changed; refusing to open")
-            return LinuxHidrawDevice(candidate)
 
-        def role_find():
-            # Only reopen the explicitly mapped role, never another hidraw node.
-            try:
-                if _explicit_cm108_identity(path, find) == identity:
-                    return [{"path": path, "stable_id": identity}]
-            except (OSError, ValueError):
-                pass
-            return []
-
-        def safe_open(candidate: str):
-            try:
-                return checked_open(candidate)
-            except ValueError as error:
-                raise OSError(str(error)) from error
-
-        return CM108Interface(safe_open(path), find=role_find, open_device=safe_open, stable_id=identity)
-
-    tx = open_role(tx_path, tx_id)
+    tx = _open_explicit_cm108(tx_path, tx_id, find)
     try:
         tx.set_ptt(False)
-        rx = open_role(rx_path, rx_id)
+        rx = _open_explicit_cm108(rx_path, rx_id, find)
         try:
             rx.set_ptt(False)
         except Exception:
@@ -241,6 +244,22 @@ def link_cm108_from_env(
     setting = env.get("MOREOPENREPEATER_LINK_CM108_HIDRAW", "").strip() or default
     if setting == "off":
         return None
+    if env.get("MOREOPENREPEATER_RX_CM108_HIDRAW", "").strip():
+        # Revalidate all three identities each time the link is opened.
+        tx_path = env.get("MOREOPENREPEATER_CM108_HIDRAW", "").strip()
+        rx_path = env["MOREOPENREPEATER_RX_CM108_HIDRAW"].strip()
+        if not setting.startswith("/"):
+            raise ValueError("split CM108 mode requires an explicit link device or off")
+        identity = _explicit_cm108_identity(setting, find)
+        if identity in (_explicit_cm108_identity(tx_path, find), _explicit_cm108_identity(rx_path, find)):
+            raise ValueError("link CM108 cannot share either primary repeater interface")
+        interface = _open_explicit_cm108(setting, identity, find)
+        try:
+            interface.set_ptt(False)
+        except Exception:
+            interface.device.close()
+            raise
+        return interface
     if setting == "auto":
         taken = getattr(repeater.device, "path", None) if repeater is not None else None
         spare = [found for found in find() if found["path"] != taken]
@@ -445,6 +464,9 @@ class LiveAudio:
             **self._glitch_counts(engine),
             "stream_restarts": self._stream_restart_total(),
             "hardware_ptt": self.hardware_ptt,
+            "split_cm108": self._rx_cm108 is not None and self._rx_cm108 is not self._cm108,
+            "rx_cm108_path": getattr(getattr(self._rx_cm108, "device", None), "path", None),
+            "tx_cm108_path": getattr(getattr(self._cm108, "device", None), "path", None),
             "listeners": self.monitor.listener_count,
         }
 

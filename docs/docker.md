@@ -1243,3 +1243,7 @@ own shutdown path releasing the audio device and PTT; nothing here observed the 
 
 Still to measure: the PTT line observed independently when the container stops (it needs a scope or a
 second receiver), and a Pi 4 or 5. Multi-arch publishing and the module containers are later slices.
+
+### Separate primary RX and TX AIOCs (experimental)
+
+The optional `compose.split-repeater.yaml` overlay exposes a second HID device to the core. Create two **distinct persistent host udev aliases** matched to the unique serial or physical USB port of each AIOC. Never use the generic `/dev/moreopenrepeater-ptt` alias with multiple unmarked AIOCs. Stop the stack before configuring devices. In `docker/.env`, set `MOR_PTT_HIDRAW=/dev/mor-repeater-tx` and `MOR_RX_HIDRAW=/dev/mor-repeater-rx` (replace with your actual aliases) and append `compose.split-repeater.yaml` to the existing `COMPOSE_FILE` list, preserving existing overlays. Recreate the core with `docker compose up -d --build core`. The core checks both HID identities at startup and refuses duplicate or ambiguous identities. Choose the corresponding RX audio capture and TX audio playback on the dashboard, CM108 COS/PTT, and repeater mode. Verify with isolated RF before use. Docker may require core recreation after USB re-enumeration. To roll back, remove the overlay and RX variable, restore the original TX mapping and recreate the core. This experimental manual overlay does not yet include setup.sh provisioning or dashboard HID selection.

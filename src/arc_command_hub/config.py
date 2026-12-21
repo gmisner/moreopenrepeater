@@ -29,6 +29,8 @@ class HubSettings:
     # Separate-process lab: file-backed public JWKS + issuer/audience (signing key stays with harness).
     signaling_audience: str | None = None
     signaling_jwks_path: str | None = None
+    # Lab mock site-session freshness (#604): revisioned JSON control file only.
+    site_session_control_file: str | None = None
 
 
 def _split_sites(raw: str) -> tuple[str, ...]:
@@ -87,4 +89,7 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> HubSettings:
         signaling_tls_ca_certs=ca,
         signaling_audience=audience,
         signaling_jwks_path=jwks_path,
+        site_session_control_file=(
+            (env.get("MOREOPENREPEATER_ARC_COMMAND_HUB_SITE_SESSION_FILE") or "").strip() or None
+        ),
     )

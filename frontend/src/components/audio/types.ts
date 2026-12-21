@@ -37,6 +37,9 @@ export type EngineStatus = {
   input_overflows: number;
   output_underflows: number;
   hardware_ptt: string | null;
+  split_cm108?: boolean;
+  rx_cm108_path?: string | null;
+  tx_cm108_path?: string | null;
 };
 
 /** Offline WAV / live RX capture score from /api/audio/score and record-score. */

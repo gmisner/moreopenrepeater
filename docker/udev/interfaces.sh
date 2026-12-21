@@ -58,7 +58,9 @@ case "${1:-}" in
     case "$kind" in
       link) who="the link radio's"; name="moreopenrepeater-link"; mark="MOREOPENREPEATER_LINK"; flag="--link-radio" ;;
       packet) who="the Winlink packet radio's"; name="moreopenrepeater-packet"; mark="MOREOPENREPEATER_PACKET"; flag="--packet-radio" ;;
-      *) echo "interfaces: rule's kind is link or packet, not '$kind'" >&2; exit 2 ;;
+      rx) who="the primary receiver's"; name="mor-repeater-rx"; mark="MOREOPENREPEATER_RX"; flag="--split-repeater" ;;
+      tx) who="the primary transmitter's"; name="mor-repeater-tx"; mark="MOREOPENREPEATER_TX"; flag="--split-repeater" ;;
+      *) echo "interfaces: unsupported rule kind '$kind'" >&2; exit 2 ;;
     esac
     case "$id" in
       port:*)
@@ -83,7 +85,7 @@ SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0d8c", $match, GROUP="audio", MODE="0660"
 RULES
     ;;
   *)
-    echo "usage: interfaces.sh list | rule ID [link|packet]" >&2
+    echo "usage: interfaces.sh list | rule ID [link|packet|rx|tx]" >&2
     exit 2
     ;;
 esac

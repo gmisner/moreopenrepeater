@@ -29,6 +29,7 @@
 #   --packet-radio ID the Winlink packet radio's own USB interface, if it is a CM108 or an AIOC (same ID as --link-radio). It
 #                     is named /dev/moreopenrepeater-packet and kept out of the repeater's /dev/moreopenrepeater-ptt name, which
 #                     it could otherwise take after a reboot or a replug. Needed for any second CM108 or AIOC, PTT used or not.
+#   --split-repeater RX_ID TX_ID  provision separate primary repeater AIOC/CM108 devices (stop core first).
 #   --list-interfaces show the AIOC and CM108 interfaces plugged in, with the ID for each, and stop
 #   --protect-sd      keep the log collector's history in memory (compose.protect-sd.yaml), so it does not write to the SD card
 #   --no-protect-sd   turn that off again
@@ -61,6 +62,8 @@ GPIO=0
 SERIALS=""
 LINK_ID=""
 PACKET_ID=""
+SPLIT_RX_ID=""
+SPLIT_TX_ID=""
 PROTECT_SD=""
 HOST_NETWORK=""
 LIST_INTERFACES=0
@@ -80,6 +83,7 @@ while [ $# -gt 0 ]; do
     --serial) [ -n "${2:-}" ] || { echo "setup: --serial needs the device, for example --serial /dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A1B2C3-if00-port0" >&2; exit 2; }; SERIALS="$SERIALS $2"; shift ;;
     --link-radio) [ -n "${2:-}" ] || { echo "setup: --link-radio needs the interface's serial number (./setup.sh --list-interfaces shows it), or port:1-1.3" >&2; exit 2; }; LINK_ID="$2"; shift ;;
     --packet-radio) [ -n "${2:-}" ] || { echo "setup: --packet-radio needs the interface's serial number (./setup.sh --list-interfaces shows it), or port:1-1.3" >&2; exit 2; }; PACKET_ID="$2"; shift ;;
+    --split-repeater) [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "setup: --split-repeater needs RX_ID TX_ID" >&2; exit 2; }; SPLIT_RX_ID="$2"; SPLIT_TX_ID="$3"; shift 2 ;;
     --protect-sd) PROTECT_SD=on ;;
     --no-protect-sd) PROTECT_SD=off ;;
     --host-network) HOST_NETWORK=on ;;
@@ -87,7 +91,7 @@ while [ $# -gt 0 ]; do
     --list-interfaces) LIST_INTERFACES=1 ;;
     --registry) REGISTRY=1 ;;
     --no-start) START=0 ;;
-    -h|--help) sed -n '2,41p' "$HERE/setup.sh" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,42p' "$HERE/setup.sh" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "setup: unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -343,7 +347,7 @@ if [ "$UDEV" = 1 ]; then
   sudo udevadm trigger --subsystem-match=hidraw --action=add
 fi
 PTT="$(value .env MOR_PTT_HIDRAW)"
-if [ ! -e "${PTT:-/dev/moreopenrepeater-ptt}" ]; then
+if [ -z "$SPLIT_RX_ID" ] && [ ! -e "${PTT:-/dev/moreopenrepeater-ptt}" ]; then
   say ""
   say "  NOTE: ${PTT:-/dev/moreopenrepeater-ptt} does not exist, and the core will not start without it."
   say "  Plug in the PTT interface (AIOC or CM108) and install the rule that names it:  ./setup.sh --udev"
@@ -406,6 +410,37 @@ disable_compose_file() {
 plain_path() { # the characters that survive an .env file and a compose file
   case "$1" in *[!A-Za-z0-9._/+@:-]*) return 1 ;; esac
 }
+
+# Explicit split repeater provisioning. Stop the core before changing physical roles.
+if [ -n "$SPLIT_RX_ID" ]; then
+  [ "$SPLIT_RX_ID" != "$SPLIT_TX_ID" ] || die "--split-repeater: RX and TX IDs must differ."
+  for role_id in "$LINK_ID" "$PACKET_ID" "$(value .env MOR_LINK_RADIO_ID)" "$(value .env MOR_PACKET_RADIO_ID)"; do
+    [ -z "$role_id" ] || { [ "$role_id" != "$SPLIT_RX_ID" ] && [ "$role_id" != "$SPLIT_TX_ID" ]; } || die "--split-repeater: an ID is already reserved for a link or packet radio."
+  done
+  # Generate both rules before installing either. The caller must stop the core.
+  rx_rule="$(sh udev/interfaces.sh rule "$SPLIT_RX_ID" rx)" || exit 2
+  tx_rule="$(sh udev/interfaces.sh rule "$SPLIT_TX_ID" tx)" || exit 2
+  printf '%s\n' "$rx_rule" > split-rx-rule.tmp
+  printf '%s\n' "$tx_rule" > split-tx-rule.tmp
+  as_root cp split-rx-rule.tmp "$RULES_DIR/60-moreopenrepeater-rx.rules"
+  as_root cp split-tx-rule.tmp "$RULES_DIR/60-moreopenrepeater-tx.rules"
+  as_root cp udev/61-moreopenrepeater-ptt.rules "$RULES_DIR/"
+  rm -f split-rx-rule.tmp split-tx-rule.tmp
+  as_root udevadm control --reload-rules
+  as_root udevadm trigger --subsystem-match=hidraw --action=add
+  as_root udevadm settle
+  RX_NAME="$DEV/mor-repeater-rx"
+  TX_NAME="$DEV/mor-repeater-tx"
+  [ -c "$RX_NAME" ] && [ -c "$TX_NAME" ] || die "--split-repeater: both device aliases must exist."
+  [ "$(stat -Lc '%t:%T' "$RX_NAME")" != "$(stat -Lc '%t:%T' "$TX_NAME")" ] || die "--split-repeater: aliases resolve to the same device."
+  force_value .env MOR_RX_HIDRAW "$RX_NAME"
+  force_value .env MOR_PTT_HIDRAW "$TX_NAME"
+  force_value .env MOR_SPLIT_RX_ID "$SPLIT_RX_ID"
+  force_value .env MOR_SPLIT_TX_ID "$SPLIT_TX_ID"
+  enable_compose_file compose.split-repeater.yaml
+  say "  configured separate primary RX and TX interfaces; verify RF wiring before starting the core."
+  START=0
+fi
 
 # --- the shipped overlays: --protect-sd and --host-network -------------------------------------------------------------
 
@@ -576,6 +611,15 @@ if compose_file_enabled compose.serial.yaml; then
   for dev in $(value .env MOR_SERIAL_DEVICES); do
     [ -c "$dev" ] || mapped_device_missing "the serial port" "$dev" "Plug the adapter in, or take it out of MOR_SERIAL_DEVICES in .env and run ./setup.sh again."
   done
+fi
+if compose_file_enabled compose.split-repeater.yaml; then
+  RX_NAME="$(value .env MOR_RX_HIDRAW)"
+  TX_NAME="$(value .env MOR_PTT_HIDRAW)"
+  [ -c "$RX_NAME" ] || mapped_device_missing "the primary RX interface" "$RX_NAME" "Reconnect the RX AIOC."
+  [ -c "$TX_NAME" ] || mapped_device_missing "the primary TX interface" "$TX_NAME" "Reconnect the TX AIOC."
+  if [ -c "$RX_NAME" ] && [ -c "$TX_NAME" ]; then
+    [ "$(stat -Lc '%t:%T' "$RX_NAME")" != "$(stat -Lc '%t:%T' "$TX_NAME")" ] || die "primary RX and TX aliases resolve to the same device."
+  fi
 fi
 if compose_file_enabled compose.link-radio.yaml; then
   LINK="$(value .env MOR_LINK_HIDRAW)"

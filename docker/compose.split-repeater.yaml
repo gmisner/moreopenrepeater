@@ -1,0 +1,8 @@
+# Optional split primary repeater. Both host paths must be unique persistent udev aliases.
+# Set MOR_PTT_HIDRAW to the dedicated TX alias in .env; never use the generic PTT alias.
+services:
+  core:
+    devices:
+      - ${MOR_RX_HIDRAW:?Set MOR_RX_HIDRAW to the dedicated RX device alias}:${MOR_RX_HIDRAW:?Set MOR_RX_HIDRAW to the dedicated RX device alias}
+    environment:
+      MOREOPENREPEATER_RX_CM108_HIDRAW: ${MOR_RX_HIDRAW:?Set MOR_RX_HIDRAW to the dedicated RX device alias}

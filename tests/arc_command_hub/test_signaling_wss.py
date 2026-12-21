@@ -32,7 +32,15 @@ from arc_command_hub.signaling_wss import (
     load_wss_ssl_context,
     validate_signaling_bind,
 )
-from contracts.arc_command_client import HubWelcome, SessionLeaseGrant, TxDecision, TxStatus
+from contracts.arc_command_client import (
+    ClientCodec,
+    HubWelcome,
+    MediaNegotiateAnswer,
+    SessionLeaseDenied,
+    SessionLeaseGrant,
+    TxDecision,
+    TxStatus,
+)
 
 FIXTURES = Path(__file__).resolve().parents[1] / "contracts" / "fixtures"
 NOW = datetime(2026, 12, 14, 20, 1, 0, tzinfo=timezone.utc)
@@ -93,6 +101,31 @@ def _tx(lease_token: str, **overrides) -> dict:
     payload = _load("arc_command_tx_request.json")
     payload["lease_token"] = lease_token
     payload.update(overrides)
+    return payload
+
+
+def _media_negotiate(lease_token: str, **overrides) -> dict:
+    offer = {
+        "codecs": [ClientCodec.OPUS_NB.value],
+        "frame_ms": 20,
+        "media_transport": "webrtc.rtp.srtp.opus",
+    }
+    payload = {
+        "kind": "media.negotiate",
+        "header": {
+            "schema_version": 1,
+            "message_id": "medianeg00112233445566778899ab",
+            "emitted_at": "2026-12-14T20:01:00Z",
+            "boot_id": "sessboot0000000000000000000001",
+            "seq": 14,
+            "source": {"module": "arc-cmd-client", "version": "0.0.0-draft"},
+        },
+        "lease_token": lease_token,
+        "offer": offer,
+    }
+    payload.update(overrides)
+    if "offer" in overrides and isinstance(overrides["offer"], dict):
+        payload["offer"] = {**offer, **overrides["offer"]}
     return payload
 
 
@@ -259,6 +292,59 @@ def test_rejected_admission_expired_token():
                 async with connect(uri, additional_headers={"Authorization": f"Bearer {expired}"}):
                     pass
             assert ei.value.response.status_code == 401
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_socket_level_media_negotiate_after_lease():
+    async def _run() -> None:
+        server = await _start_ws_server(now_fn=lambda: NOW)
+        uri = f"ws://127.0.0.1:{server.bound_port}/signaling"
+        headers = {"Authorization": f"Bearer {_token()}"}
+        try:
+            async with connect(uri, additional_headers=headers) as ws:
+                await ws.send(json.dumps(_hello()))
+                welcome = HubWelcome.model_validate(json.loads(await asyncio.wait_for(ws.recv(), timeout=2)))
+                assert "webrtc.media.stub" in welcome.capabilities
+                grant = SessionLeaseGrant.model_validate(json.loads(await asyncio.wait_for(ws.recv(), timeout=2)))
+                await ws.send(json.dumps(_media_negotiate(grant.lease_token)))
+                answer = MediaNegotiateAnswer.model_validate(
+                    json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+                )
+                assert answer.header.request_id == "medianeg00112233445566778899ab"
+                assert answer.profile.codec is ClientCodec.OPUS_NB
+                sessions = server.active_session_ids()
+                hub = server.hub_for_session(sessions[0])
+                assert hub is not None
+                assert not hub.tx_grant_valid("nonexistent-grant")
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_socket_level_media_negotiate_rejects_quic_reserved():
+    async def _run() -> None:
+        server = await _start_ws_server(now_fn=lambda: NOW)
+        uri = f"ws://127.0.0.1:{server.bound_port}/signaling"
+        headers = {"Authorization": f"Bearer {_token()}"}
+        try:
+            async with connect(uri, additional_headers=headers) as ws:
+                await ws.send(json.dumps(_hello()))
+                _ = await ws.recv()
+                grant = SessionLeaseGrant.model_validate(json.loads(await ws.recv()))
+                await ws.send(
+                    json.dumps(
+                        _media_negotiate(
+                            grant.lease_token,
+                            offer={"codecs": [ClientCodec.OPUS_NB.value], "media_transport": "quic.reserved"},
+                        )
+                    )
+                )
+                denied = SessionLeaseDenied.model_validate(json.loads(await asyncio.wait_for(ws.recv(), timeout=2)))
+                assert denied.error.code == "media.transport_rejected"
         finally:
             await server.stop()
 

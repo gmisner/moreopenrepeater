@@ -22,6 +22,8 @@ from contracts.arc_command_client import (
     HubWelcome,
     LeaseRegistry,
     LeaseScope,
+    MediaNegotiate,
+    MediaNegotiateAnswer,
     MediaTransport,
     ProtocolVersion,
     ReplayGuard,
@@ -190,6 +192,8 @@ class CommandHub:
         if isinstance(msg, DirectorySubscribe):
             snap = self._handle_directory_subscribe(msg)
             return [snap.model_dump(mode="json")]
+        if isinstance(msg, MediaNegotiate):
+            return [out.model_dump(mode="json") for out in self._handle_media_negotiate(msg)]
         raise ValueError(f"unsupported inbound kind for hub scaffold: {msg.kind}")
 
     def _handle_hello(self, hello: ClientHello) -> list[HubWelcome | SessionLeaseGrant | SessionLeaseDenied]:
@@ -336,6 +340,63 @@ class CommandHub:
     def _directory_catalog_rows(self) -> list:
         now = self._now()
         return lab_channel_catalog(site_ids=self.sites.site_ids, hub_id=self.hub_id, now=now)
+
+    def _matching_session_lease_valid(self, token: str) -> bool:
+        if self._lease_token is None or token != self._lease_token:
+            return False
+        now = self._now()
+        for scope in (LeaseScope.MONITOR, LeaseScope.DIRECTORY_READ, LeaseScope.PTT_REQUEST):
+            if self._leases.validate(token, scope, now):
+                return True
+        return False
+
+    def _handle_media_negotiate(
+        self, negotiate: MediaNegotiate
+    ) -> list[MediaNegotiateAnswer | SessionLeaseDenied]:
+        """Stub media profile only — no WebRTC, SDP, ICE, or live audio (#602)."""
+        request_id = negotiate.header.message_id
+        if not self._matching_session_lease_valid(negotiate.lease_token):
+            return [
+                SessionLeaseDenied(
+                    header=self._header(request_id=request_id),
+                    error=StructuredError(
+                        code="lease.invalid",
+                        message="Lease is missing, expired, or does not match this session.",
+                        retryable=True,
+                        retry_after_s=5.0,
+                    ),
+                )
+            ]
+        if negotiate.offer.media_transport is MediaTransport.QUIC_RESERVED:
+            return [
+                SessionLeaseDenied(
+                    header=self._header(request_id=request_id),
+                    error=StructuredError(
+                        code="media.transport_rejected",
+                        message="quic.reserved is not negotiated in protocol v0.1.",
+                        retryable=False,
+                    ),
+                )
+            ]
+        try:
+            profile = negotiate_media(negotiate.offer, self.preferred_codecs)
+        except ValueError:
+            return [
+                SessionLeaseDenied(
+                    header=self._header(request_id=request_id),
+                    error=StructuredError(
+                        code="media.no_codec_overlap",
+                        message="No overlapping Opus codec with hub preferences.",
+                        retryable=False,
+                    ),
+                )
+            ]
+        return [
+            MediaNegotiateAnswer(
+                header=self._header(request_id=request_id),
+                profile=profile,
+            )
+        ]
 
     def _handle_directory_subscribe(self, sub: DirectorySubscribe) -> DirectorySnapshot:
         principal = self._admitted

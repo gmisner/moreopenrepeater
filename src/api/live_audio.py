@@ -24,6 +24,9 @@ import asyncio
 import collections
 import dataclasses
 import logging
+import os
+import stat
+from pathlib import Path
 import subprocess
 import threading
 import time
@@ -147,13 +150,95 @@ def cm108_from_env(env: dict, find: Callable[[], list[dict]] = find_interfaces) 
     return _unkeyed(CM108Interface(device, find=find, stable_id=found[0].get("stable_id")))
 
 
+def _explicit_cm108_identity(path: str, find: Callable[[], list[dict]]) -> str:
+    """Resolve a native symlink or a Docker device alias to exactly one USB identity."""
+    device = os.stat(path)
+    if not stat.S_ISCHR(device.st_mode):
+        raise ValueError(f"{path} is not a character device")
+    number = f"{os.major(device.st_rdev)}:{os.minor(device.st_rdev)}"
+    matches = []
+    for entry in find():
+        try:
+            sys_number = (Path("/sys/class/hidraw") / Path(entry["path"]).name / "dev").read_text().strip()
+        except OSError:
+            continue
+        if sys_number == number:
+            matches.append(entry)
+    if len(matches) != 1 or not matches[0].get("stable_id"):
+        raise ValueError(f"cannot uniquely identify CM108/AIOC at {path}")
+    identity = matches[0]["stable_id"]
+    if sum(entry.get("stable_id") == identity for entry in find()) != 1:
+        raise ValueError(f"ambiguous CM108/AIOC USB identity at {path}")
+    return identity
+
+
+def primary_cm108_from_env(
+    env: dict, find: Callable[[], list[dict]] = find_interfaces,
+) -> tuple[Optional[CM108Interface], Optional[CM108Interface]]:
+    """Return TX and optional dedicated RX. Explicit split mode never auto-selects."""
+    rx_path = env.get("MOREOPENREPEATER_RX_CM108_HIDRAW", "").strip()
+    if not rx_path:
+        return cm108_from_env(env, find), None
+    tx_path = env.get("MOREOPENREPEATER_CM108_HIDRAW", "").strip()
+    if not tx_path.startswith("/") or not rx_path.startswith("/"):
+        raise ValueError("split CM108 mode requires explicit RX and TX device paths")
+    tx_id = _explicit_cm108_identity(tx_path, find)
+    rx_id = _explicit_cm108_identity(rx_path, find)
+    if tx_id == rx_id:
+        raise ValueError("primary RX and TX must use different CM108/AIOC devices")
+    link_path = env.get("MOREOPENREPEATER_LINK_CM108_HIDRAW", "off").strip()
+    if link_path not in ("", "off"):
+        if not link_path.startswith("/"):
+            raise ValueError("split CM108 mode requires an explicit link device or off")
+        if _explicit_cm108_identity(link_path, find) in (rx_id, tx_id):
+            raise ValueError("link CM108 cannot share either primary repeater interface")
+
+    def open_role(path: str, identity: str) -> CM108Interface:
+        def checked_open(candidate: str):
+            if _explicit_cm108_identity(candidate, find) != identity:
+                raise OSError("CM108/AIOC identity changed; refusing to open")
+            return LinuxHidrawDevice(candidate)
+
+        def role_find():
+            # Only reopen the explicitly mapped role, never another hidraw node.
+            try:
+                if _explicit_cm108_identity(path, find) == identity:
+                    return [{"path": path, "stable_id": identity}]
+            except (OSError, ValueError):
+                pass
+            return []
+
+        def safe_open(candidate: str):
+            try:
+                return checked_open(candidate)
+            except ValueError as error:
+                raise OSError(str(error)) from error
+
+        return CM108Interface(safe_open(path), find=role_find, open_device=safe_open, stable_id=identity)
+
+    tx = open_role(tx_path, tx_id)
+    try:
+        tx.set_ptt(False)
+        rx = open_role(rx_path, rx_id)
+        try:
+            rx.set_ptt(False)
+        except Exception:
+            rx.device.close()
+            raise
+    except Exception:
+        tx.device.close()
+        raise
+    return tx, rx
+
+
 def link_cm108_from_env(
     env: dict, repeater: Optional[CM108Interface], find: Callable[[], list[dict]] = find_interfaces
 ) -> Optional[CM108Interface]:
     """The link radio's CM108 (api.link_radio). `MOREOPENREPEATER_LINK_CM108_HIDRAW`:
     a /dev/hidrawN path, "off", or "auto" (the default) for the first one
     plugged in that the repeater isn't using."""
-    setting = env.get("MOREOPENREPEATER_LINK_CM108_HIDRAW", "").strip() or "auto"
+    default = "off" if env.get("MOREOPENREPEATER_RX_CM108_HIDRAW", "").strip() else "auto"
+    setting = env.get("MOREOPENREPEATER_LINK_CM108_HIDRAW", "").strip() or default
     if setting == "off":
         return None
     if setting == "auto":
@@ -712,6 +797,9 @@ class LiveAudio:
 
     def _open_engine(self, config: RepeaterConfig, *, recovering: bool) -> None:
         cos_source = config.cos_source
+        if config.ptt_output == "cm108" and self._rx_cm108 is not self._cm108 and self._cm108 is None:
+            self.error = "Split CM108 TX interface is unavailable"
+            return
         if cos_source == "cm108" and self._rx_cm108 is None:
             self.error = "COS source is CM108, but no CM108 interface was found when the service started"
             return

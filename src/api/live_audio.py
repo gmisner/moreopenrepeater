@@ -49,7 +49,7 @@ from playout.renderer import RECORDING_PREFIX, ClipRenderer, UnknownClipError
 from playout.tts import TTSError
 
 from .audio_diagnostics_store import AudioDiagnosticsStore
-from .audio_devices import resolve_audio_device
+from .audio_devices import list_audio_devices, resolve_audio_device
 from .boards import run_amixer
 from .host_hardware import header_pin_reason, serial_port_reason
 from .mixer import apply_saved_levels
@@ -196,7 +196,6 @@ def _open_explicit_cm108(path: str, identity: str, find: Callable[[], list[dict]
     return CM108Interface(safe_open(path), find=role_find, open_device=safe_open, stable_id=identity)
 
 
-
 def primary_cm108_from_env(
     env: dict, find: Callable[[], list[dict]] = find_interfaces,
 ) -> tuple[Optional[CM108Interface], Optional[CM108Interface]]:
@@ -217,7 +216,6 @@ def primary_cm108_from_env(
             raise ValueError("split CM108 mode requires an explicit link device or off")
         if _explicit_cm108_identity(link_path, find) in (rx_id, tx_id):
             raise ValueError("link CM108 cannot share either primary repeater interface")
-
 
     tx = _open_explicit_cm108(tx_path, tx_id, find)
     try:
@@ -880,8 +878,26 @@ class LiveAudio:
         processor.set_arc_dmr_gw(self._arc_dmr_gw)
         processor.set_arc_echolink(self._arc_echolink)
         processor.on_opening = self._on_opening
-        input_device = resolve_audio_device(config.audio_input_device or None)
-        output_device = resolve_audio_device(config.audio_output_device or None)
+        if self._rx_cm108 is not self._cm108:
+            # For real split devices, bind capture/playback by USB identity rather
+            # than a cached PortAudio name that may now belong to the other AIOC.
+            rx_id = getattr(self._rx_cm108, "_preferred_id", None)
+            tx_id = getattr(self._cm108, "_preferred_id", None)
+            if rx_id and tx_id:
+                devices = list_audio_devices()
+                def role_audio(identity, channels):
+                    matches = [d["name"] for d in devices if d.get("stable_id") == identity and d.get(channels, 0) > 0]
+                    if len(matches) != 1:
+                        raise ValueError(f"split AIOC: expected one {channels} audio device for {identity}")
+                    return matches[0]
+                input_device = role_audio(rx_id, "inputs")
+                output_device = role_audio(tx_id, "outputs")
+            else:
+                input_device = resolve_audio_device(config.audio_input_device or None)
+                output_device = resolve_audio_device(config.audio_output_device or None)
+        else:
+            input_device = resolve_audio_device(config.audio_input_device or None)
+            output_device = resolve_audio_device(config.audio_output_device or None)
         self._generation += 1
         generation = self._generation
         engine = self._engine_factory(

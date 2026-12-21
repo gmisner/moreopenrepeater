@@ -542,6 +542,7 @@ keeps its readable text line in the log file exactly as before:
 | `audio.tap_failed` | error | `failures`; `error_code` `audio.tap`. The audio observer (the level meters and monitor) raised. The block was processed and keyed as normal; this logs the first failure and then one in 500 |
 | `audio.block_failed` | error | `target` (`engine` or `monitor`), `exception`; `error_code` `audio.process`. One block of audio failed to process and the worker carried on |
 | `cos.read_failed` | error | `target` (`engine` or `monitor`), `exception`; `error_code` `cos.hardware` |
+| `cos.rx_interface_lost`, `cos.rx_interface_restored` | error, info | `target` (`engine`): a split primary repeater's receive interface (docs/two-aioc-repeater.md) could not be read and COS is treated as closed, or is being read again; the first logs once, not once per poll, with `error_code` `cos.hardware` |
 | `station_id.replayed` | info | none: audio came back and the station ID that was cut off goes out again |
 | `station_id.cw_fallback`, `station_id.empty` | warning | none; `error_code` `station_id.no_voice` (no voice clip or speech, so CW) or `station_id.empty` (no callsign set) |
 | `usrp.unkey_missing` | warning | `service` (`allstar` or `dmr`); `error_code` `usrp.no_unkey`. The far end keyed up and never unkeyed, so the core unkeyed it |

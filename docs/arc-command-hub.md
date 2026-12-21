@@ -22,7 +22,24 @@ must keep autonomous repeating.
 | Signaling | **WSS** JSON (**ARC Command protocol v0.1**) | `LabSignalingServer` → per-connection `CommandHub.terminate()`; Bearer at upgrade (ADR 0019) |
 | Handset media | WebRTC DTLS-SRTP Opus | Stub capability only; Pi benchmarks `#529` before production |
 | Hub ↔ site | Site API TLS (± mTLS) | Mock site-session ages only; no live site sockets |
-| Management | HTTP `/health`, `/metrics`, `/manifest` | Stdlib `ModuleHttpServer` — **not** FastAPI |
+| Management | HTTP `/health`, `/metrics`, `/manifest`; HTTPS discovery `#603` | Stdlib `ModuleHttpServer` — **not** FastAPI |
+
+### HTTPS discovery (#603)
+
+`GET /.well-known/arc-command-hub.json` returns read-only metadata: `hub_id`,
+`signaling_url`, `oidc_issuer`, `resource_audience`, and `auth_policy` (matches
+`hub.welcome`). No JWKS paths, secrets, or IdP endpoints.
+
+| Mode | Requirements |
+| --- | --- |
+| Networked lab | `MOREOPENREPEATER_ARC_COMMAND_HUB_MANAGEMENT_TLS_CERT` + `_KEY` |
+| Loopback tests | `MOREOPENREPEATER_ARC_COMMAND_HUB_MANAGEMENT_CLEAR_HTTP=1` on `127.0.0.1` |
+
+Discovery is **fail-closed** unless lab signaling is running. Configure issuer,
+audience, and a validated signaling URL via OIDC env vars and either
+`MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_PUBLIC_URL` or `…_PUBLIC_HOST` plus
+the live listener port (no bind-address fallback). Clear `ws://` URLs only with
+loopback opt-in (`SIGNALING_CLEAR_WS=1`).
 
 ### Lab signaling (#591)
 

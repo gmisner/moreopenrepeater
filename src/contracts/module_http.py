@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import socket
 import socketserver
+import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Callable, Optional
@@ -20,9 +21,30 @@ from .metrics import Metrics
 from .status import ModuleStatus
 
 MAX_BODY = 16 * 1024
+SSL_HANDSHAKE_TIMEOUT_S = 10.0
 
 
-class _ModuleHttpServer(socketserver.ThreadingMixIn, HTTPServer):
+class _TlsHandshakeThreadingMixIn:
+    """Perform TLS handshakes in the worker thread, not on the accept path."""
+
+    ssl_context: ssl.SSLContext | None = None
+    ssl_handshake_timeout_s: float = SSL_HANDSHAKE_TIMEOUT_S
+
+    def process_request_thread(self, request: socket.socket, client_address: tuple[str, int]) -> None:
+        if self.ssl_context is not None:
+            try:
+                request.settimeout(self.ssl_handshake_timeout_s)
+                request = self.ssl_context.wrap_socket(request, server_side=True)
+            except (TimeoutError, ssl.SSLError, OSError):
+                try:
+                    request.close()
+                except OSError:
+                    pass
+                return
+        super().process_request_thread(request, client_address)
+
+
+class _ModuleHttpServer(_TlsHandshakeThreadingMixIn, socketserver.ThreadingMixIn, HTTPServer):
     """Threading HTTP server that does not call ``getfqdn`` on bind.
 
     ``HTTPServer.server_bind`` resolves the listen host through DNS; that can
@@ -60,8 +82,10 @@ class ModuleHttpServer:
         hang_health: Callable[[], bool] | None = None,
         status: Callable[[], ModuleStatus] | None = None,
         on_post: Callable[[str, bytes], tuple[int, str, bytes]] | None = None,
+        on_get: Callable[[str], tuple[int, str, bytes] | None] | None = None,
         config_get: Callable[[], bytes] | None = None,
         config_post: Callable[[bytes], tuple[int, str, bytes]] | None = None,
+        ssl_context: ssl.SSLContext | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -71,8 +95,10 @@ class ModuleHttpServer:
         self._hang_health = hang_health or (lambda: False)
         self._status = status
         self._on_post = on_post
+        self._on_get = on_get
         self._config_get = config_get
         self._config_post = config_post
+        self._ssl_context = ssl_context
         self._httpd: Optional[_ModuleHttpServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -115,6 +141,12 @@ class ModuleHttpServer:
                     body = owner._config_get()
                     self._send(200, "application/json", body)
                     return
+                if owner._on_get is not None:
+                    extra = owner._on_get(path)
+                    if extra is not None:
+                        status, content_type, body = extra
+                        self._send(status, content_type, body)
+                        return
                 self._send(404, "application/json", b'{"error":"not_found"}')
 
             def do_POST(self) -> None:  # noqa: N802
@@ -159,6 +191,8 @@ class ModuleHttpServer:
                 return
 
         self._httpd = _ModuleHttpServer((self.host, self.port), Handler)
+        if self._ssl_context is not None:
+            self._httpd.ssl_context = self._ssl_context
         self._thread = threading.Thread(target=self._httpd.serve_forever, name="module-http", daemon=True)
         self._thread.start()
 

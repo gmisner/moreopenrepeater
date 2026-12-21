@@ -451,8 +451,8 @@ class LiveAudio:
             "ptt_error": (engine.ptt_error if engine else None) or self._stopped_ptt_error,
             "retry_in_seconds": max(0.0, retry_at - self._monotonic()) if retry_at is not None else None,
             "lost_for_seconds": self._monotonic() - lost_at if lost_at is not None else None,
-            "input_device": config.audio_input_device,
-            "output_device": config.audio_output_device,
+            "input_device": engine._input_device if engine else config.audio_input_device,
+            "output_device": engine._output_device if engine else config.audio_output_device,
             "sample_rate": self._renderer.sample_rate,
             "device_sample_rate": engine.device_sample_rate if engine else None,
             "rx_level_db": processor.rx_level_db if processor else -120.0,
@@ -621,7 +621,7 @@ class LiveAudio:
         try:
             engine.release_ptt()
             self._stop_engine()
-            device = resolve_audio_device(config.audio_input_device or None) or None
+            device, _ = self._resolve_primary_audio(config)
             future = asyncio.get_running_loop().run_in_executor(
                 None, self._capture_input, device, seconds, self._renderer.sample_rate
             )
@@ -815,6 +815,21 @@ class LiveAudio:
                 self._retry_started_at = self._monotonic()
                 self._schedule_reopen()
 
+    def _resolve_primary_audio(self, config: RepeaterConfig) -> tuple[Optional[str], Optional[str]]:
+        rx_id = getattr(self._rx_cm108, "_preferred_id", None)
+        tx_id = getattr(self._cm108, "_preferred_id", None)
+        if self._rx_cm108 is not self._cm108 and rx_id and tx_id:
+            devices = list_audio_devices()
+
+            def role_audio(identity: str, channels: str) -> str:
+                matches = [d["name"] for d in devices if d.get("stable_id") == identity and d.get(channels, 0) > 0]
+                if len(matches) != 1:
+                    raise ValueError(f"split AIOC: expected one {channels} audio device for {identity}")
+                return matches[0]
+
+            return role_audio(rx_id, "inputs"), role_audio(tx_id, "outputs")
+        return resolve_audio_device(config.audio_input_device or None), resolve_audio_device(config.audio_output_device or None)
+
     def _open_engine(self, config: RepeaterConfig, *, recovering: bool) -> None:
         cos_source = config.cos_source
         if config.ptt_output == "cm108" and self._rx_cm108 is not self._cm108 and self._cm108 is None:
@@ -878,26 +893,7 @@ class LiveAudio:
         processor.set_arc_dmr_gw(self._arc_dmr_gw)
         processor.set_arc_echolink(self._arc_echolink)
         processor.on_opening = self._on_opening
-        if self._rx_cm108 is not self._cm108:
-            # For real split devices, bind capture/playback by USB identity rather
-            # than a cached PortAudio name that may now belong to the other AIOC.
-            rx_id = getattr(self._rx_cm108, "_preferred_id", None)
-            tx_id = getattr(self._cm108, "_preferred_id", None)
-            if rx_id and tx_id:
-                devices = list_audio_devices()
-                def role_audio(identity, channels):
-                    matches = [d["name"] for d in devices if d.get("stable_id") == identity and d.get(channels, 0) > 0]
-                    if len(matches) != 1:
-                        raise ValueError(f"split AIOC: expected one {channels} audio device for {identity}")
-                    return matches[0]
-                input_device = role_audio(rx_id, "inputs")
-                output_device = role_audio(tx_id, "outputs")
-            else:
-                input_device = resolve_audio_device(config.audio_input_device or None)
-                output_device = resolve_audio_device(config.audio_output_device or None)
-        else:
-            input_device = resolve_audio_device(config.audio_input_device or None)
-            output_device = resolve_audio_device(config.audio_output_device or None)
+        input_device, output_device = self._resolve_primary_audio(config)
         self._generation += 1
         generation = self._generation
         engine = self._engine_factory(
@@ -919,7 +915,8 @@ class LiveAudio:
                 self._stopped_ptt_error = engine.ptt_error
                 raise RuntimeError(engine.ptt_error)
             self._stopped_ptt_error = None
-        apply_saved_levels(config, self._run_mixer, sides=("input", "output"))
+        mixer_config = dataclasses.replace(config, audio_input_device=input_device or "", audio_output_device=output_device or "")
+        apply_saved_levels(mixer_config, self._run_mixer, sides=("input", "output"))
         try:
             engine.start()
         except Exception:

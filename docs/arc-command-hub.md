@@ -39,7 +39,7 @@ handset lab client
 - **WSS** is the networked lab default (`MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING=1` plus TLS cert/key env vars).
 - **Clear WS** requires `MOREOPENREPEATER_ARC_COMMAND_HUB_SIGNALING_CLEAR_WS=1` and a loopback bind host.
 - Each socket owns its own `CommandHub` (leases/principal). Close clears that connection; reconnect needs fresh admission + hello (no restored TX).
-- **Idle auth teardown (ADR 0019 §8):** revocation and token expiry close the affected socket and clear admission/session/TX leases without waiting for a follow-up frame. Unrelated principals stay connected.
+- **Idle auth teardown (ADR 0019 §8):** revocation and token expiry close the affected socket and clear admission/session/TX leases without waiting for a follow-up frame. Unrelated principals stay connected. Revoke fans out to **every** connection for that issuer+subject (multi-tab / multi-device lab sessions). Evidence: `tests/arc_command_hub/test_wss_isolation.py` ([#605](https://github.com/gmisner/moreopenrepeater/issues/605)).
 - Malformed / unsupported frames get a stable WebSocket close (`1003`); replies and logs must not echo client secrets.
 - Media and live site/core integration stay under separate gates.
 
@@ -83,6 +83,7 @@ central MOR cloud. Future multi-hub selection uses `selected_hub_id` on
 | `src/arc_command_hub/management.py` | Management HTTP only |
 | `src/arc_command_hub/main.py` | Optional process entry (`python -m arc_command_hub`) |
 | `tests/arc_command_hub/` | Sim + socket tests (no RF / no media) |
+| `tests/arc_command_hub/test_wss_isolation.py` | Two-principal WSS isolation + revoke fan-out (#605); **not** `tx.busy` contention |
 
 ## Leases (ADR 0018)
 

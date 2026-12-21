@@ -86,6 +86,7 @@ export function RadioInterfaceCard({
   const [editing, setEditing] = useState(false);
   const halfDuplexWarn =
     nodeMode !== "simplex" &&
+    !engineStatus?.split_cm108 &&
     (HALF_DUPLEX_BOARDS.has(boardPreset) ||
       (engine.values.ptt_output === "cm108" && engine.values.cos_source === "vox"));
   const boardName = BOARD_NAMES[boardPreset] ?? (boardPreset || "set up by hand");
@@ -118,6 +119,10 @@ export function RadioInterfaceCard({
         }
         rows={[
           { label: "Board", value: boardName },
+          ...(engineStatus?.split_cm108 ? [
+            { label: "RX control interface", value: engineStatus.rx_cm108_path ?? "Unavailable" },
+            { label: "TX control interface", value: engineStatus.tx_cm108_path ?? "Unavailable" },
+          ] : []),
           { label: "Live audio", value: engine.values.audio_enabled ? "On" : "Off" },
           { label: "Input", value: shortLabel(engine.values.audio_input_device) },
           { label: "Output", value: shortLabel(engine.values.audio_output_device) },
@@ -135,6 +140,11 @@ export function RadioInterfaceCard({
             : []),
         ]}
       >
+        {engineStatus?.split_cm108 ? (
+          <Alert color="blue" title="Separate RX and TX interfaces">
+            The core uses independent deployment-configured HID devices. Use Edit to select the corresponding RX sound input and TX sound output; CM108 COS belongs to RX and CM108 PTT belongs to TX.
+          </Alert>
+        ) : null}
         {halfDuplexWarn ? (
           <Alert color="yellow" title="One radio can’t live-repeat">
             Digirig Lite / HT-style interfaces are half-duplex. Use{" "}

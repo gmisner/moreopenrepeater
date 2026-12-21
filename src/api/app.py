@@ -315,6 +315,7 @@ def create_app(
         auth_dependencies=runtime.auth_dependencies,
         transmit_dependencies=runtime.transmit_dependencies,
         repo_dir=REPO_DIR,
+        live_audio=runtime.live_audio,
     )
 
     timezone_routes.register(app, service=runtime.service, auth_dependencies=runtime.auth_dependencies)

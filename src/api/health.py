@@ -226,6 +226,8 @@ class HealthMonitor:
         link_audio_status: Callable[[], dict] = lambda: {"enabled": False},
         link_cm108_path: Callable[[], Optional[str]] = lambda: None,
         link_cm108_ensure: Callable[[], None] = lambda: None,
+        rx_cm108_path: Callable[[], Optional[str]] = lambda: None,
+        rx_cm108_ensure: Callable[[], None] = lambda: None,
         update_status: Callable[[], Optional[dict]] = lambda: None,
         clock: Callable[[], float] = time.time,
         path_exists: Callable[[str], bool] = os.path.exists,
@@ -239,6 +241,8 @@ class HealthMonitor:
         self._link_audio_status = link_audio_status
         self._link_cm108_path = link_cm108_path
         self._link_cm108_ensure = link_cm108_ensure
+        self._rx_cm108_path = rx_cm108_path
+        self._rx_cm108_ensure = rx_cm108_ensure
         self._update_status = update_status
         self._clock = clock
         self._path_exists = path_exists
@@ -252,6 +256,7 @@ class HealthMonitor:
         self._link_audio_alerted = False
         self._cm108_gone = False
         self._link_cm108_gone = False
+        self._rx_cm108_gone = False
         self.last_unexpected_stop: Optional[dict] = None
 
     def started(self) -> list[Alert]:
@@ -308,6 +313,7 @@ class HealthMonitor:
             + self._audio(now)
             + self._link_audio(now)
             + self._cm108()
+            + self._rx_cm108()
             + self._link_cm108()
             + self._update()
         )
@@ -449,6 +455,20 @@ class HealthMonitor:
             gone=self._cm108_gone,
             kind="cm108",
             label="USB radio interface",
+        )
+        return alerts
+
+    def _rx_cm108(self) -> list[Alert]:
+        """The separate receive interface of a split primary repeater (#613); no path means a shared interface."""
+        try:
+            self._rx_cm108_ensure()
+        except OSError:
+            pass
+        alerts, self._rx_cm108_gone = self._usb_interface(
+            path=self._rx_cm108_path(),
+            gone=self._rx_cm108_gone,
+            kind="rx_cm108",
+            label="receiver USB interface",
         )
         return alerts
 

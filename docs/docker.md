@@ -542,6 +542,7 @@ keeps its readable text line in the log file exactly as before:
 | `audio.tap_failed` | error | `failures`; `error_code` `audio.tap`. The audio observer (the level meters and monitor) raised. The block was processed and keyed as normal; this logs the first failure and then one in 500 |
 | `audio.block_failed` | error | `target` (`engine` or `monitor`), `exception`; `error_code` `audio.process`. One block of audio failed to process and the worker carried on |
 | `cos.read_failed` | error | `target` (`engine` or `monitor`), `exception`; `error_code` `cos.hardware` |
+| `cos.rx_interface_lost`, `cos.rx_interface_restored` | error, info | `target` (`engine`): a split primary repeater's receive interface (docs/two-aioc-repeater.md) could not be read and COS is treated as closed, or is being read again; the first logs once, not once per poll, with `error_code` `cos.hardware` |
 | `station_id.replayed` | info | none: audio came back and the station ID that was cut off goes out again |
 | `station_id.cw_fallback`, `station_id.empty` | warning | none; `error_code` `station_id.no_voice` (no voice clip or speech, so CW) or `station_id.empty` (no callsign set) |
 | `usrp.unkey_missing` | warning | `service` (`allstar` or `dmr`); `error_code` `usrp.no_unkey`. The far end keyed up and never unkeyed, so the core unkeyed it |
@@ -1243,3 +1244,11 @@ own shutdown path releasing the audio device and PTT; nothing here observed the 
 
 Still to measure: the PTT line observed independently when the container stops (it needs a scope or a
 second receiver), and a Pi 4 or 5. Multi-arch publishing and the module containers are later slices.
+
+### Separate primary RX and TX AIOCs (experimental)
+
+A full-duplex repeater with one radio on each of two AIOCs (or CM108s) is set up with `./setup.sh --split-repeater RX_ID TX_ID`
+(core stopped, RF safe). It names the two interfaces `/dev/mor-repeater-rx` and `/dev/mor-repeater-tx`, turns on
+`compose.split-repeater.yaml` and starts nothing; `./setup.sh --no-split-repeater` puts everything back. Each interface is
+found by its USB identity, and the sound card for each side follows it. The steps, the failure behavior and the checks to make
+before going on the air are in [two-aioc-repeater.md](two-aioc-repeater.md).

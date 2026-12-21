@@ -26,6 +26,9 @@ export type EngineStatus = {
   error: string | null;
   ptt_error?: string | null;
   retry_in_seconds?: number | null;
+  /** The sound devices in use. With separate RX and TX interfaces these are the ones the engine opened. */
+  input_device?: string;
+  output_device?: string;
   sample_rate: number;
   device_sample_rate: number | null;
   rx_level_db: number;
@@ -37,6 +40,9 @@ export type EngineStatus = {
   input_overflows: number;
   output_underflows: number;
   hardware_ptt: string | null;
+  split_cm108?: boolean;
+  rx_cm108_path?: string | null;
+  tx_cm108_path?: string | null;
 };
 
 /** Offline WAV / live RX capture score from /api/audio/score and record-score. */

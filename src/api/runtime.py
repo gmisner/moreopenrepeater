@@ -75,7 +75,7 @@ from .links import LinkControl, LinkError
 from .audio_devices import audio_devices_from_core, list_audio_devices, set_cache_path
 from .host_hardware import serial_ports_from_core
 from .audio_diagnostics_store import AudioDiagnosticsStore
-from .live_audio import LiveAudio, cm108_from_env, link_cm108_from_env
+from .live_audio import LiveAudio, primary_cm108_from_env, link_cm108_from_env
 from .log_hub import LogHub, LogShipper
 from .logging_config import configure_logging
 from .mailbox import Mailbox, MailboxStore, is_mailbox_clip
@@ -704,10 +704,12 @@ class AppRuntime:
             dmr = dmr or CoreHardware("dmr", service, asynchronous=True)
         diagnostics_store = AudioDiagnosticsStore(StateStore(DEFAULT_AUDIO_DIAGNOSTICS_COUNTERS_PATH))
         if live_audio is None:
+            cm108, rx_cm108 = primary_cm108_from_env(os.environ)
             live_audio = LiveAudio(
                 service,
                 renderer,
-                cm108=cm108_from_env(os.environ),
+                cm108=cm108,
+                rx_cm108=rx_cm108,
                 recordings=recordings,
                 run_mixer=run_mixer,
                 diagnostics_store=diagnostics_store,
@@ -883,6 +885,8 @@ class AppRuntime:
                     audio_status=lambda: live_audio.status(),
                     cm108_path=lambda: _cm108_path(cm108),
                     cm108_ensure=lambda: _cm108_ensure(cm108),
+                    rx_cm108_path=lambda: _cm108_path(getattr(live_audio, "rx_cm108", None)),
+                    rx_cm108_ensure=lambda: _cm108_ensure(getattr(live_audio, "rx_cm108", None)),
                     link_audio_status=lambda: link_radio.status(),
                     link_cm108_path=lambda: _cm108_path(link_radio.cm108),
                     link_cm108_ensure=lambda: _cm108_ensure(link_radio.cm108),

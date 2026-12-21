@@ -17,6 +17,7 @@ from api.live_audio import (
     _unkeyed,
     cm108_from_env,
     link_cm108_from_env,
+    primary_cm108_from_env,
 )
 from api.service import RepeaterService
 from audio_io.engine import AudioEngine
@@ -125,7 +126,7 @@ class FakeHeader:
         return self.pins[pin]
 
 
-def make_live(config=None, stream=FakeStream, cm108=None, header=None):
+def make_live(config=None, stream=FakeStream, cm108=None, header=None, rx_cm108=None):
     tmp = Path(tempfile.mkdtemp())
     renderer = ClipRenderer(AudioAssetStore(tmp / "audio").path_for, tts=None, sample_rate=RATE)
     clock = {"now": 0.0, "mono": 100.0}
@@ -144,6 +145,7 @@ def make_live(config=None, stream=FakeStream, cm108=None, header=None):
         service,
         renderer,
         cm108=cm108,
+        rx_cm108=rx_cm108,
         engine_factory=engine_factory,
         open_pin=(header or FakeHeader()).open,
         monotonic=lambda: clock["mono"],
@@ -479,6 +481,56 @@ def test_cm108_supplies_cos_and_hardware_ptt():
     assert service.controller.state == RECEIVING
     feed(engine, tone(level=0.0, blocks=1))  # PTT keys on the first block transmitted after the controller asks
     assert cm108.ptt == [True]
+
+
+def test_split_cm108_uses_rx_for_cos_and_tx_for_ptt():
+    rx, tx = FakeCM108(), FakeCM108()
+    live, service, _clock, _engines = make_live(
+        RepeaterConfig(audio_enabled=True, cos_source="cm108", ptt_output="cm108", cos_polarity="high"),
+        cm108=tx, rx_cm108=rx,
+    )
+    try:
+        engine = live.engine
+        assert engine is not None
+        assert rx.cos_active_low is False
+        assert tx.cos_active_low is True
+        rx.cos = True
+        assert not tx.cos
+        assert engine._cos_input() is True
+        engine.processor.set_external_cos(engine._cos_input())
+        feed(engine, tone(level=0.0, blocks=2))
+        assert service.controller.state == RECEIVING
+        assert tx.ptt == [True]
+        assert rx.ptt == []
+    finally:
+        live.shutdown()
+    assert not any(rx.ptt)
+
+
+def test_split_cm108_requires_explicit_distinct_roles(monkeypatch):
+    import api.live_audio as module
+
+    identities = {"/dev/tx": "tx", "/dev/rx": "rx", "/dev/alias": "tx"}
+    monkeypatch.setattr(module, "_explicit_cm108_identity", lambda path, find: identities[path])
+    env = {"MOREOPENREPEATER_RX_CM108_HIDRAW": "/dev/rx"}
+    with pytest.raises(ValueError, match="explicit"):
+        primary_cm108_from_env(env)
+    with pytest.raises(ValueError, match="different"):
+        primary_cm108_from_env({**env, "MOREOPENREPEATER_CM108_HIDRAW": "/dev/rx"})
+    with pytest.raises(ValueError, match="cannot share"):
+        primary_cm108_from_env({
+            **env, "MOREOPENREPEATER_CM108_HIDRAW": "/dev/tx",
+            "MOREOPENREPEATER_LINK_CM108_HIDRAW": "/dev/alias",
+        })
+    opened = {}
+    def open_role(path, identity, find):
+        opened[path] = FakeCM108()
+        return opened[path]
+    monkeypatch.setattr(module, "_open_explicit_cm108", open_role)
+    tx, rx = primary_cm108_from_env({**env, "MOREOPENREPEATER_CM108_HIDRAW": "/dev/tx"})
+    assert tx is opened["/dev/tx"] and rx is opened["/dev/rx"]
+    assert tx.ptt == rx.ptt == [False]
+    assert link_cm108_from_env(env, tx) is None
 
 
 def test_cm108_is_found_automatically_unless_turned_off(tmp_path):

@@ -24,6 +24,9 @@ import asyncio
 import collections
 import dataclasses
 import logging
+import os
+import stat
+from pathlib import Path
 import subprocess
 import threading
 import time
@@ -46,7 +49,7 @@ from playout.renderer import RECORDING_PREFIX, ClipRenderer, UnknownClipError
 from playout.tts import TTSError
 
 from .audio_diagnostics_store import AudioDiagnosticsStore
-from .audio_devices import resolve_audio_device
+from .audio_devices import list_audio_devices, resolve_audio_device
 from .boards import run_amixer
 from .host_hardware import header_pin_reason, serial_port_reason
 from .mixer import apply_saved_levels
@@ -98,6 +101,7 @@ _RESTART_FIELDS = (
     "ptt_polarity",
 )
 HARDWARE_COS = ("cm108", "gpio", "serial")
+RX_COS_RETRY_SECONDS = 1.0  # between tries at a split repeater's receive interface once it cannot be read
 # Same names on RepeaterConfig and ProcessorSettings; applied without a restart.
 _LIVE_FIELDS = (
     "vox_threshold_db", "vox_hold", "vox_dtmf_hold", "tx_gain_db", "tx_ctcss_hz", "tx_ctcss_level_db", "squelch_tail_ms", "tx_delay_ms",
@@ -147,15 +151,117 @@ def cm108_from_env(env: dict, find: Callable[[], list[dict]] = find_interfaces) 
     return _unkeyed(CM108Interface(device, find=find, stable_id=found[0].get("stable_id")))
 
 
+_HIDRAW_SYSFS = Path("/sys/class/hidraw")  # where a hidraw node's major:minor is read; the tests point it at a made-up one
+
+
+def _explicit_cm108_identity(path: str, find: Callable[[], list[dict]]) -> str:
+    """Resolve a native symlink or a Docker device alias to exactly one USB identity."""
+    device = os.stat(path)
+    if not stat.S_ISCHR(device.st_mode):
+        raise ValueError(f"{path} is not a character device")
+    number = f"{os.major(device.st_rdev)}:{os.minor(device.st_rdev)}"
+    matches = []
+    for entry in find():
+        try:
+            sys_number = (_HIDRAW_SYSFS / Path(entry["path"]).name / "dev").read_text().strip()
+        except OSError:
+            continue
+        if sys_number == number:
+            matches.append(entry)
+    if len(matches) != 1 or not matches[0].get("stable_id"):
+        raise ValueError(f"cannot uniquely identify CM108/AIOC at {path}")
+    identity = matches[0]["stable_id"]
+    if sum(entry.get("stable_id") == identity for entry in find()) != 1:
+        raise ValueError(f"ambiguous CM108/AIOC USB identity at {path}")
+    return identity
+
+
+def _open_explicit_cm108(path: str, identity: str, find: Callable[[], list[dict]]) -> CM108Interface:
+    def checked_open(candidate: str):
+        if _explicit_cm108_identity(candidate, find) != identity:
+            raise OSError("CM108/AIOC identity changed; refusing to open")
+        return LinuxHidrawDevice(candidate)
+
+    def role_find():
+        # Only reopen the explicitly mapped role, never another hidraw node.
+        try:
+            if _explicit_cm108_identity(path, find) == identity:
+                return [{"path": path, "stable_id": identity}]
+        except (OSError, ValueError):
+            pass
+        return []
+
+    def safe_open(candidate: str):
+        try:
+            return checked_open(candidate)
+        except ValueError as error:
+            raise OSError(str(error)) from error
+
+    return CM108Interface(safe_open(path), find=role_find, open_device=safe_open, stable_id=identity)
+
+
+def primary_cm108_from_env(
+    env: dict, find: Callable[[], list[dict]] = find_interfaces,
+) -> tuple[Optional[CM108Interface], Optional[CM108Interface]]:
+    """Return TX and optional dedicated RX. Explicit split mode never auto-selects."""
+    rx_path = env.get("MOREOPENREPEATER_RX_CM108_HIDRAW", "").strip()
+    if not rx_path:
+        return cm108_from_env(env, find), None
+    tx_path = env.get("MOREOPENREPEATER_CM108_HIDRAW", "").strip()
+    if not tx_path.startswith("/") or not rx_path.startswith("/"):
+        raise ValueError("split CM108 mode requires explicit RX and TX device paths")
+    tx_id = _explicit_cm108_identity(tx_path, find)
+    rx_id = _explicit_cm108_identity(rx_path, find)
+    if tx_id == rx_id:
+        raise ValueError("primary RX and TX must use different CM108/AIOC devices")
+    link_path = env.get("MOREOPENREPEATER_LINK_CM108_HIDRAW", "off").strip()
+    if link_path not in ("", "off"):
+        if not link_path.startswith("/"):
+            raise ValueError("split CM108 mode requires an explicit link device or off")
+        if _explicit_cm108_identity(link_path, find) in (rx_id, tx_id):
+            raise ValueError("link CM108 cannot share either primary repeater interface")
+
+    tx = _open_explicit_cm108(tx_path, tx_id, find)
+    try:
+        tx.set_ptt(False)
+        rx = _open_explicit_cm108(rx_path, rx_id, find)
+        try:
+            rx.set_ptt(False)
+        except Exception:
+            rx.device.close()
+            raise
+    except Exception:
+        tx.device.close()
+        raise
+    return tx, rx
+
+
 def link_cm108_from_env(
     env: dict, repeater: Optional[CM108Interface], find: Callable[[], list[dict]] = find_interfaces
 ) -> Optional[CM108Interface]:
     """The link radio's CM108 (api.link_radio). `MOREOPENREPEATER_LINK_CM108_HIDRAW`:
     a /dev/hidrawN path, "off", or "auto" (the default) for the first one
     plugged in that the repeater isn't using."""
-    setting = env.get("MOREOPENREPEATER_LINK_CM108_HIDRAW", "").strip() or "auto"
+    default = "off" if env.get("MOREOPENREPEATER_RX_CM108_HIDRAW", "").strip() else "auto"
+    setting = env.get("MOREOPENREPEATER_LINK_CM108_HIDRAW", "").strip() or default
     if setting == "off":
         return None
+    if env.get("MOREOPENREPEATER_RX_CM108_HIDRAW", "").strip():
+        # Revalidate all three identities each time the link is opened.
+        tx_path = env.get("MOREOPENREPEATER_CM108_HIDRAW", "").strip()
+        rx_path = env["MOREOPENREPEATER_RX_CM108_HIDRAW"].strip()
+        if not setting.startswith("/"):
+            raise ValueError("split CM108 mode requires an explicit link device or off")
+        identity = _explicit_cm108_identity(setting, find)
+        if identity in (_explicit_cm108_identity(tx_path, find), _explicit_cm108_identity(rx_path, find)):
+            raise ValueError("link CM108 cannot share either primary repeater interface")
+        interface = _open_explicit_cm108(setting, identity, find)
+        try:
+            interface.set_ptt(False)
+        except Exception:
+            interface.device.close()
+            raise
+        return interface
     if setting == "auto":
         taken = getattr(repeater.device, "path", None) if repeater is not None else None
         spare = [found for found in find() if found["path"] != taken]
@@ -203,13 +309,20 @@ class LiveAudio:
         run_mixer: Callable[[list[str]], subprocess.CompletedProcess] = run_amixer,
         capture_input: Callable[..., tuple[np.ndarray, int]] = capture_input,
         diagnostics_store: Optional[AudioDiagnosticsStore] = None,
+        *,
+        rx_cm108: Optional[CM108Interface] = None,
     ) -> None:
         self._service = service
         self._run_mixer = run_mixer
         self._capture_input = capture_input
         self._sampling = False
         self._renderer = renderer
+        # The legacy interface remains the TX/auxiliary owner. An explicitly
+        # injected RX interface supplies COS only; shared hardware is the default.
         self._cm108 = cm108
+        self._rx_cm108 = rx_cm108 if rx_cm108 is not None else cm108
+        self._rx_cos_lost = False  # split mode: the dedicated RX interface could not be read (see _read_rx_cos)
+        self._rx_cos_retry_at = 0.0
         self._engine_factory = engine_factory
         self._open_pin = open_pin
         self._open_serial = open_serial
@@ -258,6 +371,11 @@ class LiveAudio:
     @property
     def cm108(self) -> Optional[CM108Interface]:
         return self._cm108
+
+    @property
+    def rx_cm108(self) -> Optional[CM108Interface]:
+        """The dedicated RX interface in split mode; None when RX and TX share one interface."""
+        return self._rx_cm108 if self.split_cm108 else None
 
     @property
     def hardware_ptt(self) -> Optional[str]:
@@ -332,9 +450,16 @@ class LiveAudio:
             settings.tone_burst_ms = _tone_burst_ms(config)
             self.engine.set_max_transmit_seconds(repeater_transmit_limit(config))
 
+    @property
+    def split_cm108(self) -> bool:
+        """True when the primary repeater has separate RX (COS) and TX (PTT) interfaces (#613)."""
+        return self._rx_cm108 is not None and self._rx_cm108 is not self._cm108
+
     def status(self) -> dict:
         config = self._service.config
         engine = self.engine
+        # In split mode the saved audio names do not pick the devices, so report what the engine opened.
+        in_use = engine is not None and self.split_cm108
         processor = engine.processor if engine else None
         retry_at, lost_at = self._retry_at, self._lost_at
         return {
@@ -344,8 +469,8 @@ class LiveAudio:
             "ptt_error": (engine.ptt_error if engine else None) or self._stopped_ptt_error,
             "retry_in_seconds": max(0.0, retry_at - self._monotonic()) if retry_at is not None else None,
             "lost_for_seconds": self._monotonic() - lost_at if lost_at is not None else None,
-            "input_device": config.audio_input_device,
-            "output_device": config.audio_output_device,
+            "input_device": (engine._input_device if in_use else None) or config.audio_input_device,
+            "output_device": (engine._output_device if in_use else None) or config.audio_output_device,
             "sample_rate": self._renderer.sample_rate,
             "device_sample_rate": engine.device_sample_rate if engine else None,
             "rx_level_db": processor.rx_level_db if processor else -120.0,
@@ -355,6 +480,9 @@ class LiveAudio:
             **self._glitch_counts(engine),
             "stream_restarts": self._stream_restart_total(),
             "hardware_ptt": self.hardware_ptt,
+            "split_cm108": self.split_cm108,
+            "rx_cm108_path": getattr(getattr(self._rx_cm108, "device", None), "path", None),
+            "tx_cm108_path": getattr(getattr(self._cm108, "device", None), "path", None),
             "listeners": self.monitor.listener_count,
         }
 
@@ -511,7 +639,7 @@ class LiveAudio:
         try:
             engine.release_ptt()
             self._stop_engine()
-            device = resolve_audio_device(config.audio_input_device or None) or None
+            device, _ = self._resolve_primary_audio(config)
             future = asyncio.get_running_loop().run_in_executor(
                 None, self._capture_input, device, seconds, self._renderer.sample_rate
             )
@@ -705,9 +833,56 @@ class LiveAudio:
                 self._retry_started_at = self._monotonic()
                 self._schedule_reopen()
 
+    def _read_rx_cos(self) -> bool:
+        """COS from the dedicated RX interface (split mode). A receiver that cannot be read counts as no carrier.
+
+        The TX radio is keyed by a different device, so a dead RX interface must not leave the last carrier it saw open:
+        that would hold the transmitter up until the timeout. While it is lost it is tried again once a second (as the
+        engine does after any COS read error), and reading it reopens it by USB identity, so it comes back by itself when
+        it is plugged in again. The loss is logged once, and the health monitor raises the alert."""
+        if self._rx_cos_lost and self._monotonic() < self._rx_cos_retry_at:
+            return False
+        try:
+            active = self._rx_cm108.read_cos()
+        except OSError as error:
+            self._rx_cos_retry_at = self._monotonic() + RX_COS_RETRY_SECONDS
+            if not self._rx_cos_lost:
+                self._rx_cos_lost = True
+                log_event(
+                    _logger, logging.ERROR, "cos.rx_interface_lost",
+                    f"the primary receiver's CM108/AIOC can't be read; treating COS as closed: {error}",
+                    error_code="cos.hardware", target="engine", facts_in_text=False,
+                )
+            return False
+        if self._rx_cos_lost:
+            self._rx_cos_lost = False
+            log_event(
+                _logger, logging.INFO, "cos.rx_interface_restored", "the primary receiver's CM108/AIOC is being read again",
+                target="engine", facts_in_text=False,
+            )
+        return active
+
+    def _resolve_primary_audio(self, config: RepeaterConfig) -> tuple[Optional[str], Optional[str]]:
+        rx_id = getattr(self._rx_cm108, "_preferred_id", None)
+        tx_id = getattr(self._cm108, "_preferred_id", None)
+        if self.split_cm108 and rx_id and tx_id:
+            devices = list_audio_devices()
+
+            def role_audio(identity: str, channels: str) -> str:
+                matches = [d["name"] for d in devices if d.get("stable_id") == identity and d.get(channels, 0) > 0]
+                if len(matches) != 1:
+                    raise ValueError(f"split AIOC: expected one {channels} audio device for {identity}")
+                return matches[0]
+
+            return role_audio(rx_id, "inputs"), role_audio(tx_id, "outputs")
+        return resolve_audio_device(config.audio_input_device or None), resolve_audio_device(config.audio_output_device or None)
+
     def _open_engine(self, config: RepeaterConfig, *, recovering: bool) -> None:
         cos_source = config.cos_source
-        if cos_source == "cm108" and self._cm108 is None:
+        if config.ptt_output == "cm108" and self.split_cm108 and self._cm108 is None:
+            self.error = "Split CM108 TX interface is unavailable"
+            return
+        if cos_source == "cm108" and self._rx_cm108 is None:
             self.error = "COS source is CM108, but no CM108 interface was found when the service started"
             return
         ptt_kind = config.ptt_output
@@ -721,9 +896,9 @@ class LiveAudio:
             self.error = "COS is set to a serial port, but no serial port is chosen"
             return
         ptt_output = self._cm108.set_ptt if self._cm108 and ptt_kind == "cm108" else None
-        cos_input = self._cm108.read_cos if self._cm108 and cos_source == "cm108" else None
-        if self._cm108 is not None:
-            self._cm108.cos_active_low = config.cos_polarity == "low"
+        cos_input = (self._read_rx_cos if self.split_cm108 else self._rx_cm108.read_cos) if self._rx_cm108 and cos_source == "cm108" else None
+        if self._rx_cm108 is not None:
+            self._rx_cm108.cos_active_low = config.cos_polarity == "low"
         ptt_low, cos_low = config.ptt_polarity == "low", config.cos_polarity == "low"
         try:
             if ptt_kind == "gpio":
@@ -765,8 +940,7 @@ class LiveAudio:
         processor.set_arc_dmr_gw(self._arc_dmr_gw)
         processor.set_arc_echolink(self._arc_echolink)
         processor.on_opening = self._on_opening
-        input_device = resolve_audio_device(config.audio_input_device or None)
-        output_device = resolve_audio_device(config.audio_output_device or None)
+        input_device, output_device = self._resolve_primary_audio(config)
         self._generation += 1
         generation = self._generation
         engine = self._engine_factory(
@@ -788,7 +962,8 @@ class LiveAudio:
                 self._stopped_ptt_error = engine.ptt_error
                 raise RuntimeError(engine.ptt_error)
             self._stopped_ptt_error = None
-        apply_saved_levels(config, self._run_mixer, sides=("input", "output"))
+        mixer_config = dataclasses.replace(config, audio_input_device=input_device or "", audio_output_device=output_device or "")
+        apply_saved_levels(mixer_config, self._run_mixer, sides=("input", "output"))
         try:
             engine.start()
         except Exception:

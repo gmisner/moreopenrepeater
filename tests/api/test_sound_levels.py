@@ -433,3 +433,43 @@ def test_apply_saved_levels_sets_the_link_radio_card():
     assert cards.cards[2].value("Mic", "capture") == 30  # untouched (FakeCard default)
     assert cards.cards[3].value("Mic", "capture") == 22
     assert cards.cards[3].value("Speaker", "playback") == 30
+
+
+# -- separate RX and TX interfaces (#613): the saved names don't choose the cards, the open devices do ----------------------
+
+
+def split_client(status, config=None):
+    client, service, card = make_client(config or RepeaterConfig(callsign="W1AW", audio_input_device="Other (hw:5,0)", audio_output_device="Other (hw:5,0)"))
+    client.app.state.live_audio.status = lambda: status
+    return client, service, card
+
+
+def test_with_separate_interfaces_the_levels_are_those_of_the_cards_the_engine_opened():
+    client, service, card = split_client({"split_cm108": True, "running": True, "input_device": CM108, "output_device": CM108})
+    body = client.get("/api/audio/levels").json()
+    assert {(level["side"], level["card"]) for level in body["levels"]} == {("input", 2), ("output", 2)}  # not the saved "hw:5,0"
+    assert client.put("/api/audio/levels", json={"side": "output", "control": "Speaker", "value": 20}).status_code == 200
+    assert card.value("Speaker", "playback") == 20 and service.saved_config.audio_output_levels == {"Speaker": 20}
+
+
+def test_with_separate_interfaces_that_are_not_open_no_fader_is_moved_on_a_guessed_card():
+    # the saved names would match a real card here; they must not be used while the engine's own devices are unknown
+    client, service, card = split_client({"split_cm108": True, "running": False}, RepeaterConfig(callsign="W1AW", audio_input_device=CM108, audio_output_device=CM108))
+    body = client.get("/api/audio/levels").json()
+    assert body["levels"] == [] and len(body["notes"]) == 2 and all("not open" in note for note in body["notes"])
+    refused = client.put("/api/audio/levels", json={"side": "input", "control": "Mic", "value": 25})
+    assert refused.status_code == 409 and "not open" in refused.json()["detail"]
+    assert card.sets == [] and service.saved_config.audio_input_levels == {}
+
+
+def test_a_shared_interface_or_an_unreachable_core_keeps_using_the_saved_names():
+    for status in ({"split_cm108": False, "running": True}, {}):
+        client, *_ = split_client(status, RepeaterConfig(callsign="W1AW", audio_input_device=CM108, audio_output_device=CM108))
+        assert {level["card"] for level in client.get("/api/audio/levels").json()["levels"]} == {2}
+
+    def away():
+        raise RuntimeError("the core is not being heard from")
+
+    client, *_ = make_client()
+    client.app.state.live_audio.status = away
+    assert {level["card"] for level in client.get("/api/audio/levels").json()["levels"]} == {2}

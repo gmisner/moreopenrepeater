@@ -84,8 +84,11 @@ export function RadioInterfaceCard({
   onScoreWav?: (file: File | null) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  // Separate RX and TX USB interfaces (#613): the install picks them, and each one's sound card follows its USB identity.
+  const split = Boolean(engineStatus?.split_cm108);
   const halfDuplexWarn =
     nodeMode !== "simplex" &&
+    !split &&
     (HALF_DUPLEX_BOARDS.has(boardPreset) ||
       (engine.values.ptt_output === "cm108" && engine.values.cos_source === "vox"));
   const boardName = BOARD_NAMES[boardPreset] ?? (boardPreset || "set up by hand");
@@ -118,9 +121,21 @@ export function RadioInterfaceCard({
         }
         rows={[
           { label: "Board", value: boardName },
+          ...(split
+            ? [
+                { label: "RX control interface", value: engineStatus?.rx_cm108_path ?? "Unavailable" },
+                { label: "TX control interface", value: engineStatus?.tx_cm108_path ?? "Unavailable" },
+              ]
+            : []),
           { label: "Live audio", value: engine.values.audio_enabled ? "On" : "Off" },
-          { label: "Input", value: shortLabel(engine.values.audio_input_device) },
-          { label: "Output", value: shortLabel(engine.values.audio_output_device) },
+          {
+            label: split ? "Input (RX interface)" : "Input",
+            value: split ? shortLabel(engineStatus?.running ? (engineStatus.input_device ?? "") : "", "Not open") : shortLabel(engine.values.audio_input_device),
+          },
+          {
+            label: split ? "Output (TX interface)" : "Output",
+            value: split ? shortLabel(engineStatus?.running ? (engineStatus.output_device ?? "") : "", "Not open") : shortLabel(engine.values.audio_output_device),
+          },
           {
             label: "COS / PTT",
             value: `${COS_METHOD_LABELS[engine.values.cos_source] ?? engine.values.cos_source} · ${PTT_METHOD_LABELS[engine.values.ptt_output] ?? engine.values.ptt_output}`,
@@ -135,6 +150,13 @@ export function RadioInterfaceCard({
             : []),
         ]}
       >
+        {split ? (
+          <Alert color="blue" title="Separate RX and TX interfaces">
+            The receiver and the transmitter are two USB interfaces, chosen when this repeater was installed (not on this page).
+            Sound input follows the RX interface and sound output follows the TX interface, so the saved sound device names are
+            not used. CM108 carrier detect reads the RX interface and CM108 PTT keys the TX interface.
+          </Alert>
+        ) : null}
         {halfDuplexWarn ? (
           <Alert color="yellow" title="One radio can’t live-repeat">
             Digirig Lite / HT-style interfaces are half-duplex. Use{" "}
@@ -324,23 +346,30 @@ export function RadioInterfaceCard({
                       .
                     </Text>
                   ) : null}
+                  {split ? (
+                    <Alert color="blue" mb="sm">
+                      Sound input and output follow the separate RX and TX interfaces, so they can&apos;t be chosen here.
+                    </Alert>
+                  ) : null}
                   <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
                     <Select
                       label="Input (receiver)"
                       data={soundDeviceOptions(devices, "inputs", engine.values.audio_input_device, soundUsage)}
-                      value={engine.values.audio_input_device || null}
+                      value={split ? null : engine.values.audio_input_device || null}
                       onChange={(value) => engine.setField("audio_input_device", value || "")}
                       clearable
-                      placeholder="System default"
+                      disabled={split}
+                      placeholder={split ? "Follows the RX interface" : "System default"}
                       nothingFoundMessage="No input devices"
                     />
                     <Select
                       label="Output (transmitter)"
                       data={soundDeviceOptions(devices, "outputs", engine.values.audio_output_device, soundUsage)}
-                      value={engine.values.audio_output_device || null}
+                      value={split ? null : engine.values.audio_output_device || null}
                       onChange={(value) => engine.setField("audio_output_device", value || "")}
                       clearable
-                      placeholder="System default"
+                      disabled={split}
+                      placeholder={split ? "Follows the TX interface" : "System default"}
                       nothingFoundMessage="No output devices"
                     />
                   </SimpleGrid>

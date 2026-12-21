@@ -27,6 +27,8 @@
 
 ENV{MOREOPENREPEATER_LINK}=="1", GOTO="moreopenrepeater_ptt_end"
 ENV{MOREOPENREPEATER_PACKET}=="1", GOTO="moreopenrepeater_ptt_end"
+ENV{MOREOPENREPEATER_RX}=="1", GOTO="moreopenrepeater_ptt_end"
+ENV{MOREOPENREPEATER_TX}=="1", GOTO="moreopenrepeater_ptt_end"
 
 # The All-In-One-Cable (AIOC)
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="7388", GROUP="audio", MODE="0660", SYMLINK+="moreopenrepeater-ptt"

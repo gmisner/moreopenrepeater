@@ -401,3 +401,139 @@ def test_the_help_lists_the_new_flags(hw):
     result = run(hw["site"], "--help")
     for flag in ("--gpio", "--serial DEVICE", "--link-radio ID", "--list-interfaces"):
         assert flag in result.stdout, flag
+
+
+# -- --split-repeater: a separate receive and a separate transmit interface for the primary repeater (#613) ---------------
+
+ZERO = "/dev/zero"  # a second, different character device for the second interface
+
+
+def plug_split_interfaces(hw, rx=NULL, tx=ZERO):
+    (hw["dev"] / "mor-repeater-rx").symlink_to(rx)
+    (hw["dev"] / "mor-repeater-tx").symlink_to(tx)
+
+
+def rule_names(hw):
+    return sorted(path.name for path in hw["rules"].iterdir())
+
+
+def test_split_repeater_names_both_interfaces_enables_the_overlay_and_starts_nothing(hw):
+    plug_split_interfaces(hw)
+    result = go(hw, "--split-repeater", "A1B2C3", "D4E5F6")
+    assert result.returncode == 0, result.stderr
+    assert rule_names(hw) == ["60-moreopenrepeater-rx.rules", "60-moreopenrepeater-tx.rules", "61-moreopenrepeater-ptt.rules"]
+    rx = (hw["rules"] / "60-moreopenrepeater-rx.rules").read_text()
+    tx = (hw["rules"] / "60-moreopenrepeater-tx.rules").read_text()
+    assert 'ATTRS{serial}=="A1B2C3"' in rx and 'SYMLINK+="mor-repeater-rx"' in rx and "mor-repeater-tx" not in rx
+    assert 'ATTRS{serial}=="D4E5F6"' in tx and 'SYMLINK+="mor-repeater-tx"' in tx and "mor-repeater-rx" not in tx
+    assert (hw["rules"] / "61-moreopenrepeater-ptt.rules").read_text() == (hw["folder"] / "udev" / "61-moreopenrepeater-ptt.rules").read_text()
+    assert value(hw["folder"], ".env", "MOR_RX_HIDRAW") == str(hw["dev"] / "mor-repeater-rx")
+    assert value(hw["folder"], ".env", "MOR_PTT_HIDRAW") == str(hw["dev"] / "mor-repeater-tx")
+    assert (value(hw["folder"], ".env", "MOR_SPLIT_RX_ID"), value(hw["folder"], ".env", "MOR_SPLIT_TX_ID")) == ("A1B2C3", "D4E5F6")
+    assert compose_files(hw) == "compose.yaml:compose.split-repeater.yaml"
+    assert not started(hw)  # the owner checks the wiring with RF off before anything is started
+    assert not (hw["folder"] / "split-rx-rule.tmp").exists() and not (hw["folder"] / "split-tx-rule.tmp").exists()
+    calls = " ".join(calls_made(hw["site"]))
+    assert "udevadm control --reload-rules" in calls and "udevadm trigger --subsystem-match=hidraw --action=add" in calls
+
+
+def test_split_repeater_works_with_usb_ports_for_two_identical_interfaces_and_keeps_other_overlays(hw):
+    plug_split_interfaces(hw)
+    (hw["folder"] / ".env").write_text(env_file(hw) + "COMPOSE_FILE=compose.yaml:compose.protect-sd.yaml\n")
+    result = go(hw, "--split-repeater", "port:1-1.2", "port:1-1.4")
+    assert result.returncode == 0, result.stderr
+    assert 'KERNELS=="1-1.2"' in (hw["rules"] / "60-moreopenrepeater-rx.rules").read_text()
+    assert 'KERNELS=="1-1.4"' in (hw["rules"] / "60-moreopenrepeater-tx.rules").read_text()
+    assert compose_files(hw) == "compose.yaml:compose.protect-sd.yaml:compose.split-repeater.yaml"
+
+
+def test_split_repeater_refuses_two_names_that_are_the_same_device_and_enables_nothing(hw):
+    plug_split_interfaces(hw, rx=NULL, tx=NULL)
+    before = settled(hw)
+    result = go(hw, "--split-repeater", "A1B2C3", "D4E5F6")
+    assert result.returncode == 2 and "same device" in result.stderr and "--no-split-repeater" in result.stderr
+    assert env_file(hw) == before and "compose.split-repeater.yaml" not in env_file(hw) and not started(hw)
+
+
+def test_split_repeater_refuses_when_an_interface_is_not_plugged_in(hw):
+    (hw["dev"] / "mor-repeater-rx").symlink_to(NULL)  # the transmit interface is missing
+    before = settled(hw)
+    result = go(hw, "--split-repeater", "A1B2C3", "D4E5F6")
+    assert result.returncode == 2 and "mor-repeater-tx" in result.stderr and "must both exist" in result.stderr
+    assert env_file(hw) == before and "compose.split-repeater.yaml" not in env_file(hw) and not started(hw)
+
+
+def test_split_repeater_needs_two_different_ids_and_writes_no_rule_for_text_that_is_not_an_id(hw):
+    plug_split_interfaces(hw)
+    for args in (("A1B2C3",), ("A1B2C3", "A1B2C3"), ('AB"CD', "D4E5F6"), ("A1B2C3", "x y"), ("port:abc", "D4E5F6")):
+        result = go(hw, "--split-repeater", *args)
+        assert result.returncode == 2, args
+        assert rule_names(hw) == [], args  # both rules are made before either is installed
+        assert "compose.split-repeater.yaml" not in env_file(hw), args
+
+
+def test_split_repeater_will_not_take_an_interface_that_is_the_link_or_packet_radios(hw):
+    plug_split_interfaces(hw)
+    for name, radio in (("MOR_LINK_RADIO_ID", "D4E5F6"), ("MOR_PACKET_RADIO_ID", "A1B2C3")):
+        (hw["folder"] / ".env").write_text(env_file(hw) + f"{name}={radio}\n")
+        result = go(hw, "--split-repeater", "A1B2C3", "D4E5F6")
+        assert result.returncode == 2 and "reserved for a link or packet radio" in result.stderr, name
+        assert rule_names(hw) == [], name
+        (hw["folder"] / ".env").write_text("".join(line for line in env_file(hw).splitlines(keepends=True) if not line.startswith(name)))
+
+
+def test_a_later_plain_run_keeps_the_overlay_and_says_when_one_interface_has_gone(hw):
+    plug_split_interfaces(hw)
+    go(hw, "--split-repeater", "A1B2C3", "D4E5F6")
+    ok = go(hw)
+    assert ok.returncode == 0 and "mor-repeater" not in ok.stdout.replace(str(hw["dev"]), "") and started(hw)
+    assert compose_files(hw) == "compose.yaml:compose.split-repeater.yaml"
+    hw["calls"].write_text("")
+    (hw["dev"] / "mor-repeater-rx").unlink()
+    gone = go(hw)
+    assert "the primary RX interface" in gone.stdout and "does not exist" in gone.stdout and "--no-split-repeater" in gone.stdout
+    assert not started(hw)  # Docker would refuse a core whose mapped device is missing
+
+
+def test_a_later_plain_run_refuses_to_start_when_the_two_names_have_become_one_device(hw):
+    plug_split_interfaces(hw)
+    go(hw, "--split-repeater", "A1B2C3", "D4E5F6")
+    (hw["dev"] / "mor-repeater-tx").unlink()
+    (hw["dev"] / "mor-repeater-tx").symlink_to(NULL)  # re-enumeration left both names on the one device
+    hw["calls"].write_text("")
+    result = go(hw)
+    assert result.returncode == 2 and "resolve to the same device" in result.stderr and not started(hw)
+
+
+def test_no_split_repeater_puts_everything_back(hw):
+    plug_split_interfaces(hw)
+    (hw["dev"] / "moreopenrepeater-ptt").symlink_to(NULL)
+    before = settled(hw)
+    go(hw, "--split-repeater", "A1B2C3", "D4E5F6")
+    assert "compose.split-repeater.yaml" in env_file(hw)
+    result = go(hw, "--no-split-repeater", "--no-start")
+    assert result.returncode == 0, result.stderr
+    assert rule_names(hw) == ["61-moreopenrepeater-ptt.rules"]  # the generic rule is the repeater's again
+    text = env_file(hw)
+    for name in ("MOR_RX_HIDRAW", "MOR_SPLIT_RX_ID", "MOR_SPLIT_TX_ID", "MOR_SPLIT_PREV_PTT_HIDRAW", "COMPOSE_FILE"):
+        assert f"{name}=" not in text, name
+    assert text == before  # including the owner's own MOR_PTT_HIDRAW, which the split setup had replaced
+
+
+def test_no_split_repeater_leaves_a_ptt_name_the_owner_chose_and_other_overlays_alone(hw):
+    plug_split_interfaces(hw)
+    go(hw, "--split-repeater", "A1B2C3", "D4E5F6")
+    (hw["folder"] / ".env").write_text(
+        env_file(hw).replace(f"MOR_PTT_HIDRAW={hw['dev'] / 'mor-repeater-tx'}", "MOR_PTT_HIDRAW=/dev/hidraw7")
+        .replace("compose.split-repeater.yaml", "compose.protect-sd.yaml:compose.split-repeater.yaml")
+    )
+    result = go(hw, "--no-split-repeater", "--no-start")
+    assert result.returncode == 0, result.stderr
+    assert value(hw["folder"], ".env", "MOR_PTT_HIDRAW") == "/dev/hidraw7"
+    assert compose_files(hw) == "compose.yaml:compose.protect-sd.yaml"
+
+
+def test_no_split_repeater_cannot_be_combined_with_split_repeater(hw):
+    plug_split_interfaces(hw)
+    result = go(hw, "--split-repeater", "A1B2C3", "D4E5F6", "--no-split-repeater")
+    assert result.returncode == 2 and "can't be used together" in result.stderr and rule_names(hw) == []

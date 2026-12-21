@@ -5,6 +5,8 @@
 #                                         port each one is on
 #   sh udev/interfaces.sh rule ID         the udev rule that gives the interface ID the name /dev/moreopenrepeater-link
 #   sh udev/interfaces.sh rule ID packet  the same for the Winlink packet radio's interface: /dev/moreopenrepeater-packet
+#   sh udev/interfaces.sh rule ID rx|tx   the same for a split primary repeater's receive or transmit interface:
+#                                         /dev/mor-repeater-rx or /dev/mor-repeater-tx (setup.sh --split-repeater)
 #
 # ID is a serial number as `list` shows it, or `port:1-1.3` for an interface that has none (many CM108 dongles do not,
 # and two of the same model can share one). A port names the socket, so the interface must stay in that socket.
@@ -51,6 +53,9 @@ case "${1:-}" in
         echo "  /dev/$name  $kind  serial $serial  on USB port $port  ->  --link-radio $serial  (or --packet-radio $serial)"
       fi
     done
+    if [ "$(printf '%s\n' "$found" | wc -l | tr -d ' ')" -ge 2 ]; then
+      echo "  Two radios for the primary repeater (one receives, one transmits): setup.sh --split-repeater RX_ID TX_ID, with the IDs above."
+    fi
     ;;
   rule)
     id="${2:-}"
@@ -58,7 +63,9 @@ case "${1:-}" in
     case "$kind" in
       link) who="the link radio's"; name="moreopenrepeater-link"; mark="MOREOPENREPEATER_LINK"; flag="--link-radio" ;;
       packet) who="the Winlink packet radio's"; name="moreopenrepeater-packet"; mark="MOREOPENREPEATER_PACKET"; flag="--packet-radio" ;;
-      *) echo "interfaces: rule's kind is link or packet, not '$kind'" >&2; exit 2 ;;
+      rx) who="the primary receiver's"; name="mor-repeater-rx"; mark="MOREOPENREPEATER_RX"; flag="--split-repeater" ;;
+      tx) who="the primary transmitter's"; name="mor-repeater-tx"; mark="MOREOPENREPEATER_TX"; flag="--split-repeater" ;;
+      *) echo "interfaces: unsupported rule kind '$kind'" >&2; exit 2 ;;
     esac
     case "$id" in
       port:*)
@@ -83,7 +90,7 @@ SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0d8c", $match, GROUP="audio", MODE="0660"
 RULES
     ;;
   *)
-    echo "usage: interfaces.sh list | rule ID [link|packet]" >&2
+    echo "usage: interfaces.sh list | rule ID [link|packet|rx|tx]" >&2
     exit 2
     ;;
 esac

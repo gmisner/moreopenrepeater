@@ -1211,3 +1211,10 @@ refills as new reports arrive.
   per-browser preference (Smooth / Balanced / Light).
 - AllStarLink audio (the node's `rxchannel` over USRP) is set up separately;
   see [allstar.md](allstar.md).
+
+### Separate primary RX and TX AIOCs (experimental)
+
+For a full-duplex repeater with one radio on each of two AIOCs (or CM108s), give each interface its own persistent udev name and
+set `MOREOPENREPEATER_CM108_HIDRAW` (transmit) and `MOREOPENREPEATER_RX_CM108_HIDRAW` (receive) in
+`/etc/moreopenrepeater/env`. Never use `/dev/hidrawN` for these. The steps, the failure behavior and the checks to make before
+going on the air are in [two-aioc-repeater.md](two-aioc-repeater.md).

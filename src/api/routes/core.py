@@ -50,7 +50,26 @@ def register(
     auth_dependencies: Sequence,
     transmit_dependencies: Sequence,
     repo_dir: Optional[Path] = None,
+    live_audio=None,
 ) -> None:
+    def primary_audio(config):
+        """(config to read sound cards from, whether the primary RX and TX sound cards are unknown).
+
+        With separate RX and TX interfaces (#613) the saved sound device names do not choose the cards, the USB identity
+        of each interface does. So the levels belong to the devices the engine opened, and while it has none open there is
+        no card to name: better to say so than to move a fader on whichever card the saved name happens to match."""
+        try:
+            status = dict(live_audio.status()) if live_audio is not None else {}
+        except Exception:  # the core is away, or this process has no hardware: the saved names are all there is
+            return config, False
+        if not status.get("split_cm108"):
+            return config, False
+        if status.get("running") and status.get("input_device") and status.get("output_device"):
+            return dataclasses.replace(
+                config, audio_input_device=status["input_device"], audio_output_device=status["output_device"]
+            ), False
+        return config, True
+
     @app.get("/api/status", response_model=StatusResponse, dependencies=auth_dependencies)
     def get_status() -> StatusResponse:
         return status_response(service.snapshot())
@@ -150,10 +169,15 @@ def register(
         return BoardApplyResponse(config=config_response(service), mixer=mixer, mixer_skipped=skipped)
 
     def sound_levels() -> SoundLevelsResponse:
-        config = service.saved_config
+        config, primary_unknown = primary_audio(service.saved_config)
         levels, notes = [], []
         read: dict[int, list] = {}
         for side in ("input", "output", "link_input", "link_output"):
+            if primary_unknown and side in ("input", "output"):
+                notes.append(
+                    f"The {side_label(side)} is on a separate RX/TX interface that is not open; its levels show once live audio is running."
+                )
+                continue
             # Link sides stay quiet until their devices are chosen.
             if side.startswith("link_") and not (
                 config.link_radio_input_device if side == "link_input" else config.link_radio_output_device
@@ -187,7 +211,12 @@ def register(
 
     @app.put("/api/audio/levels", response_model=SoundLevelsResponse, dependencies=auth_dependencies)
     async def put_sound_level(body: SoundLevelUpdateRequest, request: Request) -> SoundLevelsResponse:
-        config = service.saved_config
+        config, primary_unknown = primary_audio(service.saved_config)
+        if primary_unknown and body.side in ("input", "output"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"The {side_label(body.side)} is on a separate RX/TX interface that is not open; start live audio first",
+            )
         card = side_card(config, body.side)
         if card is None:
             raise HTTPException(

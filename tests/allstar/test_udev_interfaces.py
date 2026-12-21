@@ -132,7 +132,7 @@ def test_the_link_rule_is_what_it_was_when_no_kind_is_given(tmp_path):
 
 def test_an_unknown_kind_and_text_that_could_break_out_of_the_packet_rule_make_no_rule(tmp_path):
     bad = interfaces("rule", "D4E5F6", "ptt", sys_root=tmp_path)
-    assert bad.returncode == 2 and bad.stdout == "" and "link or packet" in bad.stderr
+    assert bad.returncode == 2 and bad.stdout == "" and "unsupported rule kind" in bad.stderr
     for text in ('AB"CD', "a b", "x,SYMLINK+=evil", "port:1-1.4;", "port:abc"):
         result = interfaces("rule", text, "packet", sys_root=tmp_path)
         assert result.returncode == 2 and result.stdout == "", text
@@ -147,3 +147,58 @@ def test_the_repeaters_rule_skips_the_packet_radios_interface_too_and_names_the_
     # the repeater's own interface: the same two lines it always had
     assert 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="7388", GROUP="audio", MODE="0660", SYMLINK+="moreopenrepeater-ptt"' in lines
     assert 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0d8c", GROUP="audio", MODE="0660", SYMLINK+="moreopenrepeater-ptt"' in lines
+
+
+# -- the primary repeater's separate receive and transmit interfaces (#613) ------------------------------------------------
+
+
+def rule_lines(text):
+    return [line for line in text.splitlines() if line and not line.startswith("#")]
+
+
+def test_the_split_rules_name_each_interface_for_its_role_and_mark_it_for_the_repeaters_rule_to_skip(tmp_path):
+    for kind, serial, name, mark in (
+        ("rx", "A1B2C3", "mor-repeater-rx", "MOREOPENREPEATER_RX"),
+        ("tx", "D4E5F6", "mor-repeater-tx", "MOREOPENREPEATER_TX"),
+    ):
+        result = interfaces("rule", serial, kind, sys_root=tmp_path)
+        assert result.returncode == 0, result.stderr
+        lines = rule_lines(result.stdout)
+        assert len(lines) == 2  # one for an AIOC, one for a CM108
+        for line in lines:
+            assert f'ATTRS{{serial}}=="{serial}"' in line and f'SYMLINK+="{name}"' in line
+            assert f'ENV{{{mark}}}="1"' in line and 'GROUP="audio"' in line and 'MODE="0660"' in line
+            assert "moreopenrepeater-ptt" not in line and "moreopenrepeater-link" not in line
+
+
+def test_two_identical_interfaces_are_told_apart_by_usb_port_for_the_two_roles(tmp_path):
+    rx = interfaces("rule", "port:1-1.2", "rx", sys_root=tmp_path).stdout
+    tx = interfaces("rule", "port:1-1.4", "tx", sys_root=tmp_path).stdout
+    assert all('KERNELS=="1-1.2"' in line and "mor-repeater-rx" in line for line in rule_lines(rx))
+    assert all('KERNELS=="1-1.4"' in line and "mor-repeater-tx" in line for line in rule_lines(tx))
+    assert "ATTRS{serial}" not in rx + tx
+
+
+def test_the_split_rules_refuse_text_that_could_break_out_of_the_rule(tmp_path):
+    for kind in ("rx", "tx"):
+        for text in ('AB"CD', "a b", "x,SYMLINK+=evil", "port:1-1.4;", "port:abc", ""):
+            result = interfaces("rule", text, kind, sys_root=tmp_path)
+            assert result.returncode == 2 and result.stdout == "", (kind, text)
+
+
+def test_the_repeaters_rule_skips_the_split_receive_and_transmit_interfaces_too():
+    lines = PTT_RULE.read_text().splitlines()
+    label = lines.index('LABEL="moreopenrepeater_ptt_end"')
+    guards = [
+        lines.index(f'ENV{{{mark}}}=="1", GOTO="moreopenrepeater_ptt_end"')
+        for mark in ("MOREOPENREPEATER_LINK", "MOREOPENREPEATER_PACKET", "MOREOPENREPEATER_RX", "MOREOPENREPEATER_TX")
+    ]
+    names = [i for i, line in enumerate(lines) if 'SYMLINK+="moreopenrepeater-ptt"' in line]
+    assert len(names) == 2 and all(max(guards) < i < label for i in names)
+
+
+def test_the_listing_points_at_the_split_repeater_flag_only_when_there_are_two_interfaces(tmp_path):
+    add_hidraw(tmp_path, "hidraw0", "1209", "7388", "A1B2C3", "1-1.2")
+    assert "--split-repeater" not in interfaces("list", sys_root=tmp_path).stdout
+    add_hidraw(tmp_path, "hidraw1", "1209", "7388", "D4E5F6", "1-1.4")
+    assert "--split-repeater RX_ID TX_ID" in interfaces("list", sys_root=tmp_path).stdout

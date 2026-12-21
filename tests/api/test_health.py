@@ -274,6 +274,32 @@ def test_cm108_unplugged():
     assert "reopened automatically" in alerts[0].message.lower()
 
 
+def test_a_separate_receive_interface_is_watched_and_alerted_on_its_own():
+    present = {"/dev/mor-repeater-tx": True, "/dev/mor-repeater-rx": True}
+    ensured = []
+    monitor, _, _ = make_monitor(
+        cm108_path=lambda: "/dev/mor-repeater-tx",
+        rx_cm108_path=lambda: "/dev/mor-repeater-rx",
+        rx_cm108_ensure=lambda: ensured.append("rx"),
+        path_exists=lambda path: present[path],
+    )
+    assert monitor.check() == [] and ensured == ["rx"]
+    present["/dev/mor-repeater-rx"] = False
+    alerts = monitor.check()
+    assert titles(alerts) == ["The receiver USB interface disappeared"] and alerts[0].severity == "critical"
+    assert "/dev/mor-repeater-rx" in alerts[0].message
+    assert monitor.check() == []  # said once
+    present["/dev/mor-repeater-rx"] = True
+    assert titles(monitor.check()) == ["The receiver USB interface is back"]
+    present["/dev/mor-repeater-tx"] = False  # and the transmitter's is still reported as the radio interface
+    assert titles(monitor.check()) == ["The USB radio interface disappeared"]
+
+
+def test_without_a_separate_receive_interface_nothing_extra_is_checked():
+    monitor, _, _ = make_monitor(cm108_path=lambda: "/dev/hidraw0", path_exists=lambda path: False)
+    assert titles(monitor.check()) == ["The USB radio interface disappeared"]
+
+
 def test_link_audio_and_cm108_alerts():
     link_audio = {"enabled": True, "running": False, "error": "linked radio audio stream died"}
     present = {"yes": True}

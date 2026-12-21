@@ -93,8 +93,34 @@ def test_the_link_name_can_be_overridden_and_follows_into_the_environment():
     assert devices[-1] == "/dev/hidraw3:/dev/hidraw3" and environment["MOREOPENREPEATER_LINK_CM108_HIDRAW"] == "/dev/hidraw3"
 
 
+SPLIT_ENV = {"MOR_PTT_HIDRAW": "/dev/mor-repeater-tx", "MOR_RX_HIDRAW": "/dev/mor-repeater-rx"}
+
+
+def test_the_split_repeater_file_maps_exactly_the_receive_interface_and_names_it_in_the_cores_environment():
+    document = load("compose.split-repeater.yaml")
+    assert list(document["services"]) == ["core"] and set(document["services"]["core"]) == {"devices", "environment"}
+    devices, environment = merged(SPLIT_ENV, "compose.yaml", "compose.split-repeater.yaml")
+    # the transmit interface is the one the base file already maps as MOR_PTT_HIDRAW; this adds only the receive one
+    assert devices == [
+        "/dev/snd:/dev/snd", "/dev/mor-repeater-tx:/dev/mor-repeater-tx", "/dev/null:/dev/kmsg:r",
+        "/dev/mor-repeater-rx:/dev/mor-repeater-rx",
+    ]
+    assert environment["MOREOPENREPEATER_CM108_HIDRAW"] == "/dev/mor-repeater-tx"
+    assert environment["MOREOPENREPEATER_RX_CM108_HIDRAW"] == "/dev/mor-repeater-rx"
+    assert environment["MOREOPENREPEATER_LINK_CM108_HIDRAW"] == "off"  # no third interface is picked up on its own
+
+
+def test_the_split_repeater_file_does_not_load_without_the_receive_interface():
+    try:
+        merged({"MOR_PTT_HIDRAW": "/dev/mor-repeater-tx"}, "compose.split-repeater.yaml")
+    except KeyError as error:
+        assert "MOR_RX_HIDRAW" in str(error)
+    else:
+        raise AssertionError("the file loaded without MOR_RX_HIDRAW")
+
+
 def test_nothing_widens_the_container_beyond_the_device_nodes():
-    for name in ("compose.gpio.yaml", "compose.link-radio.yaml"):
+    for name in ("compose.gpio.yaml", "compose.link-radio.yaml", "compose.split-repeater.yaml"):
         core = load(name)["services"]["core"]
         for forbidden in ("privileged", "cap_add", "device_cgroup_rules", "pid", "ipc", "security_opt", "volumes", "network_mode"):
             assert forbidden not in core, (name, forbidden)

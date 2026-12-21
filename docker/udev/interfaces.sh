@@ -5,6 +5,8 @@
 #                                         port each one is on
 #   sh udev/interfaces.sh rule ID         the udev rule that gives the interface ID the name /dev/moreopenrepeater-link
 #   sh udev/interfaces.sh rule ID packet  the same for the Winlink packet radio's interface: /dev/moreopenrepeater-packet
+#   sh udev/interfaces.sh rule ID rx|tx   the same for a split primary repeater's receive or transmit interface:
+#                                         /dev/mor-repeater-rx or /dev/mor-repeater-tx (setup.sh --split-repeater)
 #
 # ID is a serial number as `list` shows it, or `port:1-1.3` for an interface that has none (many CM108 dongles do not,
 # and two of the same model can share one). A port names the socket, so the interface must stay in that socket.
@@ -51,6 +53,9 @@ case "${1:-}" in
         echo "  /dev/$name  $kind  serial $serial  on USB port $port  ->  --link-radio $serial  (or --packet-radio $serial)"
       fi
     done
+    if [ "$(printf '%s\n' "$found" | wc -l | tr -d ' ')" -ge 2 ]; then
+      echo "  Two radios for the primary repeater (one receives, one transmits): setup.sh --split-repeater RX_ID TX_ID, with the IDs above."
+    fi
     ;;
   rule)
     id="${2:-}"

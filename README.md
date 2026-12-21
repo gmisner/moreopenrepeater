@@ -294,7 +294,9 @@ several phases (see the plan file for the full breakdown):
   The interface's mixer levels are set from the dashboard and kept across
   reboots and replugs ([sound card levels](docs/raspberry-pi.md#sound-card-levels)).
   [docs/cm108-wiring.md](docs/cm108-wiring.md) turns a plain USB sound dongle into
-  an interface.   Devices open at whatever rate they support; audio is resampled to
+  an interface. A full-duplex repeater with a separate receive and transmit AIOC is
+  described in [docs/two-aioc-repeater.md](docs/two-aioc-repeater.md) (experimental).
+  Devices open at whatever rate they support; audio is resampled to
   16 kHz internally. `scripts/benchmark_audio.py` times the per-block work on
   synthetic audio (about 1% of the 20 ms budget on a Mac; on a Pi 3B+ the mean
   is ~20% and p99 ~30% — **TIGHT** by the script's 25% OK rule). See

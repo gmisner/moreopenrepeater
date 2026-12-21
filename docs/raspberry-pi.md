@@ -1214,4 +1214,7 @@ refills as new reports arrive.
 
 ### Separate primary RX and TX AIOCs (experimental)
 
-For a primary duplex repeater using two radios, use separate persistent host udev aliases for their HID devices. Stop the service and disconnect RF or use suitable dummy loads while verifying the mapping. Set `MOREOPENREPEATER_CM108_HIDRAW` to the TX alias and `MOREOPENREPEATER_RX_CM108_HIDRAW` to the RX alias in `/etc/moreopenrepeater/env`. Both must resolve to different, uniquely identified CM108/AIOC devices. Do not use enumeration-dependent `/dev/hidrawN` or the generic Docker PTT alias. The link HID device defaults to off in split mode; if used it must be explicitly mapped to a third device. Restart the service. On Audio & tones select CM108 for COS and PTT, and select repeater mode under Timing. In split mode the core resolves audio capture and playback from the HID USB identities rather than the saved audio names. Verify actual RX/COS and TX/PTT assignments independently before connecting antennas. This is an environment-configured experimental path, not a dashboard HID selector. Remove the RX environment variable and restore the original TX setting to return to shared mode.
+For a full-duplex repeater with one radio on each of two AIOCs (or CM108s), give each interface its own persistent udev name and
+set `MOREOPENREPEATER_CM108_HIDRAW` (transmit) and `MOREOPENREPEATER_RX_CM108_HIDRAW` (receive) in
+`/etc/moreopenrepeater/env`. Never use `/dev/hidrawN` for these. The steps, the failure behavior and the checks to make before
+going on the air are in [two-aioc-repeater.md](two-aioc-repeater.md).

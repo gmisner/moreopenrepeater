@@ -167,6 +167,9 @@ class AudioEngineResponse(BaseModel):
     hardware_ptt: Optional[str]  # "cm108", "gpio" or "serial"
     listeners: int = 0
     lost_for_seconds: Optional[float] = None  # the sound card dropped out under a running engine and is not back
+    split_cm108: bool = False  # the primary repeater uses separate RX (COS) and TX (PTT) CM108/AIOC devices (#613)
+    rx_cm108_path: Optional[str] = None  # the HID device that supplies COS in split mode (or the shared one)
+    tx_cm108_path: Optional[str] = None  # the HID device that keys the transmitter
 
 
 class AudioDiagnosticsCounters(BaseModel):

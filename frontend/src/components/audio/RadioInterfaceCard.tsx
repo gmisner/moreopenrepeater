@@ -283,6 +283,11 @@ export function RadioInterfaceCard({
             {engineStatus.error}
           </Text>
         ) : null}
+        {engineStatus?.rx_cm108_error ? (
+          <Alert color="red" title="Receiver interface not responding">
+            {engineStatus.rx_cm108_error}
+          </Alert>
+        ) : null}
         {engineStatus?.ptt_error && engineStatus.ptt_error !== engineStatus.error ? (
           <Text c="red" size="sm">
             {engineStatus.ptt_error}

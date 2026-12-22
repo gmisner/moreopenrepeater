@@ -101,6 +101,11 @@ _RESTART_FIELDS = (
     "ptt_polarity",
 )
 HARDWARE_COS = ("cm108", "gpio", "serial")
+RX_LOST_MESSAGE = (
+    "The receiver's USB interface can't be read, so carrier detect reads as closed and the repeater will not repeat. "
+    "It is found again by itself when it is plugged back in. In Docker, restart the core after a replug: its device "
+    "node is fixed when it starts."
+)
 RX_COS_RETRY_SECONDS = 1.0  # between tries at a split repeater's receive interface once it cannot be read
 # Same names on RepeaterConfig and ProcessorSettings; applied without a restart.
 _LIVE_FIELDS = (
@@ -481,6 +486,7 @@ class LiveAudio:
             "stream_restarts": self._stream_restart_total(),
             "hardware_ptt": self.hardware_ptt,
             "split_cm108": self.split_cm108,
+            "rx_cm108_error": RX_LOST_MESSAGE if self.split_cm108 and self._rx_cos_lost else None,
             "rx_cm108_path": getattr(getattr(self._rx_cm108, "device", None), "path", None),
             "tx_cm108_path": getattr(getattr(self._cm108, "device", None), "path", None),
             "listeners": self.monitor.listener_count,

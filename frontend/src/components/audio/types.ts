@@ -43,6 +43,7 @@ export type EngineStatus = {
   split_cm108?: boolean;
   rx_cm108_path?: string | null;
   tx_cm108_path?: string | null;
+  rx_cm108_error?: string | null;
 };
 
 /** Offline WAV / live RX capture score from /api/audio/score and record-score. */

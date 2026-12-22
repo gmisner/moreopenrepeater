@@ -82,7 +82,7 @@ guessing a card.
 | What happened | What the repeater does |
 | --- | --- |
 | Start with an interface missing, a name that leads to no interface, or two names for one interface | The core refuses to start and the log says why. Nothing is keyed. |
-| The receive AIOC is unplugged or resets | Carrier detect reads as closed, so the transmitter unkeys within about a second. It is logged once and an alert says the receiver interface disappeared. When it is plugged back in it is reopened by its USB identity and an alert says it is back. |
+| The receive AIOC is unplugged or resets | Carrier detect reads as closed, so the transmitter unkeys within about a second. It is logged once, the Audio page shows "Receiver interface not responding", and (native installs) an alert says the receiver interface disappeared. When it is plugged back in it is reopened by its USB identity. **In Docker, restart the core after a replug** (`docker restart moreopenrepeater-core-1`): the container keeps the device node it was started with, and the interface usually comes back under a different `hidraw` number. Until then the repeater will not repeat, but nothing is keyed. |
 | The transmit AIOC is unplugged or resets | PTT fails and shows as a PTT error, as it does with one interface. It is reopened by identity when it returns. |
 | A name starts leading to a different interface | That interface is never opened or written to, so the wrong radio is not keyed. |
 | A sound card for one side cannot be matched to its interface | The audio engine does not start on a default card. It reports the error. |

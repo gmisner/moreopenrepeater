@@ -278,6 +278,28 @@ def cm108_config(**changes):
     return RepeaterConfig(callsign="W1AW", audio_enabled=True, cos_source="cm108", ptt_output="cm108", **changes)
 
 
+def test_the_status_says_so_while_the_receive_interface_cannot_be_read_and_stops_saying_so_when_it_can():
+    rx, tx = LostRx(), FakeCM108()
+    live, _service, clock, _engines = make_live(cm108_config(), cm108=tx, rx_cm108=rx)
+    try:
+        cos = live.engine._cos_input
+        assert live.status()["rx_cm108_error"] is None
+        rx.lost = True
+        cos()
+        assert live.status()["rx_cm108_error"] == module.RX_LOST_MESSAGE and "restart the core" in module.RX_LOST_MESSAGE
+        rx.lost = False
+        clock["mono"] += RX_COS_RETRY_SECONDS
+        cos()
+        assert live.status()["rx_cm108_error"] is None
+    finally:
+        live.shutdown()
+    shared, *_ = make_live(cm108_config(), cm108=FakeCM108())
+    try:
+        assert shared.status()["rx_cm108_error"] is None
+    finally:
+        shared.shutdown()
+
+
 def test_a_lost_receiver_is_not_probed_at_the_poll_rate():
     rx, tx = LostRx(), FakeCM108()
     reads = []

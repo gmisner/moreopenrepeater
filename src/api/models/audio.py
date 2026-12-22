@@ -170,6 +170,7 @@ class AudioEngineResponse(BaseModel):
     split_cm108: bool = False  # the primary repeater uses separate RX (COS) and TX (PTT) CM108/AIOC devices (#613)
     rx_cm108_path: Optional[str] = None  # the HID device that supplies COS in split mode (or the shared one)
     tx_cm108_path: Optional[str] = None  # the HID device that keys the transmitter
+    rx_cm108_error: Optional[str] = None  # split mode: the receive interface cannot be read (carrier detect is closed)
 
 
 class AudioDiagnosticsCounters(BaseModel):

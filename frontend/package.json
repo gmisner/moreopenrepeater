@@ -14,32 +14,32 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@mantine/core": "^9.8.3",
-    "@mantine/dates": "^9.8.3",
-    "@mantine/form": "^9.8.3",
-    "@mantine/hooks": "^9.8.3",
-    "@mantine/notifications": "^9.8.3",
-    "@mantine/nprogress": "^9.8.3",
+    "@mantine/core": "^9.9.1",
+    "@mantine/dates": "^9.9.1",
+    "@mantine/form": "^9.9.1",
+    "@mantine/hooks": "^9.9.1",
+    "@mantine/notifications": "^9.9.1",
+    "@mantine/nprogress": "^9.9.1",
     "dayjs": "^1.11.23",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
-    "@testing-library/user-event": "^14.6.13",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "jsdom": "^31.0.1",
-    "oxlint": "^1.96.0",
-    "postcss": "^8.5.34",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.3.0",
+    "oxlint": "^1.99.0",
+    "postcss": "^8.5.35",
     "postcss-preset-mantine": "^1.18.0",
     "postcss-simple-vars": "^7.0.1",
-    "typescript": "~7.0.2",
-    "vite": "^8.4.0",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   }
 }
